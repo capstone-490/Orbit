@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from google.api_core.exceptions import GoogleAPICallError
 from google.apps import meet_v2
@@ -531,7 +531,9 @@ def _available_slot_labels(
 
 @public_router.get("/availability/{advisor_id}")
 def get_booking_availability(
-    advisor_id: int, selected_date: date, duration_minutes: int = 45
+    advisor_id: int,
+    selected_date: date,
+    duration_minutes: int = Query(default=45, ge=15, le=240),
 ):
     return _available_slot_labels(advisor_id, selected_date, duration_minutes)
 
@@ -567,15 +569,19 @@ def reschedule_managed_booking(token: str, payload: PublicRescheduleRequest):
         advisor_id = owner[0]
         cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (26, advisor_id))
         cur.execute(
-            """SELECT m.id, m.advisor_id, m.duration_minutes, m.completion_status,
-                      m.google_event_id
+            """SELECT m.id, m.advisor_id, m.meeting_date, m.duration_minutes,
+                      m.completion_status, m.google_event_id
                FROM t_meetings m WHERE m.reschedule_token_hash = %s FOR UPDATE""",
             (token_hash,),
         )
         meeting = cur.fetchone()
-        if meeting is None or str(meeting[3]) != "Scheduled":
+        if meeting is None or str(meeting[4]) != "Scheduled":
             raise HTTPException(status_code=404, detail="Booking not found.")
-        meeting_id, advisor_id, duration_minutes, _, event_id = meeting
+        meeting_id, advisor_id, current_start, duration_minutes, _, event_id = meeting
+        if current_start <= datetime.now(UTC):
+            raise HTTPException(
+                status_code=409, detail="Past meetings cannot be rescheduled."
+            )
         if new_start <= datetime.now(UTC):
             raise HTTPException(
                 status_code=422, detail="Meeting must be in the future."

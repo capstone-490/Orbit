@@ -137,11 +137,16 @@ This document specifies how AI tools, assistants, and generative models are util
 - Feature: stores the Google Calendar event ID and a hashed one-time manage
   token on v1 meetings, updates calendar invites when meetings move, and lets
   clients view and reschedule through a public token link.
-- Source files: the v1 meetings and Google Meet routers, the Alembic migration,
-  `BookingApi.js`, `ManageBooking.jsx`, the booking confirmation modal, and
-  related date/time booking components.
-- Test files: v1 meeting and Google integration tests, the real-database
-  reschedule integration tests, and frontend Booking API/manage page tests.
+- Source files: the v1 meetings and Google Meet routers, request logging, the
+  Alembic migration, `BookingApi.js`, `ManageBooking.jsx`, the booking
+  confirmation modal, and related date/time booking components.
+- Test files: request logging, v1 meeting and Google integration tests, the
+  real-database reschedule integration tests, and frontend Booking API/manage
+  page tests.
 - AI assistance: substantial assistance was used for backend, frontend, and
   test changes.
-- Verification: pending CI-equivalent backend and frontend checks.
+- Verification: backend Ruff lint (excluding the Windows-mounted-file EXE002
+  warning), Ruff format, and MyPy passed; all 585 backend tests passed against
+  the compose.test PostgreSQL database. Frontend Biome checks on changed files,
+  ESLint, production build, and all 370 Vitest tests passed. The repository-wide
+  `pnpm check` still reports pre-existing formatting errors in unrelated files.

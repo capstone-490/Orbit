@@ -35,6 +35,15 @@ def _valid_uuid(value: str | None) -> str | None:
         return None
 
 
+def _logged_path(path: str) -> str:
+    """Redact public booking tokens before request paths reach the logs."""
+    prefix, separator, remainder = path.partition("/manage/")
+    if not separator:
+        return path
+    _, suffix_separator, suffix = remainder.partition("/")
+    return f"{prefix}/manage/[redacted]{suffix_separator}{suffix}"
+
+
 class RequestLoggingMiddleware:
     def __init__(self, app) -> None:
         self.app = app
@@ -49,6 +58,7 @@ class RequestLoggingMiddleware:
             for k, v in scope["headers"]
         }
         request_id = _valid_uuid(headers.get(REQUEST_ID_HEADER)) or str(uuid.uuid4())
+        path = _logged_path(scope["path"])
         token = request_id_var.set(request_id)
 
         status_code = 500
@@ -77,7 +87,7 @@ class RequestLoggingMiddleware:
             status_code = 500
             logger.exception(
                 "Unhandled exception while processing request",
-                extra={"method": scope["method"], "path": scope["path"]},
+                extra={"method": scope["method"], "path": path},
             )
             if response_started:
                 raise
@@ -112,7 +122,7 @@ class RequestLoggingMiddleware:
                     "Request completed",
                     extra={
                         "method": scope["method"],
-                        "path": scope["path"],
+                        "path": path,
                         "status_code": status_code,
                         "response_failed": response_failed,
                         "duration_ms": duration_ms,

@@ -595,6 +595,17 @@ def test_list_bookable_advisors_when_none_connected(mock_db):
     assert response.json() == []
 
 
+@pytest.mark.parametrize("duration", [14, 241])
+def test_public_availability_rejects_out_of_bounds_duration(mock_db, duration):
+    response = public_client.get(
+        f"{PREFIX}/availability/1",
+        params={"selected_date": "2030-06-01", "duration_minutes": duration},
+    )
+
+    assert response.status_code == 422
+    mock_db.execute.assert_not_called()
+
+
 def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
     # Credentials, existing client of advisor 1, then _schedule_calendar_event's
     # client check, Orbit calendar and inserted meeting id
@@ -816,7 +827,10 @@ def test_manage_booking_hides_invalid_cancelled_and_completed_tokens(
 
 
 def test_public_token_reschedules_only_its_meeting(mock_db, monkeypatch):
-    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", None)]
+    mock_db.fetchone.side_effect = [
+        (1,),
+        (42, 1, gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+    ]
     available = MagicMock(return_value=["09:30 AM"])
     monkeypatch.setattr(gmi, "_available_slot_labels", available)
     token = "one-meeting-secret"
@@ -838,7 +852,10 @@ def test_public_token_reschedules_only_its_meeting(mock_db, monkeypatch):
 
 
 def test_public_token_rejects_a_taken_slot(mock_db, monkeypatch):
-    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", None)]
+    mock_db.fetchone.side_effect = [
+        (1,),
+        (42, 1, gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+    ]
     monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: [])
 
     response = public_client.post(
@@ -853,7 +870,17 @@ def test_public_token_rejects_a_taken_slot(mock_db, monkeypatch):
 
 
 def test_public_token_still_reschedules_when_google_event_is_gone(mock_db, monkeypatch):
-    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", "deleted-event")]
+    mock_db.fetchone.side_effect = [
+        (1,),
+        (
+            42,
+            1,
+            gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC),
+            30,
+            "Scheduled",
+            "deleted-event",
+        ),
+    ]
     monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: ["09:30 AM"])
     patch_event = MagicMock(return_value=False)
     monkeypatch.setattr(gmi, "update_calendar_event_time", patch_event)
@@ -872,7 +899,10 @@ def test_public_token_still_reschedules_when_google_event_is_gone(mock_db, monke
 
 
 def test_public_token_rejects_past_time(mock_db, monkeypatch):
-    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", None)]
+    mock_db.fetchone.side_effect = [
+        (1,),
+        (42, 1, gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+    ]
 
     response = public_client.post(
         f"{PREFIX}/manage/a-secret/reschedule",
@@ -880,6 +910,27 @@ def test_public_token_rejects_past_time(mock_db, monkeypatch):
     )
 
     assert response.status_code == 422
+    assert not any(
+        "UPDATE t_meetings" in call.args[0] for call in mock_db.execute.call_args_list
+    )
+
+
+def test_public_token_rejects_meeting_that_already_started(mock_db, monkeypatch):
+    mock_db.fetchone.side_effect = [
+        (1,),
+        (42, 1, gmi.datetime(2020, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+    ]
+    available = MagicMock(return_value=["09:30 AM"])
+    monkeypatch.setattr(gmi, "_available_slot_labels", available)
+
+    response = public_client.post(
+        f"{PREFIX}/manage/old-link/reschedule",
+        json={"new_start": "2030-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Past meetings cannot be rescheduled."
+    available.assert_not_called()
     assert not any(
         "UPDATE t_meetings" in call.args[0] for call in mock_db.execute.call_args_list
     )
