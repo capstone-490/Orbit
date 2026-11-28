@@ -1,4 +1,3 @@
-
 # AI assistance used; implementation requires backend test validation.
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
