@@ -1,4 +1,3 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE_URL } from '../services/AuthApi'
 import { createClientNote, getClientNotes } from '../services/NotesApi'
@@ -36,10 +35,9 @@ describe('NotesApi', () => {
 
       await expect(getClientNotes(1)).resolves.toEqual([savedNote])
 
-      expect(fetch).toHaveBeenCalledWith(
-        `${API_BASE_URL}/clients/1/notes`,
-        { credentials: 'include' },
-      )
+      expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes`, {
+        credentials: 'include',
+      })
     })
 
     it('returns an empty array when no notes exist', async () => {
@@ -59,18 +57,14 @@ describe('NotesApi', () => {
           status,
         })
 
-        await expect(getClientNotes(1)).rejects.toThrow(
-          'Unable to load client notes.',
-        )
+        await expect(getClientNotes(1)).rejects.toThrow('Unable to load client notes.')
       },
     )
 
     it('propagates network failures', async () => {
       fetch.mockRejectedValue(new TypeError('Network unavailable'))
 
-      await expect(getClientNotes(1)).rejects.toThrow(
-        'Network unavailable',
-      )
+      await expect(getClientNotes(1)).rejects.toThrow('Network unavailable')
     })
   })
 
@@ -82,21 +76,16 @@ describe('NotesApi', () => {
         json: async () => savedNote,
       })
 
-      await expect(
-        createClientNote(1, notePayload),
-      ).resolves.toEqual(savedNote)
+      await expect(createClientNote(1, notePayload)).resolves.toEqual(savedNote)
 
-      expect(fetch).toHaveBeenCalledWith(
-        `${API_BASE_URL}/clients/1/notes`,
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(notePayload),
+      expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
         },
-      )
+        body: JSON.stringify(notePayload),
+      })
     })
 
     it.each([401, 403, 404, 422, 500])(
@@ -107,18 +96,16 @@ describe('NotesApi', () => {
           status,
         })
 
-        await expect(
-          createClientNote(1, notePayload),
-        ).rejects.toThrow('Unable to create client note.')
+        await expect(createClientNote(1, notePayload)).rejects.toThrow(
+          'Unable to create client note.',
+        )
       },
     )
 
     it('propagates network failures', async () => {
       fetch.mockRejectedValue(new TypeError('Network unavailable'))
 
-      await expect(
-        createClientNote(1, notePayload),
-      ).rejects.toThrow('Network unavailable')
+      await expect(createClientNote(1, notePayload)).rejects.toThrow('Network unavailable')
     })
   })
 })

@@ -123,31 +123,29 @@ describe('Client information page', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Meetings for this client')
   })
 
+  it('supports arrow, Home, and End keyboard navigation between sections', async () => {
+    fetch.mockResolvedValueOnce(response(client))
 
-it('supports arrow, Home, and End keyboard navigation between sections', async () => {
-  fetch.mockResolvedValueOnce(response(client))
+    renderClientInfo()
+    await screen.findByRole('heading', { name: 'Alice Smith' })
 
-  renderClientInfo()
-  await screen.findByRole('heading', { name: 'Alice Smith' })
+    const overviewTab = screen.getByRole('tab', { name: 'Overview' })
 
-  const overviewTab = screen.getByRole('tab', { name: 'Overview' })
+    fireEvent.keyDown(overviewTab, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true')
 
-  fireEvent.keyDown(overviewTab, { key: 'ArrowRight' })
-  expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Timeline' }), { key: 'ArrowLeft' })
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
 
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Timeline' }), { key: 'ArrowLeft' })
-  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(overviewTab, { key: 'End' })
+    expect(screen.getByRole('tab', { name: 'Documents' })).toHaveAttribute('aria-selected', 'true')
 
-  fireEvent.keyDown(overviewTab, { key: 'End' })
-  expect(screen.getByRole('tab', { name: 'Documents' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Documents' }), { key: 'Home' })
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
 
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Documents' }), { key: 'Home' })
-  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
-
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Overview' }), { key: 'Enter' })
-  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
-})
-
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Overview' }), { key: 'Enter' })
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+  })
 
   it('shows a fallback planning stage in the timeline', async () => {
     fetch.mockResolvedValueOnce(response({ ...client, timeline: null }))
@@ -158,28 +156,22 @@ it('supports arrow, Home, and End keyboard navigation between sections', async (
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Planning stage: Not provided')
   })
 
+  it('opens the Notes tab and loads client notes', async () => {
+    fetch.mockResolvedValueOnce(response(client))
+    fetch.mockResolvedValueOnce(response([]))
 
-it('opens the Notes tab and loads client notes', async () => {
-  fetch.mockResolvedValueOnce(response(client))
-  fetch.mockResolvedValueOnce(response([]))
+    renderClientInfo()
 
-  renderClientInfo()
+    await screen.findByRole('heading', { name: 'Alice Smith' })
 
-  await screen.findByRole('heading', { name: 'Alice Smith' })
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }))
 
-  fireEvent.click(screen.getByRole('tab', { name: 'Notes' }))
+    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true')
 
-  expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
+    expect(await screen.findByText('No notes yet')).toBeInTheDocument()
 
-  expect(await screen.findByText('No notes yet')).toBeInTheDocument()
-
-  expect(fetch).toHaveBeenCalledWith(
-    `${API_BASE_URL}/clients/1/notes`,
-    { credentials: 'include' },
-  )
-})
-
+    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes`, {
+      credentials: 'include',
+    })
+  })
 })

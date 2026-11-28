@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react'
 import { createClientNote, getClientNotes } from '../../services/NotesApi'
 import '../../styles/ClientNotes.css'
@@ -15,48 +14,48 @@ function ClientNotes({ client, clientId }) {
   const requestGenerationRef = useRef(0)
 
   useEffect(() => {
-  let active = true
+    let active = true
 
-  requestGenerationRef.current += 1
+    requestGenerationRef.current += 1
 
-  setSaving(false)
-  setTitle('')
-  setContent('')
-  setFormError('')
+    setSaving(false)
+    setTitle('')
+    setContent('')
+    setFormError('')
 
-  if (dialogRef.current?.open) {
-    dialogRef.current.close()
-  }
+    if (dialogRef.current?.open) {
+      dialogRef.current.close()
+    }
 
-  const fetchNotes = async () => {
-    setLoading(true)
-    setError('')
-    setNotes([])
+    const fetchNotes = async () => {
+      setLoading(true)
+      setError('')
+      setNotes([])
 
-    try {
-      const data = await getClientNotes(clientId)
+      try {
+        const data = await getClientNotes(clientId)
 
-      if (active) {
-        setNotes(data)
-      }
-    } catch (fetchError) {
-      if (active) {
-        setError(fetchError.message)
-      }
-    } finally {
-      if (active) {
-        setLoading(false)
+        if (active) {
+          setNotes(data)
+        }
+      } catch (fetchError) {
+        if (active) {
+          setError(fetchError.message)
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
       }
     }
-  }
 
-  void fetchNotes()
+    void fetchNotes()
 
-  return () => {
-    active = false
-    requestGenerationRef.current += 1
-  }
-}, [clientId])
+    return () => {
+      active = false
+      requestGenerationRef.current += 1
+    }
+  }, [clientId])
 
   const openDialog = () => {
     setTitle('')
@@ -70,47 +69,41 @@ function ClientNotes({ client, clientId }) {
   }
 
   const handleAddNote = async (event) => {
-  event.preventDefault()
+    event.preventDefault()
 
-  if (!content.trim() || saving) return
+    if (!content.trim() || saving) return
 
-  const requestGeneration = requestGenerationRef.current
+    const requestGeneration = requestGenerationRef.current
 
-  setSaving(true)
-  setFormError('')
+    setSaving(true)
+    setFormError('')
 
-  try {
-    const newNote = await createClientNote(clientId, {
-      title: title.trim() || 'Advisor Note',
-      content: content.trim(),
-    })
+    try {
+      const newNote = await createClientNote(clientId, {
+        title: title.trim() || 'Advisor Note',
+        content: content.trim(),
+      })
 
-    if (requestGeneration !== requestGenerationRef.current) {
-      return
-    }
+      if (requestGeneration !== requestGenerationRef.current) {
+        return
+      }
 
-    setNotes((previousNotes) => [
-      newNote,
-      ...previousNotes,
-    ])
+      setNotes((previousNotes) => [newNote, ...previousNotes])
 
-    closeDialog()
-  } catch (saveError) {
-    if (requestGeneration === requestGenerationRef.current) {
-      setFormError(saveError.message)
-    }
-  } finally {
-    if (requestGeneration === requestGenerationRef.current) {
-      setSaving(false)
+      closeDialog()
+    } catch (saveError) {
+      if (requestGeneration === requestGenerationRef.current) {
+        setFormError(saveError.message)
+      }
+    } finally {
+      if (requestGeneration === requestGenerationRef.current) {
+        setSaving(false)
+      }
     }
   }
-}
 
   return (
-    <section
-      className="client-notes"
-      aria-labelledby="client-notes-heading"
-    >
+    <section className="client-notes" aria-labelledby="client-notes-heading">
       <div className="client-notes-header">
         <div>
           <h2 id="client-notes-heading">Client Notes</h2>
@@ -136,16 +129,9 @@ function ClientNotes({ client, clientId }) {
       ) : notes.length === 0 ? (
         <div className="client-notes-empty">
           <h3>No notes yet</h3>
-          <p>
-            Add a note to keep track of discussions,
-            observations and meeting preparation.
-          </p>
+          <p>Add a note to keep track of discussions, observations and meeting preparation.</p>
 
-          <button
-            type="button"
-            className="client-notes-add-button"
-            onClick={openDialog}
-          >
+          <button type="button" className="client-notes-add-button" onClick={openDialog}>
             + Add your first note
           </button>
         </div>
@@ -166,14 +152,10 @@ function ClientNotes({ client, clientId }) {
                 </time>
               </div>
 
-              <p className="client-note-content">
-                {note.content}
-              </p>
+              <p className="client-note-content">{note.content}</p>
 
               <span className="client-note-author">
-                {note.author_type === 'Agent'
-                  ? 'AI-generated note'
-                  : 'Advisor note'}
+                {note.author_type === 'Agent' ? 'AI-generated note' : 'Advisor note'}
               </span>
             </article>
           ))}
@@ -235,9 +217,7 @@ function ClientNotes({ client, clientId }) {
             disabled={saving}
           />
 
-          <span className="client-notes-character-count">
-            {content.length}/5000
-          </span>
+          <span className="client-notes-character-count">{content.length}/5000</span>
 
           <div className="client-notes-modal-actions">
             <button

@@ -1,21 +1,9 @@
-
 // @vitest-environment jsdom
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import ClientNotes from '../components/client_profile/ClientNotes'
-import {
-  createClientNote,
-  getClientNotes,
-} from '../services/NotesApi'
+import { createClientNote, getClientNotes } from '../services/NotesApi'
 
 vi.mock('../services/NotesApi', () => ({
   getClientNotes: vi.fn(),
@@ -50,49 +38,30 @@ const newNote = {
 }
 
 function renderNotes() {
-  return render(
-    <ClientNotes client={client} clientId={client.id} />,
-  )
+  return render(<ClientNotes client={client} clientId={client.id} />)
 }
 
 async function openAddNoteDialog() {
   await waitFor(() => {
-    expect(
-      screen.getByRole('button', { name: '+ Add Note' }),
-    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: '+ Add Note' })).toBeEnabled()
   })
 
-  fireEvent.click(
-    screen.getByRole('button', { name: '+ Add Note' }),
-  )
+  fireEvent.click(screen.getByRole('button', { name: '+ Add Note' }))
 
   return screen.getByRole('dialog')
 }
 
 function fillNoteForm(dialog, title, content) {
-  fireEvent.change(
-    within(dialog).getByLabelText('Title (optional)'),
-    { target: { value: title } },
-  )
+  fireEvent.change(within(dialog).getByLabelText('Title (optional)'), { target: { value: title } })
 
-  fireEvent.change(
-    within(dialog).getByLabelText('Note content *'),
-    { target: { value: content } },
-  )
+  fireEvent.change(within(dialog).getByLabelText('Note content *'), { target: { value: content } })
 }
-
 
 const dialogPrototype = window.HTMLDialogElement.prototype
 
-const originalShowModal = Object.getOwnPropertyDescriptor(
-  dialogPrototype,
-  'showModal',
-)
+const originalShowModal = Object.getOwnPropertyDescriptor(dialogPrototype, 'showModal')
 
-const originalClose = Object.getOwnPropertyDescriptor(
-  dialogPrototype,
-  'close',
-)
+const originalClose = Object.getOwnPropertyDescriptor(dialogPrototype, 'close')
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -134,7 +103,6 @@ afterEach(() => {
   }
 })
 
-
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -153,13 +121,9 @@ describe('ClientNotes', () => {
 
     renderNotes()
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Loading client notes...',
-    )
+    expect(screen.getByRole('status')).toHaveTextContent('Loading client notes...')
 
-    expect(
-      screen.getByRole('button', { name: '+ Add Note' }),
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: '+ Add Note' })).toBeDisabled()
 
     await act(async () => {
       resolveNotes([])
@@ -173,13 +137,9 @@ describe('ClientNotes', () => {
 
     renderNotes()
 
-    expect(
-      await screen.findByText(existingNote.title),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(existingNote.title)).toBeInTheDocument()
 
-    expect(
-      screen.getByText(existingNote.content),
-    ).toBeInTheDocument()
+    expect(screen.getByText(existingNote.content)).toBeInTheDocument()
 
     expect(screen.getByText('Advisor note')).toBeInTheDocument()
     expect(screen.getByText('1 note · Newest first')).toBeInTheDocument()
@@ -200,9 +160,7 @@ describe('ClientNotes', () => {
     expect(cards[0]).toHaveTextContent(newNote.title)
     expect(cards[1]).toHaveTextContent(existingNote.title)
 
-    expect(
-      screen.getByText('2 notes · Newest first'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('2 notes · Newest first')).toBeInTheDocument()
   })
 
   it('identifies AI-generated notes', async () => {
@@ -215,17 +173,13 @@ describe('ClientNotes', () => {
 
     renderNotes()
 
-    expect(
-      await screen.findByText('AI-generated note'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('AI-generated note')).toBeInTheDocument()
   })
 
   it('displays the empty state', async () => {
     renderNotes()
 
-    expect(
-      await screen.findByText('No notes yet'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No notes yet')).toBeInTheDocument()
 
     expect(
       screen.getByRole('button', {
@@ -241,9 +195,7 @@ describe('ClientNotes', () => {
 
     expect(dialog).toHaveAttribute('open')
 
-    expect(dialog).toHaveTextContent(
-      'Add an advisor note for Alice Smith.',
-    )
+    expect(dialog).toHaveTextContent('Add an advisor note for Alice Smith.')
   })
 
   it('opens the dialog from the empty state', async () => {
@@ -263,9 +215,7 @@ describe('ClientNotes', () => {
 
     const dialog = await openAddNoteDialog()
 
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' }),
-    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     expect(dialog).not.toHaveAttribute('open')
   })
@@ -329,9 +279,7 @@ describe('ClientNotes', () => {
       }),
     )
 
-    expect(
-      await screen.findByText(newNote.title),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(newNote.title)).toBeInTheDocument()
 
     expect(createClientNote).toHaveBeenCalledWith(1, {
       title: newNote.title,
@@ -381,11 +329,7 @@ describe('ClientNotes', () => {
 
     const dialog = await openAddNoteDialog()
 
-    fillNoteForm(
-      dialog,
-      `  ${newNote.title}  `,
-      `  ${newNote.content}  `,
-    )
+    fillNoteForm(dialog, `  ${newNote.title}  `, `  ${newNote.content}  `)
 
     fireEvent.click(
       within(dialog).getByRole('button', {
@@ -402,25 +346,17 @@ describe('ClientNotes', () => {
   })
 
   it('displays an error when loading notes fails', async () => {
-    getClientNotes.mockRejectedValue(
-      new Error('Unable to load client notes.'),
-    )
+    getClientNotes.mockRejectedValue(new Error('Unable to load client notes.'))
 
     renderNotes()
 
-    expect(
-      await screen.findByRole('alert'),
-    ).toHaveTextContent('Unable to load client notes.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load client notes.')
 
-    expect(
-      screen.getByRole('button', { name: '+ Add Note' }),
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: '+ Add Note' })).toBeDisabled()
   })
 
   it('displays an error when saving a note fails', async () => {
-    createClientNote.mockRejectedValue(
-      new Error('Unable to create client note.'),
-    )
+    createClientNote.mockRejectedValue(new Error('Unable to create client note.'))
 
     renderNotes()
 
@@ -434,15 +370,13 @@ describe('ClientNotes', () => {
       }),
     )
 
-    expect(
-      await within(dialog).findByRole('alert'),
-    ).toHaveTextContent('Unable to create client note.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Unable to create client note.',
+    )
 
     expect(dialog).toHaveAttribute('open')
 
-    expect(
-      within(dialog).getByLabelText('Note content *'),
-    ).toHaveValue(newNote.content)
+    expect(within(dialog).getByLabelText('Note content *')).toHaveValue(newNote.content)
   })
 
   it('disables form controls while saving', async () => {
@@ -472,17 +406,11 @@ describe('ClientNotes', () => {
       }),
     ).toBeDisabled()
 
-    expect(
-      within(dialog).getByRole('button', { name: 'Cancel' }),
-    ).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
 
-    expect(
-      within(dialog).getByLabelText('Title (optional)'),
-    ).toBeDisabled()
+    expect(within(dialog).getByLabelText('Title (optional)')).toBeDisabled()
 
-    expect(
-      within(dialog).getByLabelText('Note content *'),
-    ).toBeDisabled()
+    expect(within(dialog).getByLabelText('Note content *')).toBeDisabled()
 
     await act(async () => {
       resolveSave(newNote)
@@ -497,14 +425,11 @@ describe('ClientNotes', () => {
 
     const dialog = await openAddNoteDialog()
 
-    fireEvent.change(
-      within(dialog).getByLabelText('Note content *'),
-      { target: { value: 'Hello' } },
-    )
+    fireEvent.change(within(dialog).getByLabelText('Note content *'), {
+      target: { value: 'Hello' },
+    })
 
-    expect(
-      within(dialog).getByText('5/5000'),
-    ).toBeInTheDocument()
+    expect(within(dialog).getByText('5/5000')).toBeInTheDocument()
   })
 
   it('resets the form when reopening the dialog', async () => {
@@ -514,19 +439,13 @@ describe('ClientNotes', () => {
 
     fillNoteForm(dialog, 'Unsaved title', 'Unsaved content')
 
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' }),
-    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     await openAddNoteDialog()
 
-    expect(
-      within(dialog).getByLabelText('Title (optional)'),
-    ).toHaveValue('')
+    expect(within(dialog).getByLabelText('Title (optional)')).toHaveValue('')
 
-    expect(
-      within(dialog).getByLabelText('Note content *'),
-    ).toHaveValue('')
+    expect(within(dialog).getByLabelText('Note content *')).toHaveValue('')
   })
 
   it('reloads notes when the selected client changes', async () => {
@@ -538,248 +457,199 @@ describe('ClientNotes', () => {
 
     getClientNotes.mockResolvedValueOnce([])
 
-    rerender(
-      <ClientNotes
-        client={{ id: 2, name: 'Bob Jones' }}
-        clientId={2}
-      />,
-    )
+    rerender(<ClientNotes client={{ id: 2, name: 'Bob Jones' }} clientId={2} />)
 
-    expect(
-      await screen.findByText('No notes yet'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No notes yet')).toBeInTheDocument()
 
     expect(getClientNotes).toHaveBeenLastCalledWith(2)
 
-    expect(
-      screen.queryByText(existingNote.title),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText(existingNote.title)).not.toBeInTheDocument()
   })
-
 
   it('ignores a stale POST response when switching clients', async () => {
-  let resolveSave
+    let resolveSave
 
-  createClientNote.mockReturnValueOnce(
-    new Promise((resolve) => {
-      resolveSave = resolve
-    }),
-  )
-
-  const { rerender } = renderNotes()
-
-  const dialog = await openAddNoteDialog()
-
-  fillNoteForm(dialog, newNote.title, newNote.content)
-
-  fireEvent.click(
-    within(dialog).getByRole('button', {
-      name: 'Save Note',
-    }),
-  )
-
-  expect(createClientNote).toHaveBeenCalledWith(1, {
-    title: newNote.title,
-    content: newNote.content,
-  })
-
-  expect(
-    within(dialog).getByRole('button', {
-      name: 'Saving...',
-    }),
-  ).toBeDisabled()
-
-  const secondClient = {
-    id: 2,
-    name: 'Bob Jones',
-  }
-
-  const secondClientNote = {
-    ...existingNote,
-    id: 3,
-    client_id: 2,
-    title: 'Bob meeting notes',
-    content: 'Notes belonging to Bob.',
-  }
-
-  getClientNotes.mockResolvedValueOnce([secondClientNote])
-
-  rerender(
-    <ClientNotes
-      client={secondClient}
-      clientId={secondClient.id}
-    />,
-  )
-
-  await screen.findByText(secondClientNote.title)
-
-  expect(dialog).not.toHaveAttribute('open')
-
-  await act(async () => {
-    resolveSave(newNote)
-  })
-
-  expect(
-    screen.queryByText(newNote.title),
-  ).not.toBeInTheDocument()
-
-  expect(
-    screen.queryByText(newNote.content),
-  ).not.toBeInTheDocument()
-
-  expect(
-    screen.getByText(secondClientNote.title),
-  ).toBeInTheDocument()
-
-  expect(screen.getAllByRole('article')).toHaveLength(1)
-})
-
-it('ignores a stale POST error when switching clients', async () => {
-  let rejectSave
-
-  createClientNote.mockReturnValueOnce(
-    new Promise((_, reject) => {
-      rejectSave = reject
-    }),
-  )
-
-  const { rerender } = renderNotes()
-
-  const dialog = await openAddNoteDialog()
-
-  fillNoteForm(dialog, newNote.title, newNote.content)
-
-  fireEvent.click(
-    within(dialog).getByRole('button', {
-      name: 'Save Note',
-    }),
-  )
-
-  rerender(
-    <ClientNotes
-      client={{ id: 2, name: 'Bob Jones' }}
-      clientId={2}
-    />,
-  )
-
-  await screen.findByText('No notes yet')
-
-  const secondDialog = await openAddNoteDialog()
-
-  fillNoteForm(
-    secondDialog,
-    'Bob note',
-    'Content belonging to Bob.',
-  )
-
-  await act(async () => {
-    rejectSave(new Error('Unable to create client note.'))
-  })
-
-  expect(
-    within(secondDialog).queryByRole('alert'),
-  ).not.toBeInTheDocument()
-
-  expect(secondDialog).toHaveAttribute('open')
-
-  expect(
-    within(secondDialog).getByLabelText('Note content *'),
-  ).toHaveValue('Content belonging to Bob.')
-
-  expect(
-    within(secondDialog).getByRole('button', {
-      name: 'Save Note',
-    }),
-  ).toBeEnabled()
-})
-
-it('does not interrupt another client save when a stale POST resolves', async () => {
-  let resolveFirstSave
-  let resolveSecondSave
-
-  createClientNote
-    .mockReturnValueOnce(
+    createClientNote.mockReturnValueOnce(
       new Promise((resolve) => {
-        resolveFirstSave = resolve
-      }),
-    )
-    .mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveSecondSave = resolve
+        resolveSave = resolve
       }),
     )
 
-  const { rerender } = renderNotes()
+    const { rerender } = renderNotes()
 
-  const firstDialog = await openAddNoteDialog()
+    const dialog = await openAddNoteDialog()
 
-  fillNoteForm(
-    firstDialog,
-    newNote.title,
-    newNote.content,
-  )
+    fillNoteForm(dialog, newNote.title, newNote.content)
 
-  fireEvent.click(
-    within(firstDialog).getByRole('button', {
-      name: 'Save Note',
-    }),
-  )
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
 
-  rerender(
-    <ClientNotes
-      client={{ id: 2, name: 'Bob Jones' }}
-      clientId={2}
-    />,
-  )
+    expect(createClientNote).toHaveBeenCalledWith(1, {
+      title: newNote.title,
+      content: newNote.content,
+    })
 
-  await screen.findByText('No notes yet')
+    expect(
+      within(dialog).getByRole('button', {
+        name: 'Saving...',
+      }),
+    ).toBeDisabled()
 
-  const secondDialog = await openAddNoteDialog()
+    const secondClient = {
+      id: 2,
+      name: 'Bob Jones',
+    }
 
-  const secondNote = {
-    ...newNote,
-    id: 3,
-    client_id: 2,
-    title: 'Bob note',
-    content: 'Content belonging to Bob.',
-  }
+    const secondClientNote = {
+      ...existingNote,
+      id: 3,
+      client_id: 2,
+      title: 'Bob meeting notes',
+      content: 'Notes belonging to Bob.',
+    }
 
-  fillNoteForm(
-    secondDialog,
-    secondNote.title,
-    secondNote.content,
-  )
+    getClientNotes.mockResolvedValueOnce([secondClientNote])
 
-  fireEvent.click(
-    within(secondDialog).getByRole('button', {
-      name: 'Save Note',
-    }),
-  )
+    rerender(<ClientNotes client={secondClient} clientId={secondClient.id} />)
 
-  await act(async () => {
-    resolveFirstSave(newNote)
+    await screen.findByText(secondClientNote.title)
+
+    expect(dialog).not.toHaveAttribute('open')
+
+    await act(async () => {
+      resolveSave(newNote)
+    })
+
+    expect(screen.queryByText(newNote.title)).not.toBeInTheDocument()
+
+    expect(screen.queryByText(newNote.content)).not.toBeInTheDocument()
+
+    expect(screen.getByText(secondClientNote.title)).toBeInTheDocument()
+
+    expect(screen.getAllByRole('article')).toHaveLength(1)
   })
 
-  expect(secondDialog).toHaveAttribute('open')
+  it('ignores a stale POST error when switching clients', async () => {
+    let rejectSave
 
-  expect(
-    within(secondDialog).getByRole('button', {
-      name: 'Saving...',
-    }),
-  ).toBeDisabled()
+    createClientNote.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectSave = reject
+      }),
+    )
 
-  expect(
-    screen.queryByText(newNote.title),
-  ).not.toBeInTheDocument()
+    const { rerender } = renderNotes()
 
-  await act(async () => {
-    resolveSecondSave(secondNote)
+    const dialog = await openAddNoteDialog()
+
+    fillNoteForm(dialog, newNote.title, newNote.content)
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    rerender(<ClientNotes client={{ id: 2, name: 'Bob Jones' }} clientId={2} />)
+
+    await screen.findByText('No notes yet')
+
+    const secondDialog = await openAddNoteDialog()
+
+    fillNoteForm(secondDialog, 'Bob note', 'Content belonging to Bob.')
+
+    await act(async () => {
+      rejectSave(new Error('Unable to create client note.'))
+    })
+
+    expect(within(secondDialog).queryByRole('alert')).not.toBeInTheDocument()
+
+    expect(secondDialog).toHaveAttribute('open')
+
+    expect(within(secondDialog).getByLabelText('Note content *')).toHaveValue(
+      'Content belonging to Bob.',
+    )
+
+    expect(
+      within(secondDialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    ).toBeEnabled()
   })
 
-  expect(
-    screen.getByText(secondNote.title),
-  ).toBeInTheDocument()
+  it('does not interrupt another client save when a stale POST resolves', async () => {
+    let resolveFirstSave
+    let resolveSecondSave
 
-  expect(secondDialog).not.toHaveAttribute('open')
-})
+    createClientNote
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirstSave = resolve
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSecondSave = resolve
+        }),
+      )
+
+    const { rerender } = renderNotes()
+
+    const firstDialog = await openAddNoteDialog()
+
+    fillNoteForm(firstDialog, newNote.title, newNote.content)
+
+    fireEvent.click(
+      within(firstDialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    rerender(<ClientNotes client={{ id: 2, name: 'Bob Jones' }} clientId={2} />)
+
+    await screen.findByText('No notes yet')
+
+    const secondDialog = await openAddNoteDialog()
+
+    const secondNote = {
+      ...newNote,
+      id: 3,
+      client_id: 2,
+      title: 'Bob note',
+      content: 'Content belonging to Bob.',
+    }
+
+    fillNoteForm(secondDialog, secondNote.title, secondNote.content)
+
+    fireEvent.click(
+      within(secondDialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    await act(async () => {
+      resolveFirstSave(newNote)
+    })
+
+    expect(secondDialog).toHaveAttribute('open')
+
+    expect(
+      within(secondDialog).getByRole('button', {
+        name: 'Saving...',
+      }),
+    ).toBeDisabled()
+
+    expect(screen.queryByText(newNote.title)).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveSecondSave(secondNote)
+    })
+
+    expect(screen.getByText(secondNote.title)).toBeInTheDocument()
+
+    expect(secondDialog).not.toHaveAttribute('open')
+  })
 })
