@@ -113,6 +113,7 @@ def test_authorize_redirects_to_google_and_sets_state_cookie(mock_flow):
     assert response.status_code == 307
     assert response.headers["location"].startswith("https://accounts.google.com/")
     assert response.cookies[gmi.OAUTH_STATE_COOKIE] == "abc123:verifier-xyz"
+    assert f"Path={PREFIX}" in response.headers["set-cookie"]
 
     mock_flow.flow.authorization_url.assert_called_once_with(
         access_type="offline", prompt="consent"
@@ -148,6 +149,7 @@ def test_callback_stores_credentials(mock_flow, mock_db):
 
     # The state cookie is cleared once it has been used
     assert f'{gmi.OAUTH_STATE_COOKIE}=""' in response.headers["set-cookie"]
+    assert f"Path={PREFIX}" in response.headers["set-cookie"]
 
     kwargs = mock_flow.from_file.call_args.kwargs
     assert kwargs["state"] == "abc123"

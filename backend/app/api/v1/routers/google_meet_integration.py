@@ -49,6 +49,7 @@ router = APIRouter(
     tags=["Google Meet Integration"],
     dependencies=[Depends(get_current_advisor)],
 )
+OAUTH_STATE_COOKIE_PATH = f"{api_prefix(APIVersion.V1)}{router.prefix}"
 
 # Routes for users who aren't advisors; no Orbit login required.
 public_router = APIRouter(
@@ -115,7 +116,7 @@ def authorize():
         httponly=True,
         secure=os.environ.get("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax",
-        path=router.prefix,
+        path=OAUTH_STATE_COOKIE_PATH,
     )
     return response
 
@@ -156,7 +157,7 @@ def oauth2callback(
         f"{api_prefix(APIVersion.V1)}{router.url_path_for('authorized')}",
         status_code=303,
     )
-    response.delete_cookie(OAUTH_STATE_COOKIE, path=router.prefix)
+    response.delete_cookie(OAUTH_STATE_COOKIE, path=OAUTH_STATE_COOKIE_PATH)
     return response
 
 
