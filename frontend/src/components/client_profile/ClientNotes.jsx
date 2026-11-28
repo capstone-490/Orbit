@@ -12,38 +12,51 @@ function ClientNotes({ client, clientId }) {
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
   const dialogRef = useRef(null)
+  const requestGenerationRef = useRef(0)
 
   useEffect(() => {
-    let active = true
+  let active = true
 
-    const fetchNotes = async () => {
-      setLoading(true)
-      setError('')
-      setNotes([])
+  requestGenerationRef.current += 1
 
-      try {
-        const data = await getClientNotes(clientId)
+  setSaving(false)
+  setTitle('')
+  setContent('')
+  setFormError('')
 
-        if (active) {
-          setNotes(data)
-        }
-      } catch (fetchError) {
-        if (active) {
-          setError(fetchError.message)
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
+  if (dialogRef.current?.open) {
+    dialogRef.current.close()
+  }
+
+  const fetchNotes = async () => {
+    setLoading(true)
+    setError('')
+    setNotes([])
+
+    try {
+      const data = await getClientNotes(clientId)
+
+      if (active) {
+        setNotes(data)
+      }
+    } catch (fetchError) {
+      if (active) {
+        setError(fetchError.message)
+      }
+    } finally {
+      if (active) {
+        setLoading(false)
       }
     }
+  }
 
-    void fetchNotes()
+  void fetchNotes()
 
-    return () => {
-      active = false
-    }
-  }, [clientId])
+  return () => {
+    active = false
+    requestGenerationRef.current += 1
+  }
+}, [clientId])
 
   const openDialog = () => {
     setTitle('')
@@ -57,31 +70,41 @@ function ClientNotes({ client, clientId }) {
   }
 
   const handleAddNote = async (event) => {
-    event.preventDefault()
+  event.preventDefault()
 
-    if (!content.trim() || saving) return
+  if (!content.trim() || saving) return
 
-    setSaving(true)
-    setFormError('')
+  const requestGeneration = requestGenerationRef.current
 
-    try {
-      const newNote = await createClientNote(clientId, {
-        title: title.trim() || 'Advisor Note',
-        content: content.trim(),
-      })
+  setSaving(true)
+  setFormError('')
 
-      setNotes((previousNotes) => [
-        newNote,
-        ...previousNotes,
-      ])
+  try {
+    const newNote = await createClientNote(clientId, {
+      title: title.trim() || 'Advisor Note',
+      content: content.trim(),
+    })
 
-      closeDialog()
-    } catch (saveError) {
+    if (requestGeneration !== requestGenerationRef.current) {
+      return
+    }
+
+    setNotes((previousNotes) => [
+      newNote,
+      ...previousNotes,
+    ])
+
+    closeDialog()
+  } catch (saveError) {
+    if (requestGeneration === requestGenerationRef.current) {
       setFormError(saveError.message)
-    } finally {
+    }
+  } finally {
+    if (requestGeneration === requestGenerationRef.current) {
       setSaving(false)
     }
   }
+}
 
   return (
     <section
