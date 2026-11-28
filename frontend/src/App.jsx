@@ -1,3 +1,4 @@
+// Substantial AI assistance used; verified with frontend tests and production build.
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import AdvisorLayout from './components/dashboard/AdvisorLayout'
 import Activity from './pages/Activity'
@@ -12,6 +13,7 @@ import Documents from './pages/Documents'
 import FollowUps from './pages/FollowUps'
 import ForgotPassword from './pages/ForgotPassword'
 import Login from './pages/Login'
+import ManageBooking from './pages/ManageBooking'
 import ResetPassword from './pages/ResetPassword'
 import Tasks from './pages/Tasks'
 import Welcome from './pages/Welcome'
@@ -26,6 +28,7 @@ function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/create-account" element={<CreateAccount />} />
         <Route path="/book-meeting" element={<BookMeeting />} />
+        <Route path="/manage-booking/:token" element={<ManageBooking />} />
         <Route element={<AdvisorLayout />}>
           <Route path="/dashboard" element={<AdvisorDashboard />} />
           <Route path="/clients" element={<Clients />} />

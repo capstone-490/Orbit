@@ -1,8 +1,11 @@
+// Substantial AI assistance used; verified with frontend tests.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   bookMeeting,
   getAvailableTimes,
   getBookableAdvisors,
+  getManagedBooking,
+  rescheduleManagedBooking,
   toBookingStart,
 } from '../services/BookingApi'
 
@@ -17,6 +20,44 @@ describe('BookingApi', () => {
 
   it('returns the available times', async () => {
     await expect(getAvailableTimes()).resolves.toContain('09:30 AM')
+  })
+
+  it('loads advisor availability for the selected date and duration', async () => {
+    fetch.mockResolvedValue({ ok: true, json: async () => ['10:30 AM'] })
+    const date = new Date(2026, 10, 19)
+
+    await expect(getAvailableTimes(date, 7, 30)).resolves.toEqual(['10:30 AM'])
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/availability\/7\?selected_date=2026-11-19&duration_minutes=30$/),
+    )
+  })
+
+  it('loads a booking through its public manage token', async () => {
+    const booking = { advisor_name: 'Advisor One', duration_minutes: 30 }
+    fetch.mockResolvedValue({ ok: true, json: async () => booking })
+
+    await expect(getManagedBooking('secret-token')).resolves.toEqual(booking)
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/manage\/secret-token$/))
+  })
+
+  it('posts a new time through the public manage token', async () => {
+    const result = { notification_status: 'calendar_updated' }
+    fetch.mockResolvedValue({ ok: true, json: async () => result })
+
+    await expect(
+      rescheduleManagedBooking('secret-token', '2030-06-01T09:30:00-04:00'),
+    ).resolves.toEqual(result)
+    const [url, options] = fetch.mock.calls[0]
+    expect(url).toMatch(/\/manage\/secret-token\/reschedule$/)
+    expect(options.method).toBe('POST')
+    expect(JSON.parse(options.body)).toEqual({ new_start: '2030-06-01T09:30:00-04:00' })
+  })
+
+  it('shows a friendly message when a public token is invalid', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 404 })
+    await expect(getManagedBooking('bad-token')).rejects.toThrow(
+      'This booking link is invalid or no longer available.',
+    )
   })
 
   describe('getBookableAdvisors', () => {

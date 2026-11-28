@@ -166,6 +166,7 @@ function BookMeeting() {
             setSelectedTime={setSelectedTime}
             meetingName={meeting.name}
             duration={meeting.duration}
+            advisorId={selectedAdvisor?.id}
             backLabel={isFollowUp ? 'Back to Advisory Stage' : 'Back to Session Type'}
             onBack={() => setCurrentStep(STEPS.type)}
             onContinue={() => setCurrentStep(STEPS.details)}

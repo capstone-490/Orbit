@@ -1,3 +1,4 @@
+// Below 50% AI-generated
 import { useState } from 'react'
 import {
   FiArrowLeft,
@@ -26,6 +27,7 @@ function BookingDetailsStep({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
   const [meetingUri, setMeetingUri] = useState(null)
+  const [rescheduleToken, setRescheduleToken] = useState(null)
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -70,6 +72,7 @@ function BookingDetailsStep({
       })
 
       setMeetingUri(result.meeting_uri ?? null)
+      setRescheduleToken(result.reschedule_token ?? null)
       setIsConfirmed(true)
     } catch (error) {
       setSubmitError(error.message)
@@ -256,6 +259,7 @@ function BookingDetailsStep({
           advisorName={advisor.username}
           email={formData.email}
           meetingUri={meetingUri}
+          rescheduleToken={rescheduleToken}
           onDone={() => {
             setIsConfirmed(false)
             onBookingComplete?.()

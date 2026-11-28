@@ -1,3 +1,4 @@
+// Substantial AI assistance used; verified with frontend tests and production build.
 import { useEffect, useRef } from 'react'
 import { FiCalendar, FiCheck, FiClock, FiMail, FiUser, FiVideo } from 'react-icons/fi'
 
@@ -9,6 +10,7 @@ function BookingConfirmationModal({
   advisorName,
   email,
   meetingUri,
+  rescheduleToken,
   onDone,
 }) {
   const doneButtonRef = useRef(null)
@@ -88,6 +90,15 @@ function BookingConfirmationModal({
             meeting link.
           </p>
         </div>
+
+        {rescheduleToken && (
+          <p className="confirmation-manage-link">
+            Need to change the time?{' '}
+            <a href={`/manage-booking/${encodeURIComponent(rescheduleToken)}`}>
+              Manage this booking
+            </a>
+          </p>
+        )}
 
         <button
           ref={doneButtonRef}
