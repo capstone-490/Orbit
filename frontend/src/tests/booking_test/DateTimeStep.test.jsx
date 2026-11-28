@@ -1,3 +1,4 @@
+// Below 50% AI-generated
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DateTimeStep from '../../components/booking/DateTimeStep'
@@ -47,7 +48,7 @@ describe('DateTimeStep', () => {
     renderDateTime()
 
     expect(await screen.findByText('2 slots free')).toBeInTheDocument()
-    expect(getAvailableTimes).toHaveBeenCalledWith(selectedDate)
+    expect(getAvailableTimes).toHaveBeenCalledWith(selectedDate, undefined, 45, undefined)
 
     availableTimes.forEach((time) => {
       expect(screen.getByRole('button', { name: time })).toBeInTheDocument()
