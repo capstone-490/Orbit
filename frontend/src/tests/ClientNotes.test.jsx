@@ -555,4 +555,231 @@ describe('ClientNotes', () => {
       screen.queryByText(existingNote.title),
     ).not.toBeInTheDocument()
   })
+
+
+  it('ignores a stale POST response when switching clients', async () => {
+  let resolveSave
+
+  createClientNote.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveSave = resolve
+    }),
+  )
+
+  const { rerender } = renderNotes()
+
+  const dialog = await openAddNoteDialog()
+
+  fillNoteForm(dialog, newNote.title, newNote.content)
+
+  fireEvent.click(
+    within(dialog).getByRole('button', {
+      name: 'Save Note',
+    }),
+  )
+
+  expect(createClientNote).toHaveBeenCalledWith(1, {
+    title: newNote.title,
+    content: newNote.content,
+  })
+
+  expect(
+    within(dialog).getByRole('button', {
+      name: 'Saving...',
+    }),
+  ).toBeDisabled()
+
+  const secondClient = {
+    id: 2,
+    name: 'Bob Jones',
+  }
+
+  const secondClientNote = {
+    ...existingNote,
+    id: 3,
+    client_id: 2,
+    title: 'Bob meeting notes',
+    content: 'Notes belonging to Bob.',
+  }
+
+  getClientNotes.mockResolvedValueOnce([secondClientNote])
+
+  rerender(
+    <ClientNotes
+      client={secondClient}
+      clientId={secondClient.id}
+    />,
+  )
+
+  await screen.findByText(secondClientNote.title)
+
+  expect(dialog).not.toHaveAttribute('open')
+
+  await act(async () => {
+    resolveSave(newNote)
+  })
+
+  expect(
+    screen.queryByText(newNote.title),
+  ).not.toBeInTheDocument()
+
+  expect(
+    screen.queryByText(newNote.content),
+  ).not.toBeInTheDocument()
+
+  expect(
+    screen.getByText(secondClientNote.title),
+  ).toBeInTheDocument()
+
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+})
+
+it('ignores a stale POST error when switching clients', async () => {
+  let rejectSave
+
+  createClientNote.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      rejectSave = reject
+    }),
+  )
+
+  const { rerender } = renderNotes()
+
+  const dialog = await openAddNoteDialog()
+
+  fillNoteForm(dialog, newNote.title, newNote.content)
+
+  fireEvent.click(
+    within(dialog).getByRole('button', {
+      name: 'Save Note',
+    }),
+  )
+
+  rerender(
+    <ClientNotes
+      client={{ id: 2, name: 'Bob Jones' }}
+      clientId={2}
+    />,
+  )
+
+  await screen.findByText('No notes yet')
+
+  const secondDialog = await openAddNoteDialog()
+
+  fillNoteForm(
+    secondDialog,
+    'Bob note',
+    'Content belonging to Bob.',
+  )
+
+  await act(async () => {
+    rejectSave(new Error('Unable to create client note.'))
+  })
+
+  expect(
+    within(secondDialog).queryByRole('alert'),
+  ).not.toBeInTheDocument()
+
+  expect(secondDialog).toHaveAttribute('open')
+
+  expect(
+    within(secondDialog).getByLabelText('Note content *'),
+  ).toHaveValue('Content belonging to Bob.')
+
+  expect(
+    within(secondDialog).getByRole('button', {
+      name: 'Save Note',
+    }),
+  ).toBeEnabled()
+})
+
+it('does not interrupt another client save when a stale POST resolves', async () => {
+  let resolveFirstSave
+  let resolveSecondSave
+
+  createClientNote
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirstSave = resolve
+      }),
+    )
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSecondSave = resolve
+      }),
+    )
+
+  const { rerender } = renderNotes()
+
+  const firstDialog = await openAddNoteDialog()
+
+  fillNoteForm(
+    firstDialog,
+    newNote.title,
+    newNote.content,
+  )
+
+  fireEvent.click(
+    within(firstDialog).getByRole('button', {
+      name: 'Save Note',
+    }),
+  )
+
+  rerender(
+    <ClientNotes
+      client={{ id: 2, name: 'Bob Jones' }}
+      clientId={2}
+    />,
+  )
+
+  await screen.findByText('No notes yet')
+
+  const secondDialog = await openAddNoteDialog()
+
+  const secondNote = {
+    ...newNote,
+    id: 3,
+    client_id: 2,
+    title: 'Bob note',
+    content: 'Content belonging to Bob.',
+  }
+
+  fillNoteForm(
+    secondDialog,
+    secondNote.title,
+    secondNote.content,
+  )
+
+  fireEvent.click(
+    within(secondDialog).getByRole('button', {
+      name: 'Save Note',
+    }),
+  )
+
+  await act(async () => {
+    resolveFirstSave(newNote)
+  })
+
+  expect(secondDialog).toHaveAttribute('open')
+
+  expect(
+    within(secondDialog).getByRole('button', {
+      name: 'Saving...',
+    }),
+  ).toBeDisabled()
+
+  expect(
+    screen.queryByText(newNote.title),
+  ).not.toBeInTheDocument()
+
+  await act(async () => {
+    resolveSecondSave(secondNote)
+  })
+
+  expect(
+    screen.getByText(secondNote.title),
+  ).toBeInTheDocument()
+
+  expect(secondDialog).not.toHaveAttribute('open')
+})
 })
