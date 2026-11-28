@@ -1,10 +1,7 @@
 import { API_BASE_URL, withAuthCredentials } from './AuthApi'
 
 export async function getClientNotes(clientId) {
-  const response = await fetch(
-    `${API_BASE_URL}/clients/${clientId}/notes`,
-    withAuthCredentials(),
-  )
+  const response = await fetch(`${API_BASE_URL}/clients/${clientId}/notes`, withAuthCredentials())
 
   if (!response.ok) {
     throw new Error('Unable to load client notes.')
