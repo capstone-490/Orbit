@@ -1,10 +1,12 @@
 # Below 50% AI-generated
+import hashlib
 import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httplib2
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from google.api_core.exceptions import PermissionDenied
 from google.auth.exceptions import RefreshError
@@ -259,7 +261,8 @@ def test_create_space_returns_meeting_details(mock_db, stored_creds, mock_meet):
     response = client.post(f"{PREFIX}/spaces")
 
     assert response.status_code == 201
-    assert response.json() == {
+    result = response.json()
+    assert result == {
         "name": "spaces/abc",
         "meeting_uri": "https://meet.google.com/abc-defg-hij",
         "meeting_code": "abc-defg-hij",
@@ -368,7 +371,8 @@ def test_create_meeting_schedules_calendar_event_with_meet(
     )
 
     assert response.status_code == 201
-    assert response.json() == {
+    result = response.json()
+    assert result == {
         "meeting_id": 42,
         "client_id": 7,
         "event_id": "evt123",
@@ -409,13 +413,24 @@ def test_create_meeting_saves_orbit_meeting(mock_db, stored_creds, mock_calendar
     assert client_params == (7, 1)
 
     [(_, params)] = _insert_calls(mock_db)
-    advisor_id, client_id, meeting_date, meeting_uri, meeting_code, duration = params
+    (
+        advisor_id,
+        client_id,
+        meeting_date,
+        meeting_uri,
+        meeting_code,
+        duration,
+        google_event_id,
+        token_hash,
+    ) = params
     assert (advisor_id, client_id) == (1, 7)
     assert duration == 60
     assert meeting_date.isoformat() == "2026-11-10T14:00:00-05:00"
     # The Meet link and code from Google are stored with the meeting
     assert meeting_uri == "https://meet.google.com/abc-defg-hij"
     assert meeting_code == "abc-defg-hij"
+    assert google_event_id == "evt123"
+    assert token_hash is None
     mock_db.connection.commit.assert_called_once()
 
 
@@ -594,14 +609,17 @@ def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
     response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
 
     assert response.status_code == 201
-    assert response.json() == {
+    result = response.json()
+    assert result == {
         "meeting_id": 42,
         "title": "Portfolio review",
         "start": "2026-11-10T14:00:00-05:00",
         "end": "2026-11-10T14:45:00-05:00",
         "meeting_uri": "https://meet.google.com/abc-defg-hij",
         "meeting_code": "abc-defg-hij",
+        "reschedule_token": result["reschedule_token"],
     }
+    assert len(result["reschedule_token"]) >= 40
 
     kwargs = mock_calendar.events.return_value.insert.call_args.kwargs
     assert kwargs["calendarId"] == "cal-1"
@@ -614,11 +632,19 @@ def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
     assert body["summary"] == "Meeting"
     assert body["start"] == {"dateTime": "2030-01-15T14:00:00-05:00"}
     assert body["end"] == {"dateTime": "2030-01-15T15:00:00-05:00"}
+    assert f"/manage-booking/{result['reschedule_token']}" in body["description"]
 
     assert _executed(mock_db, "INSERT INTO t_clients") == []
     [(_, params)] = _insert_calls(mock_db)
     assert params[:2] == (1, 7)
-    assert params[3:] == ("https://meet.google.com/abc-defg-hij", "abc-defg-hij", 60)
+    assert params[3:7] == (
+        "https://meet.google.com/abc-defg-hij",
+        "abc-defg-hij",
+        60,
+        "evt123",
+    )
+    assert params[7] == hashlib.sha256(result["reschedule_token"].encode()).hexdigest()
+    assert result["reschedule_token"] not in params
 
 
 def test_book_meeting_creates_new_client(mock_db, stored_creds, mock_calendar):
@@ -658,8 +684,7 @@ def test_book_meeting_uses_title_and_duration(mock_db, stored_creds, mock_calend
     body = mock_calendar.events.return_value.insert.call_args.kwargs["body"]
     assert body["summary"] == "Retirement planning"
     assert body["end"] == {"dateTime": "2030-01-15T14:30:00-05:00"}
-    # No notes given, so the event has no description
-    assert "description" not in body
+    assert "/manage-booking/" in body["description"]
     # The duration is also saved on the Orbit meeting
     [(_, params)] = _insert_calls(mock_db)
     assert params[5] == 30
@@ -680,7 +705,184 @@ def test_book_meeting_puts_notes_in_the_event(mock_db, stored_creds, mock_calend
 
     assert response.status_code == 201
     body = mock_calendar.events.return_value.insert.call_args.kwargs["body"]
-    assert body["description"] == "Questions about my RRSP"
+    assert body["description"].startswith("Questions about my RRSP")
+
+
+def test_update_calendar_event_notifies_attendees(monkeypatch):
+    calendar = MagicMock()
+    monkeypatch.setattr(gmi, "_load_calendar_id", lambda _advisor_id: "orbit-cal")
+    monkeypatch.setattr(gmi, "_get_valid_credentials", lambda _advisor_id: object())
+    monkeypatch.setattr(gmi, "build", MagicMock(return_value=calendar))
+    new_start = gmi.datetime(2030, 6, 1, 13, 30, tzinfo=gmi.UTC)
+
+    assert gmi.update_calendar_event_time(1, "evt-1", new_start, 30) is True
+    calendar.events.return_value.patch.assert_called_once_with(
+        calendarId="orbit-cal",
+        eventId="evt-1",
+        body={
+            "start": {"dateTime": "2030-06-01T13:30:00+00:00"},
+            "end": {"dateTime": "2030-06-01T14:00:00+00:00"},
+        },
+        sendUpdates="all",
+    )
+
+
+def test_update_calendar_event_without_orbit_calendar_returns_false(monkeypatch):
+    monkeypatch.setattr(gmi, "_load_calendar_id", lambda _advisor_id: None)
+    build = MagicMock()
+    monkeypatch.setattr(gmi, "build", build)
+
+    assert (
+        gmi.update_calendar_event_time(
+            1, "evt-1", gmi.datetime(2030, 6, 1, 13, 30, tzinfo=gmi.UTC), 30
+        )
+        is False
+    )
+    build.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_update_calendar_event_gone_returns_false(monkeypatch, status):
+    calendar = MagicMock()
+    calendar.events.return_value.patch.return_value.execute.side_effect = _http_error(
+        status
+    )
+    monkeypatch.setattr(gmi, "_load_calendar_id", lambda _advisor_id: "orbit-cal")
+    monkeypatch.setattr(gmi, "_get_valid_credentials", lambda _advisor_id: object())
+    monkeypatch.setattr(gmi, "build", MagicMock(return_value=calendar))
+
+    assert (
+        gmi.update_calendar_event_time(
+            1, "deleted-event", gmi.datetime(2030, 6, 1, 13, 30, tzinfo=gmi.UTC), 30
+        )
+        is False
+    )
+
+
+def test_update_calendar_event_google_error_returns_502(monkeypatch):
+    calendar = MagicMock()
+    calendar.events.return_value.patch.return_value.execute.side_effect = _http_error(
+        500
+    )
+    monkeypatch.setattr(gmi, "_load_calendar_id", lambda _advisor_id: "orbit-cal")
+    monkeypatch.setattr(gmi, "_get_valid_credentials", lambda _advisor_id: object())
+    monkeypatch.setattr(gmi, "build", MagicMock(return_value=calendar))
+
+    with pytest.raises(HTTPException) as error:
+        gmi.update_calendar_event_time(
+            1, "evt-1", gmi.datetime(2030, 6, 1, 13, 30, tzinfo=gmi.UTC), 30
+        )
+    assert error.value.status_code == 502
+
+
+def _public_token_meeting(status="Scheduled", event_id=None):
+    return (
+        42,
+        1,
+        gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC),
+        30,
+        status,
+        event_id,
+        "Advisor One",
+    )
+
+
+def test_manage_booking_returns_only_public_meeting_details(mock_db):
+    mock_db.fetchone.return_value = _public_token_meeting(event_id="private-event")
+
+    response = public_client.get(f"{PREFIX}/manage/secret-token")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "meeting_date": "2030-05-30T10:00:00+00:00",
+        "advisor_name": "Advisor One",
+        "duration_minutes": 30,
+    }
+
+
+@pytest.mark.parametrize(
+    "token_row",
+    [None, _public_token_meeting("Cancelled"), _public_token_meeting("Completed")],
+)
+def test_manage_booking_hides_invalid_cancelled_and_completed_tokens(
+    mock_db, token_row
+):
+    mock_db.fetchone.return_value = token_row
+
+    response = public_client.get(f"{PREFIX}/manage/tampered")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Booking not found."
+
+
+def test_public_token_reschedules_only_its_meeting(mock_db, monkeypatch):
+    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", None)]
+    available = MagicMock(return_value=["09:30 AM"])
+    monkeypatch.setattr(gmi, "_available_slot_labels", available)
+    token = "one-meeting-secret"
+
+    response = public_client.post(
+        f"{PREFIX}/manage/{token}/reschedule",
+        json={"new_start": "2030-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["notification_status"] == "no_calendar_event"
+    query, params = mock_db.execute.call_args_list[0].args
+    assert "WHERE reschedule_token_hash = %s" in query
+    assert params == (hashlib.sha256(token.encode()).hexdigest(),)
+    update_query, update_params = mock_db.execute.call_args_list[-1].args
+    assert "UPDATE t_meetings" in update_query
+    assert update_params[1] == 42
+    available.assert_called_once_with(1, gmi.date(2030, 6, 1), 30, 42)
+
+
+def test_public_token_rejects_a_taken_slot(mock_db, monkeypatch):
+    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", None)]
+    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: [])
+
+    response = public_client.post(
+        f"{PREFIX}/manage/a-secret/reschedule",
+        json={"new_start": "2030-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 409
+    assert not any(
+        "UPDATE t_meetings" in call.args[0] for call in mock_db.execute.call_args_list
+    )
+
+
+def test_public_token_still_reschedules_when_google_event_is_gone(mock_db, monkeypatch):
+    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", "deleted-event")]
+    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: ["09:30 AM"])
+    patch_event = MagicMock(return_value=False)
+    monkeypatch.setattr(gmi, "update_calendar_event_time", patch_event)
+
+    response = public_client.post(
+        f"{PREFIX}/manage/a-secret/reschedule",
+        json={"new_start": "2030-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["notification_status"] == "no_calendar_event"
+    patch_event.assert_called_once_with(
+        1, "deleted-event", gmi.datetime(2030, 6, 1, 13, 30, tzinfo=gmi.UTC), 30
+    )
+    assert "UPDATE t_meetings" in mock_db.execute.call_args_list[-1].args[0]
+
+
+def test_public_token_rejects_past_time(mock_db, monkeypatch):
+    mock_db.fetchone.side_effect = [(1,), (42, 1, 30, "Scheduled", None)]
+
+    response = public_client.post(
+        f"{PREFIX}/manage/a-secret/reschedule",
+        json={"new_start": "2020-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 422
+    assert not any(
+        "UPDATE t_meetings" in call.args[0] for call in mock_db.execute.call_args_list
+    )
 
 
 def test_book_meeting_in_the_past_returns_422(mock_db, mock_calendar):

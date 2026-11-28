@@ -1,9 +1,12 @@
 # Below 50% AI-generated
+import hashlib
 import json
 import os
+import secrets
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException
 from fastapi.responses import RedirectResponse
@@ -74,6 +77,21 @@ class BookingCreate(BaseModel):
     duration_minutes: int = Field(default=60, ge=1, le=24 * 60)
     # Shown to the advisor in the calendar event's description
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class PublicRescheduleRequest(BaseModel):
+    new_start: AwareDatetime
+
+
+BOOKING_TIME_ZONE = ZoneInfo("America/New_York")
+BOOKING_SLOT_LABELS = (
+    "09:30 AM",
+    "10:30 AM",
+    "11:15 AM",
+    "01:30 PM",
+    "02:45 PM",
+    "04:00 PM",
+)
 
 
 @router.get("/authorize")
@@ -235,12 +253,18 @@ def book_meeting(advisor_id: int, booking: BookingCreate):
         ) from None
 
     client_id = _get_or_create_booking_client(advisor_id, booking)
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    manage_url = f"{settings.FRONTEND_URL.rstrip('/')}/manage-booking/{raw_token}"
+    description = "\n\nManage or reschedule this meeting: " + manage_url
+    if booking.notes:
+        description = booking.notes + description
     event_body = _build_event_body(
         booking.title,
         booking.start,
         booking.duration_minutes,
         attendees=[{"email": booking.email, "displayName": booking.name}],
-        description=booking.notes,
+        description=description,
     )
 
     meeting_id, event = _schedule_calendar_event(
@@ -250,6 +274,7 @@ def book_meeting(advisor_id: int, booking: BookingCreate):
         booking.start,
         booking.duration_minutes,
         event_body,
+        token_hash,
     )
 
     return {
@@ -259,6 +284,7 @@ def book_meeting(advisor_id: int, booking: BookingCreate):
         "end": event["end"]["dateTime"],
         "meeting_uri": event.get("hangoutLink"),
         "meeting_code": _meeting_code(event),
+        "reschedule_token": raw_token,
     }
 
 
@@ -337,6 +363,7 @@ def _schedule_calendar_event(
     meeting_date: datetime,
     duration_minutes: int,
     event_body: dict,
+    reschedule_token_hash: str | None = None,
 ) -> tuple[int, dict]:
     # Check the client first so no Google event is created for a client that
     # isn't this advisor's.
@@ -378,9 +405,11 @@ def _schedule_calendar_event(
                     meeting_date,
                     meeting_uri,
                     meeting_code,
-                    duration_minutes
+                    duration_minutes,
+                    google_event_id,
+                    reschedule_token_hash
                 )
-                VALUES (%s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
             (
@@ -390,12 +419,194 @@ def _schedule_calendar_event(
                 event.get("hangoutLink"),
                 _meeting_code(event),
                 duration_minutes,
+                event.get("id"),
+                reschedule_token_hash,
             ),
         )
         meeting_id = cur.fetchone()[0]
         conn.commit()
 
     return meeting_id, event
+
+
+def update_calendar_event_time(
+    advisor_id: int, event_id: str, new_start: datetime, duration_minutes: int
+) -> bool:
+    """Patch the Orbit calendar event and notify its attendees."""
+    calendar_id = _load_calendar_id(advisor_id)
+    if not calendar_id:
+        return False
+
+    creds = _get_valid_credentials(advisor_id)
+    new_start = new_start.astimezone(UTC)
+    new_end = new_start + timedelta(minutes=duration_minutes)
+    calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
+    try:
+        (
+            calendar.events()
+            .patch(
+                calendarId=calendar_id,
+                eventId=event_id,
+                body={
+                    "start": {"dateTime": new_start.isoformat()},
+                    "end": {"dateTime": new_end.isoformat()},
+                },
+                sendUpdates="all",
+            )
+            .execute()
+        )
+    except HttpError as error:
+        if error.resp.status in (404, 410):
+            return False
+        logger.exception("Google Calendar meeting update failed")
+        raise HTTPException(
+            status_code=502, detail="Could not update Google Calendar."
+        ) from None
+    return True
+
+
+def _token_meeting(token: str):
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT m.id, m.advisor_id, m.meeting_date, m.duration_minutes,
+                   m.completion_status, m.google_event_id, a.username
+            FROM t_meetings m
+            JOIN t_advisors a ON a.id = m.advisor_id
+            WHERE m.reschedule_token_hash = %s
+            """,
+            (token_hash,),
+        )
+        meeting = cur.fetchone()
+    if meeting is None or str(meeting[4]) != "Scheduled":
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    return meeting
+
+
+def _available_slot_labels(
+    advisor_id: int,
+    selected_date: date,
+    duration_minutes: int,
+    exclude_meeting_id: int | None = None,
+) -> list[str]:
+    available = []
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT meeting_date, duration_minutes
+            FROM t_meetings
+            WHERE advisor_id = %s AND completion_status = 'Scheduled'
+              AND (%s IS NULL OR id <> %s)
+              AND meeting_date < %s
+              AND meeting_date + duration_minutes * INTERVAL '1 minute' > %s
+            """,
+            (
+                advisor_id,
+                exclude_meeting_id,
+                exclude_meeting_id,
+                datetime.combine(
+                    selected_date + timedelta(days=1), time.min, BOOKING_TIME_ZONE
+                ).astimezone(UTC),
+                datetime.combine(selected_date, time.min, BOOKING_TIME_ZONE).astimezone(
+                    UTC
+                ),
+            ),
+        )
+        busy = cur.fetchall()
+    for label in BOOKING_SLOT_LABELS:
+        walltime = datetime.strptime(label, "%I:%M %p").time()
+        start = datetime.combine(selected_date, walltime, BOOKING_TIME_ZONE)
+        end = start + timedelta(minutes=duration_minutes)
+        if start <= datetime.now(BOOKING_TIME_ZONE):
+            continue
+        if not any(
+            start.astimezone(UTC) < busy_start + timedelta(minutes=busy_duration)
+            and end.astimezone(UTC) > busy_start
+            for busy_start, busy_duration in busy
+        ):
+            available.append(label)
+    return available
+
+
+@public_router.get("/availability/{advisor_id}")
+def get_booking_availability(
+    advisor_id: int, selected_date: date, duration_minutes: int = 45
+):
+    return _available_slot_labels(advisor_id, selected_date, duration_minutes)
+
+
+@public_router.get("/manage/{token}")
+def get_managed_booking(token: str):
+    meeting = _token_meeting(token)
+    return {
+        "meeting_date": meeting[2],
+        "advisor_name": meeting[6],
+        "duration_minutes": meeting[3],
+    }
+
+
+@public_router.get("/manage/{token}/availability")
+def get_managed_booking_availability(token: str, selected_date: date):
+    meeting = _token_meeting(token)
+    return _available_slot_labels(meeting[1], selected_date, meeting[3])
+
+
+@public_router.post("/manage/{token}/reschedule")
+def reschedule_managed_booking(token: str, payload: PublicRescheduleRequest):
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    new_start = payload.new_start.astimezone(UTC)
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT advisor_id FROM t_meetings WHERE reschedule_token_hash = %s",
+            (token_hash,),
+        )
+        owner = cur.fetchone()
+        if owner is None:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        advisor_id = owner[0]
+        cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (26, advisor_id))
+        cur.execute(
+            """SELECT m.id, m.advisor_id, m.duration_minutes, m.completion_status,
+                      m.google_event_id
+               FROM t_meetings m WHERE m.reschedule_token_hash = %s FOR UPDATE""",
+            (token_hash,),
+        )
+        meeting = cur.fetchone()
+        if meeting is None or str(meeting[3]) != "Scheduled":
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        meeting_id, advisor_id, duration_minutes, _, event_id = meeting
+        if new_start <= datetime.now(UTC):
+            raise HTTPException(
+                status_code=422, detail="Meeting must be in the future."
+            )
+        local_start = new_start.astimezone(BOOKING_TIME_ZONE)
+        label = local_start.strftime("%I:%M %p")
+        if (
+            label not in BOOKING_SLOT_LABELS
+            or local_start.second
+            or local_start.microsecond
+        ):
+            raise HTTPException(status_code=409, detail="Time slot is unavailable.")
+        if label not in _available_slot_labels(
+            advisor_id, local_start.date(), duration_minutes, meeting_id
+        ):
+            raise HTTPException(status_code=409, detail="Time slot is unavailable.")
+        calendar_updated = False
+        if event_id:
+            calendar_updated = update_calendar_event_time(
+                advisor_id, event_id, new_start, duration_minutes
+            )
+        cur.execute(
+            "UPDATE t_meetings SET meeting_date = %s, updated_at = NOW() WHERE id = %s",
+            (new_start, meeting_id),
+        )
+    return {
+        "meeting_date": new_start,
+        "notification_status": "calendar_updated"
+        if calendar_updated
+        else "no_calendar_event",
+    }
 
 
 def _insert_event(calendar, calendar_id: str, event_body: dict) -> dict:

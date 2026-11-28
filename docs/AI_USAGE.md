@@ -132,4 +132,16 @@ This document specifies how AI tools, assistants, and generative models are util
     `AdvisorDashboard.test.jsx` so its fetch-count test still passes.
 
 
-    
+## Client meeting rescheduling
+
+- Feature: stores the Google Calendar event ID and a hashed one-time manage
+  token on v1 meetings, updates calendar invites when meetings move, and lets
+  clients view and reschedule through a public token link.
+- Source files: the v1 meetings and Google Meet routers, the Alembic migration,
+  `BookingApi.js`, `ManageBooking.jsx`, the booking confirmation modal, and
+  related date/time booking components.
+- Test files: v1 meeting and Google integration tests, the real-database
+  reschedule integration tests, and frontend Booking API/manage page tests.
+- AI assistance: substantial assistance was used for backend, frontend, and
+  test changes.
+- Verification: pending CI-equivalent backend and frontend checks.
