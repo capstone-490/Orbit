@@ -1,7 +1,7 @@
 // Substantial AI assistance used; verified with frontend tests and production build.
 
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import DateTimeStep from '../components/booking/DateTimeStep'
 import {
   BOOKING_TIME_ZONE,
@@ -32,6 +32,7 @@ function formatBookingDateTime(value) {
 
 function ManageBooking() {
   const { token } = useParams()
+  const navigate = useNavigate()
   const [booking, setBooking] = useState(null)
   const [selectedDate, setSelectedDate] = useState(undefined)
   const [selectedTime, setSelectedTime] = useState(null)
@@ -63,9 +64,17 @@ function ManageBooking() {
     setSuccess(null)
     try {
       const newStart = toBookingStart(selectedDate, selectedTime)
-      const result = await rescheduleManagedBooking(token, newStart)
-      setBooking((current) => ({ ...current, meeting_date: result.meeting_date }))
-      setSuccess(`Your meeting is now scheduled for ${formatBookingDateTime(result.meeting_date)}.`)
+      let result = await rescheduleManagedBooking(token, newStart)
+      if (!result.meeting_uri) {
+        const refreshedBooking = await getManagedBooking(token)
+        result = { ...result, meeting_uri: refreshedBooking.meeting_uri }
+      }
+      setBooking((current) => ({
+        ...current,
+        meeting_date: result.meeting_date,
+        meeting_uri: result.meeting_uri ?? current.meeting_uri,
+      }))
+      setSuccess(result)
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -96,26 +105,57 @@ function ManageBooking() {
             <p className="manage-booking-current">
               Current time: <strong>{formatBookingDateTime(booking.meeting_date)}</strong>
             </p>
-            {success && <p role="status">{success}</p>}
+            {!success && booking.meeting_uri && (
+              <p className="manage-booking-current">
+                <a href={booking.meeting_uri} target="_blank" rel="noreferrer">
+                  {booking.meeting_uri}
+                </a>
+              </p>
+            )}
+            {success && (
+              <div className="manage-booking-success" role="status">
+                <h2>Meeting rescheduled</h2>
+                <p>
+                  Your meeting is now scheduled for{' '}
+                  {formatBookingDateTime(success.meeting_date)}.
+                </p>
+                {success.meeting_uri ? (
+                  <a href={success.meeting_uri} target="_blank" rel="noreferrer">
+                    {success.meeting_uri}
+                  </a>
+                ) : (
+                  <p>This meeting does not have a Google Meet link.</p>
+                )}
+                <button
+                  type="button"
+                  className="continue-button"
+                  onClick={() => navigate('/book-meeting')}
+                >
+                  Done
+                </button>
+              </div>
+            )}
             {error && (
               <p className="booking-error" role="alert">
                 {error}
               </p>
             )}
-            <DateTimeStep
-              selectedDate={selectedDate}
-              setSelectedDate={setSelectedDate}
-              selectedTime={selectedTime}
-              setSelectedTime={setSelectedTime}
-              meetingName="Meeting"
-              duration={booking.duration_minutes}
-              manageToken={token}
-              manageMode
-              hideBack
-              continueLabel={submitting ? 'Updating...' : 'Confirm New Time'}
-              continueDisabled={submitting}
-              onContinue={submitReschedule}
-            />
+            {!success && (
+              <DateTimeStep
+                selectedDate={selectedDate}
+                setSelectedDate={setSelectedDate}
+                selectedTime={selectedTime}
+                setSelectedTime={setSelectedTime}
+                meetingName="Meeting"
+                duration={booking.duration_minutes}
+                manageToken={token}
+                manageMode
+                hideBack
+                continueLabel={submitting ? 'Updating...' : 'Confirm New Time'}
+                continueDisabled={submitting}
+                onContinue={submitReschedule}
+              />
+            )}
           </>
         )}
       </section>

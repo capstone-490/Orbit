@@ -466,13 +466,48 @@ def update_calendar_event_time(
     return True
 
 
+def _get_calendar_event_meeting_uri(advisor_id: int, event_id: str) -> str | None:
+    calendar_id = _load_calendar_id(advisor_id)
+    if not calendar_id:
+        return None
+
+    creds = _get_valid_credentials(advisor_id)
+    calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
+    try:
+        event = (
+            calendar.events()
+            .get(calendarId=calendar_id, eventId=event_id)
+            .execute()
+        )
+    except HttpError as error:
+        if error.resp.status in (404, 410):
+            return None
+        logger.exception("Google Calendar meeting link lookup failed")
+        raise HTTPException(
+            status_code=502, detail="Could not retrieve the Google Meet link."
+        ) from None
+
+    meeting_uri = event.get("hangoutLink")
+    if meeting_uri:
+        return meeting_uri
+    return next(
+        (
+            entry.get("uri")
+            for entry in event.get("conferenceData", {}).get("entryPoints", [])
+            if entry.get("entryPointType") == "video" and entry.get("uri")
+        ),
+        None,
+    )
+
+
 def _token_meeting(token: str):
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             SELECT m.id, m.advisor_id, m.meeting_date, m.duration_minutes,
-                   m.completion_status, m.google_event_id, a.username
+                   m.completion_status, m.google_event_id, a.username,
+                   m.meeting_uri
             FROM t_meetings m
             JOIN t_advisors a ON a.id = m.advisor_id
             WHERE m.reschedule_token_hash = %s
@@ -498,7 +533,7 @@ def _available_slot_labels(
             SELECT meeting_date, duration_minutes
             FROM t_meetings
             WHERE advisor_id = %s AND completion_status = 'Scheduled'
-              AND (%s IS NULL OR id <> %s)
+              AND (CAST(%s AS BIGINT) IS NULL OR id <> CAST(%s AS BIGINT))
               AND meeting_date < %s
               AND meeting_date + duration_minutes * INTERVAL '1 minute' > %s
             """,
@@ -542,10 +577,21 @@ def get_booking_availability(
 @public_router.get("/manage/{token}")
 def get_managed_booking(token: str):
     meeting = _token_meeting(token)
+    meeting_uri = meeting[7]
+    if not meeting_uri and meeting[5]:
+        meeting_uri = _get_calendar_event_meeting_uri(meeting[1], meeting[5])
+        if meeting_uri:
+            with get_connection() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE t_meetings SET meeting_uri = %s WHERE id = %s",
+                    (meeting_uri, meeting[0]),
+                )
+                conn.commit()
     return {
         "meeting_date": meeting[2],
         "advisor_name": meeting[6],
         "duration_minutes": meeting[3],
+        "meeting_uri": meeting_uri,
     }
 
 
@@ -571,14 +617,22 @@ def reschedule_managed_booking(token: str, payload: PublicRescheduleRequest):
         cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (26, advisor_id))
         cur.execute(
             """SELECT m.id, m.advisor_id, m.meeting_date, m.duration_minutes,
-                      m.completion_status, m.google_event_id
+                      m.completion_status, m.google_event_id, m.meeting_uri
                FROM t_meetings m WHERE m.reschedule_token_hash = %s FOR UPDATE""",
             (token_hash,),
         )
         meeting = cur.fetchone()
         if meeting is None or str(meeting[4]) != "Scheduled":
             raise HTTPException(status_code=404, detail="Booking not found.")
-        meeting_id, advisor_id, current_start, duration_minutes, _, event_id = meeting
+        (
+            meeting_id,
+            advisor_id,
+            current_start,
+            duration_minutes,
+            _,
+            event_id,
+            meeting_uri,
+        ) = meeting
         if current_start <= datetime.now(UTC):
             raise HTTPException(
                 status_code=409, detail="Past meetings cannot be rescheduled."
@@ -599,17 +653,25 @@ def reschedule_managed_booking(token: str, payload: PublicRescheduleRequest):
             advisor_id, local_start.date(), duration_minutes, meeting_id
         ):
             raise HTTPException(status_code=409, detail="Time slot is unavailable.")
+        if event_id and not meeting_uri:
+            meeting_uri = _get_calendar_event_meeting_uri(advisor_id, event_id)
         calendar_updated = False
         if event_id:
             calendar_updated = update_calendar_event_time(
                 advisor_id, event_id, new_start, duration_minutes
             )
+            if not meeting_uri:
+                meeting_uri = _get_calendar_event_meeting_uri(advisor_id, event_id)
         cur.execute(
-            "UPDATE t_meetings SET meeting_date = %s, updated_at = NOW() WHERE id = %s",
-            (new_start, meeting_id),
+            """UPDATE t_meetings
+               SET meeting_date = %s, meeting_uri = COALESCE(meeting_uri, %s),
+                   updated_at = NOW()
+               WHERE id = %s""",
+            (new_start, meeting_uri, meeting_id),
         )
     return {
         "meeting_date": new_start,
+        "meeting_uri": meeting_uri,
         "notification_status": "calendar_updated"
         if calendar_updated
         else "no_calendar_event",

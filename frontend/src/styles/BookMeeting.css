@@ -1405,3 +1405,24 @@
   color: #4f68e8;
   font-weight: 600;
 }
+
+.manage-booking-success {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+  color: #414755;
+}
+
+.manage-booking-success h2,
+.manage-booking-success p {
+  margin: 0;
+}
+
+.manage-booking-success a {
+  color: #4f68e8;
+  font-weight: 600;
+}
+
+.manage-booking-success .continue-button {
+  justify-self: start;
+}
