@@ -136,6 +136,19 @@ def test_request_log_has_path_status_and_request_id(client, logs):
     assert FAKE_EMAIL not in raw
 
 
+def test_manage_booking_token_is_redacted_from_request_logs(client, logs):
+    secret = "private-reschedule-token"
+    client.get(f"/api/v1/google-meet-integration/manage/{secret}/availability")
+    entries, _ = logs()
+
+    access = next(e for e in entries if e["message"] == "Request completed")
+    assert secret not in access["path"]
+    assert (
+        access["path"]
+        == "/api/v1/google-meet-integration/manage/[redacted]/availability"
+    )
+
+
 def test_handler_logs_inherit_request_id(client, logs):
     response = client.get("/ok")
     entries, _ = logs()
