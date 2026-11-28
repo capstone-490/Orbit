@@ -1,5 +1,5 @@
-import { lazy } from 'react'
 import { render, screen } from '@testing-library/react'
+import { lazy } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FlaggedView } from '../components/FlaggedView'
 import { useFeatureFlag } from '../context/useFeatureFlags'
@@ -24,12 +24,7 @@ describe('FlaggedView', () => {
     expect(screen.getByText('Loading...')).toBeInTheDocument()
 
     rerender(
-      <FlaggedView
-        flag="use_v2_workspace"
-        v1={V1}
-        v2={V2}
-        fallback={<div>Custom spinner</div>}
-      />,
+      <FlaggedView flag="use_v2_workspace" v1={V1} v2={V2} fallback={<div>Custom spinner</div>} />,
     )
     expect(screen.getByText('Custom spinner')).toBeInTheDocument()
   })
