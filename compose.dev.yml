@@ -8,6 +8,7 @@ x-backend-bind: &backend-bind
 
 services:
   db:
+    image: postgres:18.6-alpine3.24
     ports:
       - "127.0.0.1:5432:5432"
     volumes: !override
@@ -24,12 +25,15 @@ services:
       DEBUG: "true"
       CORS_ORIGINS: '["http://127.0.0.1:5173", "http://localhost:5173"]'
       BACKEND_URL: http://127.0.0.1:8001
-      DB_PORT: 5432
       DB_HOST: db
+      DB_PORT: 5432
     ports:
       - "127.0.0.1:8001:8001"
     volumes:
       - *backend-bind
+    depends_on:
+      db:
+        condition: service_healthy
   
   migration:
     build:
@@ -79,5 +83,9 @@ services:
       - backend_net
 
 volumes:
-   orbit_postgres19_data:
-   frontend_node_modules:
+  client_overview_pgdata:
+  frontend_node_modules:
+
+networks:
+  backend_net:
+    driver: bridge
