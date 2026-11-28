@@ -517,7 +517,7 @@ describe('ClientNotes', () => {
 
     await screen.findByText(secondClientNote.title)
 
-    expect(dialog).not.toHaveAttribute('open')
+    expect(dialog).not.toBeInTheDocument()
 
     await act(async () => {
       resolveSave(newNote)

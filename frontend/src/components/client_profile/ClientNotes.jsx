@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { createClientNote, getClientNotes } from '../../services/NotesApi'
 import '../../styles/ClientNotes.css'
 
-function ClientNotes({ client, clientId }) {
+function ClientNotes(props) {
+  return <ClientNotesContent key={props.clientId} {...props} />
+}
+
+function ClientNotesContent({ client, clientId }) {
   const [notes, setNotes] = useState([])
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
@@ -18,20 +22,7 @@ function ClientNotes({ client, clientId }) {
 
     requestGenerationRef.current += 1
 
-    setSaving(false)
-    setTitle('')
-    setContent('')
-    setFormError('')
-
-    if (dialogRef.current?.open) {
-      dialogRef.current.close()
-    }
-
     const fetchNotes = async () => {
-      setLoading(true)
-      setError('')
-      setNotes([])
-
       try {
         const data = await getClientNotes(clientId)
 
