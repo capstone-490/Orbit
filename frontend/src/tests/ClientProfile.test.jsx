@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ClientProfile from '../pages/ClientProfile'
+import { getCurrentAdvisor } from '../services/AuthApi'
 
 vi.mock('../services/AuthApi', () => ({
   API_BASE_URL: '/api/v1',
@@ -16,6 +17,10 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+})
+
+beforeEach(() => {
+  vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
 })
 
 const client = {
@@ -45,33 +50,31 @@ function response(data, ok = true) {
   return { ok, json: vi.fn().mockResolvedValue(data) }
 }
 
-function mockProfileFetch(overrides = {}) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((url, options = {}) => {
-      if (options.method === 'POST') {
-        return Promise.resolve(
-          response({
-            id: 9,
-            taskTitle: 'Send summary',
-            dueDate: '2026-12-10',
-            status: 'TO_DO',
-            category: 'Follow-ups',
-            priority: 'Low',
-            clientId: 10,
-          }),
-        )
-      }
-      if (options.method === 'PATCH') {
-        return Promise.resolve(response({ id: 1, status: 'COMPLETED' }))
-      }
-      if (url === '/api/v1/clients/10') return Promise.resolve(response(client))
-      if (url.includes('/tasks?')) return Promise.resolve(response([task]))
-      if (url.includes('/follow-ups')) return Promise.resolve(response([followUp]))
-      return Promise.resolve(response([], false))
-    }),
-  )
-  Object.assign(globalThis.fetch, overrides)
+function mockProfileFetch({
+  clientResponse = response(client),
+  taskResponse = response([task]),
+  followUpResponse = response([followUp]),
+  createResponse = response({
+    id: 9,
+    taskTitle: 'Send summary',
+    dueDate: '2026-12-10',
+    status: 'TO_DO',
+    category: 'Follow-ups',
+    priority: 'Low',
+    clientId: 10,
+  }),
+  patchResponse = response({ id: 1, status: 'COMPLETED' }),
+} = {}) {
+  const fetchMock = vi.fn((url, options = {}) => {
+    if (options.method === 'POST') return Promise.resolve(createResponse)
+    if (options.method === 'PATCH') return Promise.resolve(patchResponse)
+    if (url === '/api/v1/clients/10') return Promise.resolve(clientResponse)
+    if (url.includes('/tasks?')) return Promise.resolve(taskResponse)
+    if (url.includes('/follow-ups')) return Promise.resolve(followUpResponse)
+    return Promise.resolve(response([], false))
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
 }
 
 function renderProfile() {
@@ -178,5 +181,103 @@ describe('ClientProfile', () => {
       'href',
       'mailto:sarah@example.com',
     )
+  })
+
+  it.each([
+    ['client', { clientResponse: response({}, false) }, 'Unable to load this client profile.'],
+    ['task', { taskResponse: response([], false) }, 'Unable to load this client’s tasks.'],
+    [
+      'follow-up',
+      { followUpResponse: response([], false) },
+      'Unable to load this client’s follow-ups.',
+    ],
+    ['task payload', { taskResponse: response({}) }, 'The client’s tasks could not be loaded.'],
+  ])('shows a useful error when the %s request fails', async (_label, options, message) => {
+    mockProfileFetch(options)
+    renderProfile()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  })
+
+  it('handles an invalid advisor response and a rejected profile load', async () => {
+    vi.mocked(getCurrentAdvisor).mockResolvedValueOnce({ id: 0 })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderProfile()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unable to identify the signed-in advisor.',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    cleanup()
+    vi.mocked(getCurrentAdvisor).mockRejectedValueOnce(new Error('Session expired'))
+    renderProfile()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Session expired')
+  })
+
+  it('shows overview contact details and gracefully renders legacy task defaults', async () => {
+    mockProfileFetch({
+      taskResponse: response([
+        { id: 5, taskTitle: 'Uncategorized task', status: 'Waiting', dueDate: null },
+      ]),
+      followUpResponse: response([]),
+    })
+    renderProfile()
+    await screen.findByText('Uncategorized task')
+
+    expect(
+      within(screen.getByText('Uncategorized task').closest('li')).getByText('Presentations'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Medium')).toBeInTheDocument()
+    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(screen.getByText('Due No due date')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }))
+    expect(screen.getByRole('region', { name: 'Client overview' })).toHaveTextContent(
+      '416-555-0101',
+    )
+    expect(screen.getByRole('region', { name: 'Client overview' })).toHaveTextContent(
+      'sarah@example.com',
+    )
+  })
+
+  it('completes follow-ups and displays API errors for completion and task creation', async () => {
+    const fetchMock = mockProfileFetch()
+    renderProfile()
+    await screen.findByText('Discuss investment options')
+
+    const followUpCard = screen.getByText('Discuss investment options').closest('li')
+    fireEvent.click(within(followUpCard).getByRole('button', { name: 'Complete' }))
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/follow-ups/3/status',
+        expect.objectContaining({ body: JSON.stringify({ status: 'Completed' }) }),
+      )
+    })
+
+    cleanup()
+    mockProfileFetch({ patchResponse: response({}, false) })
+    renderProfile()
+    await screen.findByText('Prepare portfolio presentation')
+    fireEvent.click(
+      within(screen.getByText('Prepare portfolio presentation').closest('li')).getByRole('button', {
+        name: 'Complete',
+      }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unable to complete this task. Please try again.',
+    )
+
+    cleanup()
+    mockProfileFetch({ createResponse: response({ detail: 'Task title is required.' }, false) })
+    renderProfile()
+    await screen.findByText('Prepare portfolio presentation')
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Task' }))
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'New task' } })
+    fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2026-12-10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Task' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Task title is required.')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })
