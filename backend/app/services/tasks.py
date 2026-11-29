@@ -1,15 +1,14 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
-import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from uuid import UUID, uuid7
 
 from app.dependencies.authentication import AuthPrincipal
 from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
 from app.domain.entities import AuthzTupleSpec, Task
 from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus, TaskType
-from app.domain.structs import TaskListItem
+from app.domain.structs import PriorityActionCandidate, TaskListItem
 from app.domain.uow import AbstractUnitOfWork
 from app.services.ai_suggestions import get_ai_provider, get_suggestions
 from app.services.priority_actions import (
@@ -274,14 +273,13 @@ class TaskService:
             )
             await uow.commit()
 
-    async def list_priority_actions(
+    async def _load_ranked_priority_actions(
         self,
         principal: AuthPrincipal,
         *,
         now: datetime,
         user_timezone: str | None = None,
-        task_type: TaskType | None = TaskType.FOLLOW_UP,
-    ) -> list[RankedPriorityAction]:
+    ) -> tuple[list[RankedPriorityAction], dict[UUID, PriorityActionCandidate]]:
         async with self._uow as uow:
             await uow.set_tenant_context(
                 principal.organization_id,
@@ -293,22 +291,38 @@ class TaskService:
                 profile = await uow.advisors.get_by_membership_id(
                     principal.organization_id, principal.membership_id
                 )
-                tz_name = profile.timezone if profile else "America/Toronto"
+                tz_name = profile.timezone if profile is not None else "America/Toronto"
+
             tz = get_timezone(tz_name)
             today = now.astimezone(tz).date()
-            # Pad horizon by +1 day in UTC so end-of-day local due timestamps are never missed.
-            horizon_utc = now + timedelta(days=HIGH_PRIORITY_WINDOW_DAYS + 1)
-
+            # Cover the end of the horizon day in the advisor's timezone
+            horizon_end = datetime.combine(
+                today + timedelta(days=HIGH_PRIORITY_WINDOW_DAYS + 1),
+                time.min,
+                tzinfo=tz,
+            )
             candidates = await uow.tasks.list_priority_action_candidates(
                 principal.organization_id,
                 principal.subscription_id,
                 principal.membership_id,
-                due_before_or_at=horizon_utc,
+                due_before_or_at=horizon_end,
                 active_statuses=ACTIVE_STATUSES,
-                task_type=task_type,
             )
 
-        return rank_priority_actions(candidates, today=today, tz=tz)
+        ranked = rank_priority_actions(candidates, today=today, tz=tz)
+        return ranked, {c.task_id: c for c in candidates}
+
+    async def list_priority_actions(
+        self,
+        principal: AuthPrincipal,
+        *,
+        now: datetime,
+        user_timezone: str | None = None,
+    ) -> list[RankedPriorityAction]:
+        ranked, _ = await self._load_ranked_priority_actions(
+            principal, now=now, user_timezone=user_timezone
+        )
+        return ranked
 
     async def get_priority_action_suggestions(
         self,
@@ -317,23 +331,33 @@ class TaskService:
         now: datetime,
         user_timezone: str | None = None,
     ) -> dict:
-        ranked = await self.list_priority_actions(
+        ranked, candidates_by_id = await self._load_ranked_priority_actions(
             principal, now=now, user_timezone=user_timezone
         )
-        # Convert to PII-free dict payload expected by ai_suggestions (UUID strings).
-        payload = [
-            {
-                "follow_up_id": str(a.task_id),
-                "reason": a.title,
-                "financial_planning_stage": (
-                    a.onboarding_stage.value if a.onboarding_stage else None
-                ),
-                "priority": a.priority.value,
-                "urgency_reason": a.urgency_reason,
-            }
-            for a in ranked
-        ]
-        return await asyncio.to_thread(get_suggestions, payload, get_ai_provider())
+        suggestion_inputs = []
+        for action in ranked:
+            source = candidates_by_id.get(action.task_id)
+            suggestion_inputs.append(
+                {
+                    "follow_up_id": str(action.task_id),
+                    "client_name": action.client_name,
+                    "client_email": source.client_email if source else None,
+                    "client_phone_number": (
+                        source.client_phone_number if source else None
+                    ),
+                    "client_address": source.client_address if source else None,
+                    "client_occupation": source.client_occupation if source else None,
+                    "reason": action.title,
+                    "financial_planning_stage": (
+                        action.onboarding_stage.value
+                        if action.onboarding_stage is not None
+                        else None
+                    ),
+                    "priority": action.priority.value,
+                    "urgency_reason": action.urgency_reason,
+                }
+            )
+        return get_suggestions(suggestion_inputs, get_ai_provider())
 
     @staticmethod
     def _task_tuples(task: Task) -> list[AuthzTupleSpec]:
