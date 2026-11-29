@@ -8,6 +8,7 @@ START = datetime(2030, 6, 1, 13, 30, tzinfo=UTC)
 
 
 def test_confirmation_contains_time_meet_link_and_manage_link(monkeypatch):
+    monkeypatch.setattr(booking_emails.settings, "SMTP_HOST", "smtp.example.test")
     send = MagicMock()
     monkeypatch.setattr(booking_emails, "send_email", send)
 
@@ -24,6 +25,7 @@ def test_confirmation_contains_time_meet_link_and_manage_link(monkeypatch):
 
 
 def test_reschedule_notice_says_rescheduled(monkeypatch):
+    monkeypatch.setattr(booking_emails.settings, "SMTP_HOST", "smtp.example.test")
     send = MagicMock()
     monkeypatch.setattr(booking_emails, "send_email", send)
 
@@ -35,6 +37,7 @@ def test_reschedule_notice_says_rescheduled(monkeypatch):
 
 
 def test_email_failure_never_raises(monkeypatch):
+    monkeypatch.setattr(booking_emails.settings, "SMTP_HOST", "smtp.example.test")
     monkeypatch.setattr(
         booking_emails, "send_email", MagicMock(side_effect=RuntimeError("boom"))
     )
