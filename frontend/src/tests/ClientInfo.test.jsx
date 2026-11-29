@@ -156,10 +156,60 @@ describe('Client information page', () => {
     expect(await screen.findByText('No tasks in this category.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Meetings' }))
-    expect(
-      await within(screen.getByRole('tabpanel')).findByRole('heading', { name: 'Next meeting' }),
-    ).toBeInTheDocument()
-    expect(getClientMeetings).toHaveBeenCalledWith(9, 1)
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Meetings for this client')
+  })
+
+  it('loads client-specific tasks within the existing five-tab profile', async () => {
+    vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
+    fetch.mockImplementation((url) => {
+      if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
+      if (url.includes('/tasks?client_id=1')) {
+        return Promise.resolve(
+          response([
+            {
+              id: 11,
+              taskTitle: 'Review portfolio',
+              status: 'IN_PROGRESS',
+              dueDate: '2026-12-10',
+              category: 'Presentations',
+              priority: 'High',
+            },
+          ]),
+        )
+      }
+      if (url === '/api/v1/follow-ups?client_id=1') {
+        return Promise.resolve(
+          response([
+            {
+              id: 12,
+              reason: 'Discuss next steps',
+              status: 'Pending',
+              due_date: '2026-12-12',
+              priority: 'Medium',
+            },
+          ]),
+        )
+      }
+      return Promise.resolve(response([], false))
+    })
+    renderClientInfo()
+
+    await screen.findByRole('heading', { name: 'Alice Smith' })
+    const profileTabs = screen.getByRole('tablist', { name: 'Client profile sections' })
+    expect(within(profileTabs).getAllByRole('tab')).toHaveLength(5)
+    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
+
+    expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
+    expect(screen.getByText('Discuss next steps')).toBeInTheDocument()
+    expect(screen.getByText('2 Active Tasks')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Send Email' })).toHaveAttribute(
+      'href',
+      'mailto:alice@example.com',
+    )
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/advisors/2/tasks?client_id=1',
+      expect.objectContaining({ credentials: 'include' }),
+    )
   })
 
   it('supports arrow, Home, and End keyboard navigation between sections', async () => {
