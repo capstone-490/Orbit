@@ -1,6 +1,8 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import RowMapping, insert, update
@@ -128,7 +130,7 @@ class SqlAlchemyClientRepository(BaseSqlAlchemyRepository, AbstractClientReposit
         }
 
     @staticmethod
-    def _row_to_entity(row: RowMapping) -> Client:
+    def _row_to_entity(row: RowMapping | Mapping[str, Any]) -> Client:
         return Client(
             id=row["id"],
             organization_id=row["organization_id"],
