@@ -293,7 +293,11 @@ def test_update_task_status_accepts_supported_values(mock_db, client, status):
 
 def test_update_task_priority_and_category(mock_db, client):
     _, cursor = mock_db
-    cursor.fetchone.return_value = {"id": 1, "priority": "High", "category": "Follow-ups"}
+    cursor.fetchone.return_value = {
+        "id": 1,
+        "priority": "High",
+        "category": "Follow-ups",
+    }
 
     response = client.patch(
         "/advisors/tasks/1",
