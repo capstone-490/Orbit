@@ -5,6 +5,7 @@ import asyncio
 from uuid import UUID
 
 from app.core.config import settings
+from app.domain.structs import FlagTargetType
 from app.infrastructure.database import build_async_engine, build_session_factory
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.feature_flags import FeatureFlagService
@@ -60,7 +61,9 @@ async def _run(args: argparse.Namespace) -> None:
         service = FeatureFlagService(SqlAlchemyUnitOfWork(session_factory))
 
         if org_id is not None or identity_id is not None:
-            target_type = "organization" if org_id is not None else "identity"
+            target_type: FlagTargetType = (
+                "organization" if org_id is not None else "identity"
+            )
             target_id = org_id if org_id is not None else identity_id
             assert target_id is not None
             if clear_override:
@@ -81,15 +84,25 @@ async def _run(args: argparse.Namespace) -> None:
                 )
             return
 
-        kwargs: dict[str, object] = {
-            "rollout_percent": getattr(args, "rollout_percent", None),
-            "description": args.description,
-            "changed_by": args.changed_by,
-        }
-        salt = getattr(args, "salt", None)
+        rollout_percent: int | None = getattr(args, "rollout_percent", None)
+        salt: str | None = getattr(args, "salt", None)
         if salt is not None:
-            kwargs["salt"] = salt
-        await service.set_flag(args.flag_name, enabled, **kwargs)
+            await service.set_flag(
+                args.flag_name,
+                enabled,
+                rollout_percent=rollout_percent,
+                salt=salt,
+                description=args.description,
+                changed_by=args.changed_by,
+            )
+        else:
+            await service.set_flag(
+                args.flag_name,
+                enabled,
+                rollout_percent=rollout_percent,
+                description=args.description,
+                changed_by=args.changed_by,
+            )
     finally:
         await engine.dispose()
 
