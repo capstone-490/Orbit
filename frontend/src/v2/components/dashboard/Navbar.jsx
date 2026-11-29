@@ -6,13 +6,17 @@ import orbitLogo from '../../../assets/orbit-logo.png'
 import { logoutAdvisor } from '../../api/auth'
 import '../../../styles/Navbar.css'
 
-function Navbar({ user }) {
+function Navbar({ user, onSignOut }) {
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
 
   async function handleSignOut() {
     try {
-      await logoutAdvisor()
+      if (onSignOut) {
+        await onSignOut()
+      } else {
+        await logoutAdvisor()
+      }
     } finally {
       setMenuOpen(false)
       navigate('/login', { replace: true })
