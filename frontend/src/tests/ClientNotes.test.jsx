@@ -3,11 +3,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import ClientNotes from '../components/client_profile/ClientNotes'
-import { createClientNote, getClientNotes } from '../services/NotesApi'
+import {
+  createClientNote,
+  getClientNoteHistory,
+  getClientNotes,
+  updateClientNote,
+} from '../services/NotesApi'
 
 vi.mock('../services/NotesApi', () => ({
   getClientNotes: vi.fn(),
   createClientNote: vi.fn(),
+  updateClientNote: vi.fn(),
+  getClientNoteHistory: vi.fn(),
 }))
 
 const client = {
@@ -57,6 +64,32 @@ function fillNoteForm(dialog, title, content) {
   fireEvent.change(within(dialog).getByLabelText('Note content *'), { target: { value: content } })
 }
 
+async function openEditNoteDialog(note = existingNote) {
+  const button = await screen.findByRole('button', {
+    name: `Edit ${note.title}`,
+  })
+
+  fireEvent.click(button)
+
+  return screen.getByRole('dialog', {
+    name: 'Edit Note',
+  })
+}
+
+async function openNoteHistoryDialog(note = editedNote) {
+  const button = await screen.findByRole('button', {
+    name: `View History for ${note.title}`,
+  })
+
+  await act(async () => {
+    fireEvent.click(button)
+  })
+
+  return screen.getByRole('dialog', {
+    name: 'Note History',
+  })
+}
+
 const dialogPrototype = window.HTMLDialogElement.prototype
 
 const originalShowModal = Object.getOwnPropertyDescriptor(dialogPrototype, 'showModal')
@@ -68,6 +101,8 @@ beforeEach(() => {
 
   getClientNotes.mockResolvedValue([])
   createClientNote.mockResolvedValue(newNote)
+  updateClientNote.mockResolvedValue(editedNote)
+  getClientNoteHistory.mockResolvedValue([firstVersion])
 
   Object.defineProperty(dialogPrototype, 'showModal', {
     configurable: true,
@@ -89,6 +124,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 
   if (originalShowModal) {
     Object.defineProperty(dialogPrototype, 'showModal', originalShowModal)
@@ -101,12 +137,6 @@ afterEach(() => {
   } else {
     delete dialogPrototype.close
   }
-})
-
-afterEach(() => {
-  cleanup()
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
 })
 
 describe('ClientNotes', () => {
@@ -653,3 +683,528 @@ describe('ClientNotes', () => {
     expect(secondDialog).not.toHaveAttribute('open')
   })
 })
+
+describe('US 40 - Editing client notes', () => {
+  it('opens the edit dialog with prefilled note fields', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    expect(dialog).toHaveAttribute('open')
+
+    expect(dialog).toHaveTextContent('Edit an existing note for Alice Smith.')
+
+    expect(within(dialog).getByLabelText('Title (optional)')).toHaveValue(existingNote.title)
+
+    expect(within(dialog).getByLabelText('Note content *')).toHaveValue(existingNote.content)
+  })
+
+  it('updates a note without creating a duplicate', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fillNoteForm(dialog, editedNote.title, editedNote.content)
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    expect(await screen.findByText(editedNote.title)).toBeInTheDocument()
+
+    const card = screen.getByRole('article')
+
+    expect(within(card).getByText(editedNote.content)).toBeInTheDocument()
+
+    expect(updateClientNote).toHaveBeenCalledWith(1, existingNote.id, {
+      title: editedNote.title,
+      content: editedNote.content,
+    })
+
+    expect(createClientNote).not.toHaveBeenCalled()
+
+    expect(screen.queryByText(existingNote.title)).not.toBeInTheDocument()
+
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+
+    expect(screen.getByText('Edited')).toBeInTheDocument()
+
+    expect(dialog).not.toHaveAttribute('open')
+  })
+
+  it('preserves note ordering after editing an older note', async () => {
+    getClientNotes.mockResolvedValue([newNote, existingNote])
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fillNoteForm(dialog, editedNote.title, editedNote.content)
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    await screen.findByText(editedNote.title)
+
+    const cards = screen.getAllByRole('article')
+
+    expect(cards).toHaveLength(2)
+    expect(cards[0]).toHaveTextContent(newNote.title)
+    expect(cards[1]).toHaveTextContent(editedNote.title)
+  })
+
+  it('displays creation and modification dates for edited notes', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    renderNotes()
+
+    await screen.findByText(editedNote.title)
+
+    const card = screen.getByRole('article')
+
+    expect(within(card).getByText('Edited')).toBeInTheDocument()
+
+    expect(card).toHaveTextContent('Created:')
+    expect(card).toHaveTextContent('Last edited:')
+
+    const dates = card.querySelectorAll('time')
+
+    expect(dates).toHaveLength(2)
+
+    expect(dates[0]).toHaveAttribute('datetime', editedNote.created_at)
+
+    expect(dates[1]).toHaveAttribute('datetime', editedNote.updated_at)
+  })
+
+  it('does not display an Edited label for an unmodified note', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    await screen.findByText(existingNote.title)
+
+    expect(screen.queryByText('Edited')).not.toBeInTheDocument()
+
+    expect(screen.queryByText('Last edited:')).not.toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('button', {
+        name: `View History for ${existingNote.title}`,
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('cancels editing without updating the note', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fillNoteForm(dialog, 'Unsaved title', 'Unsaved content')
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Cancel',
+      }),
+    )
+
+    expect(dialog).not.toHaveAttribute('open')
+
+    expect(updateClientNote).not.toHaveBeenCalled()
+
+    expect(screen.getByText(existingNote.title)).toBeInTheDocument()
+  })
+
+  it('rejects empty content when editing', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fillNoteForm(dialog, existingNote.title, '   ')
+
+    expect(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    ).toBeDisabled()
+
+    expect(updateClientNote).not.toHaveBeenCalled()
+  })
+
+  it('displays an error and preserves input when editing fails', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    updateClientNote.mockRejectedValue(new Error('Unable to update client note.'))
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fillNoteForm(dialog, editedNote.title, editedNote.content)
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Unable to update client note.',
+    )
+
+    expect(dialog).toHaveAttribute('open')
+
+    expect(within(dialog).getByLabelText('Note content *')).toHaveValue(editedNote.content)
+
+    expect(
+      screen.getByRole('heading', {
+        name: existingNote.title,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('resets editing mode when opening the Add Note dialog', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const editDialog = await openEditNoteDialog()
+
+    fireEvent.click(
+      within(editDialog).getByRole('button', {
+        name: 'Cancel',
+      }),
+    )
+
+    const addDialog = await openAddNoteDialog()
+
+    expect(
+      within(addDialog).getByRole('heading', {
+        name: 'Add Note',
+      }),
+    ).toBeInTheDocument()
+
+    expect(within(addDialog).getByLabelText('Title (optional)')).toHaveValue('')
+
+    expect(within(addDialog).getByLabelText('Note content *')).toHaveValue('')
+
+    fillNoteForm(addDialog, newNote.title, newNote.content)
+
+    fireEvent.click(
+      within(addDialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    await screen.findByText(newNote.title)
+
+    expect(createClientNote).toHaveBeenCalledOnce()
+    expect(updateClientNote).not.toHaveBeenCalled()
+  })
+
+  it('ignores a stale PATCH response when switching clients', async () => {
+    let resolveUpdate
+
+    getClientNotes.mockResolvedValueOnce([existingNote])
+
+    updateClientNote.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveUpdate = resolve
+      }),
+    )
+
+    const { rerender } = renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fillNoteForm(dialog, editedNote.title, editedNote.content)
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    expect(
+      within(dialog).getByRole('button', {
+        name: 'Saving...',
+      }),
+    ).toBeDisabled()
+
+    rerender(<ClientNotes client={{ id: 2, name: 'Bob Jones' }} clientId={2} />)
+
+    await screen.findByText('No notes yet')
+
+    await act(async () => {
+      resolveUpdate(editedNote)
+    })
+
+    expect(dialog).not.toBeInTheDocument()
+
+    expect(screen.queryByText(editedNote.title)).not.toBeInTheDocument()
+
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
+  })
+})
+
+describe('US 40 - Client note history', () => {
+  it('opens the history dialog and displays the previous version', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    expect(dialog).toHaveAttribute('open')
+
+    expect(dialog).toHaveTextContent(`Previous versions of ${editedNote.title}.`)
+
+    expect(await within(dialog).findByText('Version 1')).toBeInTheDocument()
+
+    expect(within(dialog).getByText(firstVersion.title)).toBeInTheDocument()
+
+    expect(within(dialog).getByText(firstVersion.content)).toBeInTheDocument()
+
+    expect(getClientNoteHistory).toHaveBeenCalledWith(1, editedNote.id)
+  })
+
+  it('displays historical versions newest first', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    getClientNoteHistory.mockResolvedValue([secondVersion, firstVersion])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    await within(dialog).findByText('Version 2')
+
+    const versions = within(dialog).getAllByRole('article')
+
+    expect(versions).toHaveLength(2)
+    expect(versions[0]).toHaveTextContent('Version 2')
+    expect(versions[1]).toHaveTextContent('Version 1')
+
+    expect(versions[0]).toHaveTextContent(secondVersion.content)
+
+    expect(versions[1]).toHaveTextContent(firstVersion.content)
+  })
+
+  it('displays historical version timestamps', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    await within(dialog).findByText('Version 1')
+
+    const version = within(dialog).getByRole('article')
+
+    expect(version.querySelector('time')).toHaveAttribute(
+      'datetime',
+      firstVersion.version_updated_at,
+    )
+
+    expect(version).toHaveTextContent(
+      `Archived: ${new Date(firstVersion.archived_at).toLocaleString()}`,
+    )
+  })
+
+  it('displays a loading state while retrieving history', async () => {
+    let resolveHistory
+
+    getClientNotes.mockResolvedValue([editedNote])
+
+    getClientNoteHistory.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveHistory = resolve
+      }),
+    )
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Loading note history...')
+
+    await act(async () => {
+      resolveHistory([firstVersion])
+    })
+
+    expect(within(dialog).getByText('Version 1')).toBeInTheDocument()
+
+    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('displays an empty history message', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    getClientNoteHistory.mockResolvedValue([])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    expect(await within(dialog).findByText('No previous versions available.')).toBeInTheDocument()
+  })
+
+  it('displays an error when retrieving history fails', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    getClientNoteHistory.mockRejectedValue(new Error('Unable to load note history.'))
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Unable to load note history.',
+    )
+
+    expect(dialog).toHaveAttribute('open')
+  })
+
+  it('closes the history dialog using the Close button', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    await within(dialog).findByText('Version 1')
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Close',
+        exact: true,
+      }),
+    )
+
+    expect(dialog).not.toHaveAttribute('open')
+  })
+
+  it('closes the history dialog using the close icon', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    await within(dialog).findByText('Version 1')
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Close history dialog',
+      }),
+    )
+
+    expect(dialog).not.toHaveAttribute('open')
+  })
+
+  it('ignores an outdated history response after reopening the dialog', async () => {
+    let resolveFirstHistory
+
+    getClientNotes.mockResolvedValue([editedNote])
+
+    getClientNoteHistory
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirstHistory = resolve
+        }),
+      )
+      .mockResolvedValueOnce([secondVersion])
+
+    renderNotes()
+
+    const firstDialog = await openNoteHistoryDialog()
+
+    fireEvent.click(
+      within(firstDialog).getByRole('button', {
+        name: 'Close',
+        exact: true,
+      }),
+    )
+
+    const secondDialog = await openNoteHistoryDialog()
+
+    await within(secondDialog).findByText('Version 2')
+
+    await act(async () => {
+      resolveFirstHistory([firstVersion])
+    })
+
+    expect(within(secondDialog).getByText('Version 2')).toBeInTheDocument()
+
+    expect(within(secondDialog).queryByText('Version 1')).not.toBeInTheDocument()
+  })
+
+  it('ignores stale history when switching clients', async () => {
+    let resolveHistory
+
+    getClientNotes.mockResolvedValueOnce([editedNote])
+
+    getClientNoteHistory.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveHistory = resolve
+      }),
+    )
+
+    const { rerender } = renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    rerender(<ClientNotes client={{ id: 2, name: 'Bob Jones' }} clientId={2} />)
+
+    await screen.findByText('No notes yet')
+
+    await act(async () => {
+      resolveHistory([firstVersion])
+    })
+
+    expect(dialog).not.toBeInTheDocument()
+
+    expect(screen.queryByText(firstVersion.content)).not.toBeInTheDocument()
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+const editedNote = {
+  ...existingNote,
+  title: 'Updated investment discussion',
+  content: 'Discussed retirement planning.',
+  updated_at: '2026-11-28T14:00:00Z',
+}
+
+const firstVersion = {
+  id: 1,
+  note_id: existingNote.id,
+  title: existingNote.title,
+  content: existingNote.content,
+  version_number: 1,
+  edited_by: 1,
+  version_updated_at: existingNote.updated_at,
+  archived_at: editedNote.updated_at,
+}
+
+const secondVersion = {
+  ...firstVersion,
+  id: 2,
+  version_number: 2,
+  title: 'Second investment discussion',
+  content: 'Discussed additional investment options.',
+  version_updated_at: '2026-11-28T13:00:00Z',
+}

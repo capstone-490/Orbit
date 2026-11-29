@@ -28,3 +28,35 @@ export async function createClientNote(clientId, note) {
 
   return response.json()
 }
+
+export async function updateClientNote(clientId, noteId, note) {
+  const response = await fetch(
+    `${API_BASE_URL}/clients/${clientId}/notes/${noteId}`,
+    withAuthCredentials({
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(note),
+    }),
+  )
+
+  if (!response.ok) {
+    throw new Error('Unable to update client note.')
+  }
+
+  return response.json()
+}
+
+export async function getClientNoteHistory(clientId, noteId) {
+  const response = await fetch(
+    `${API_BASE_URL}/clients/${clientId}/notes/${noteId}/history`,
+    withAuthCredentials(),
+  )
+
+  if (!response.ok) {
+    throw new Error('Unable to load note history.')
+  }
+
+  return response.json()
+}
