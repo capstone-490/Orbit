@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { createClientNote, getClientNotes } from '../../services/NotesApi'
+import {
+  createClientNote,
+  getClientNoteHistory,
+  getClientNotes,
+  updateClientNote,
+} from '../../services/NotesApi'
 import '../../styles/ClientNotes.css'
 
 function ClientNotes(props) {
@@ -14,8 +19,15 @@ function ClientNotesContent({ client, clientId }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
+  const [editingNote, setEditingNote] = useState(null)
+  const [selectedNote, setSelectedNote] = useState(null)
+  const [history, setHistory] = useState([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
   const dialogRef = useRef(null)
   const requestGenerationRef = useRef(0)
+  const historyDialogRef = useRef(null)
+  const historyRequestRef = useRef(0)
 
   useEffect(() => {
     let active = true
@@ -49,8 +61,16 @@ function ClientNotesContent({ client, clientId }) {
   }, [clientId])
 
   const openDialog = () => {
+    setEditingNote(null)
     setTitle('')
     setContent('')
+    setFormError('')
+    dialogRef.current?.showModal()
+  }
+  const openEditDialog = (note) => {
+    setEditingNote(note)
+    setTitle(note.title)
+    setContent(note.content)
     setFormError('')
     dialogRef.current?.showModal()
   }
@@ -59,27 +79,37 @@ function ClientNotesContent({ client, clientId }) {
     dialogRef.current?.close()
   }
 
-  const handleAddNote = async (event) => {
+  const handleSaveNote = async (event) => {
     event.preventDefault()
 
     if (!content.trim() || saving) return
 
     const requestGeneration = requestGenerationRef.current
 
+    const payload = {
+      title: title.trim() || 'Advisor Note',
+      content: content.trim(),
+    }
+
     setSaving(true)
     setFormError('')
 
     try {
-      const newNote = await createClientNote(clientId, {
-        title: title.trim() || 'Advisor Note',
-        content: content.trim(),
-      })
+      const savedNote = editingNote
+        ? await updateClientNote(clientId, editingNote.id, payload)
+        : await createClientNote(clientId, payload)
 
       if (requestGeneration !== requestGenerationRef.current) {
         return
       }
 
-      setNotes((previousNotes) => [newNote, ...previousNotes])
+      if (editingNote) {
+        setNotes((previousNotes) =>
+          previousNotes.map((note) => (note.id === savedNote.id ? savedNote : note)),
+        )
+      } else {
+        setNotes((previousNotes) => [savedNote, ...previousNotes])
+      }
 
       closeDialog()
     } catch (saveError) {
@@ -92,6 +122,46 @@ function ClientNotesContent({ client, clientId }) {
       }
     }
   }
+
+  const openHistoryDialog = async (note) => {
+    const requestGeneration = requestGenerationRef.current
+    const historyRequest = ++historyRequestRef.current
+
+    const isCurrentRequest = () =>
+      requestGeneration === requestGenerationRef.current &&
+      historyRequest === historyRequestRef.current
+
+    setSelectedNote(note)
+    setHistory([])
+    setHistoryError('')
+    setHistoryLoading(true)
+
+    historyDialogRef.current?.showModal()
+
+    try {
+      const data = await getClientNoteHistory(clientId, note.id)
+
+      if (isCurrentRequest()) {
+        setHistory(data)
+      }
+    } catch (fetchError) {
+      if (isCurrentRequest()) {
+        setHistoryError(fetchError.message)
+      }
+    } finally {
+      if (isCurrentRequest()) {
+        setHistoryLoading(false)
+      }
+    }
+  }
+
+  const closeHistoryDialog = () => {
+    historyRequestRef.current += 1
+    historyDialogRef.current?.close()
+  }
+
+  const isEdited = (note) =>
+    new Date(note.updated_at).getTime() > new Date(note.created_at).getTime()
 
   return (
     <section className="client-notes" aria-labelledby="client-notes-heading">
@@ -136,18 +206,58 @@ function ClientNotesContent({ client, clientId }) {
           {notes.map((note) => (
             <article className="client-note-card" key={note.id}>
               <div className="client-note-header">
-                <h3>{note.title}</h3>
+                <div className="client-note-title-group">
+                  <h3>{note.title}</h3>
 
-                <time dateTime={note.created_at}>
-                  {new Date(note.created_at).toLocaleDateString()}
-                </time>
+                  {isEdited(note) && <span className="client-note-edited">Edited</span>}
+                </div>
+
+                <button
+                  type="button"
+                  className="client-note-action-button"
+                  onClick={() => openEditDialog(note)}
+                  aria-label={`Edit ${note.title}`}
+                >
+                  Edit
+                </button>
+              </div>
+
+              <div className="client-note-dates">
+                <span>
+                  Created:{' '}
+                  <time dateTime={note.created_at}>
+                    {new Date(note.created_at).toLocaleDateString()}
+                  </time>
+                </span>
+
+                {isEdited(note) && (
+                  <span>
+                    Last edited:{' '}
+                    <time dateTime={note.updated_at}>
+                      {new Date(note.updated_at).toLocaleString()}
+                    </time>
+                  </span>
+                )}
               </div>
 
               <p className="client-note-content">{note.content}</p>
 
-              <span className="client-note-author">
-                {note.author_type === 'Agent' ? 'AI-generated note' : 'Advisor note'}
-              </span>
+              <div className="client-note-footer">
+                <span className="client-note-author">
+                  {note.author_type === 'Agent' ? 'AI-generated note' : 'Advisor note'}
+                </span>
+
+                {isEdited(note) && (
+                  <button
+                    type="button"
+                    className="client-note-action-button"
+                    onClick={() => openHistoryDialog(note)}
+                    aria-label={`View History for ${note.title}`}
+                  >
+                    View History
+                  </button>
+                )}
+              </div>
             </article>
           ))}
         </div>
@@ -161,10 +271,9 @@ function ClientNotesContent({ client, clientId }) {
           if (saving) event.preventDefault()
         }}
       >
-        <form onSubmit={handleAddNote}>
+        <form onSubmit={handleSaveNote}>
           <div className="client-notes-modal-header">
-            <h2 id="add-note-heading">Add Note</h2>
-
+            <h2 id="add-note-heading">{editingNote ? 'Edit Note' : 'Add Note'}</h2>
             <button
               type="button"
               className="client-notes-close"
@@ -176,7 +285,11 @@ function ClientNotesContent({ client, clientId }) {
             </button>
           </div>
 
-          <p>Add an advisor note for {client.name}.</p>
+          <p>
+            {editingNote
+              ? `Edit an existing note for ${client.name}.`
+              : `Add an advisor note for ${client.name}.`}
+          </p>
 
           {formError && (
             <p className="clients-error" role="alert">
@@ -229,6 +342,69 @@ function ClientNotesContent({ client, clientId }) {
             </button>
           </div>
         </form>
+      </dialog>
+
+      <dialog
+        ref={historyDialogRef}
+        className="client-notes-modal client-note-history-modal"
+        aria-labelledby="note-history-heading"
+        onCancel={(event) => {
+          event.preventDefault()
+          closeHistoryDialog()
+        }}
+      >
+        <div className="client-notes-modal-header">
+          <h2 id="note-history-heading">Note History</h2>
+
+          <button
+            type="button"
+            className="client-notes-close"
+            aria-label="Close history dialog"
+            onClick={closeHistoryDialog}
+          >
+            ×
+          </button>
+        </div>
+
+        <p>Previous versions of {selectedNote?.title}.</p>
+
+        {historyLoading ? (
+          <p role="status">Loading note history...</p>
+        ) : historyError ? (
+          <p className="clients-error" role="alert">
+            {historyError}
+          </p>
+        ) : history.length === 0 ? (
+          <p>No previous versions available.</p>
+        ) : (
+          <div className="client-note-history-list">
+            {history.map((version) => (
+              <article className="client-note-history-card" key={version.id}>
+                <div className="client-note-history-header">
+                  <h3>Version {version.version_number}</h3>
+
+                  <time dateTime={version.version_updated_at}>
+                    {new Date(version.version_updated_at).toLocaleString()}
+                  </time>
+                </div>
+
+                <h4>{version.title}</h4>
+
+                <p className="client-note-content">{version.content}</p>
+
+                <span className="client-note-author">
+                  Archived: {new Date(version.archived_at).toLocaleString()}
+                </span>
+              </article>
+            ))}
+          </div>
+        )}
+
+        <div className="client-notes-modal-actions">
+          <button type="button" className="client-notes-cancel-button" onClick={closeHistoryDialog}>
+            Close
+          </button>
+        </div>
       </dialog>
     </section>
   )
