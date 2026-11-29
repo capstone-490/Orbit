@@ -11,8 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import auth
 from app.api.v1.routers import sessions
+from app.core.security.passwords import hash_password
 from app.main import app
-from app.security.passwords import hash_password
 
 
 def _signed_token(payload, secret, header=None):
