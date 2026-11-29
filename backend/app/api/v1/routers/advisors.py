@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Error as PsycopgError
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
@@ -13,16 +13,30 @@ router = APIRouter(prefix="/advisors", tags=["Advisors"])
 
 
 TaskStatus = Literal["TO_DO", "IN_PROGRESS", "IN_REVIEW", "COMPLETED"]
+TaskCategory = Literal["Presentations", "Follow-ups"]
+TaskPriority = Literal["Low", "Medium", "High"]
 
 
-class TaskStatusUpdate(BaseModel):
-    status: TaskStatus
+class TaskUpdate(BaseModel):
+    status: TaskStatus | None = None
+    category: TaskCategory | None = None
+    priority: TaskPriority | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one task field must be provided.")
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Task fields cannot be null.")
+        return self
 
 
 class TaskCreate(BaseModel):
     taskTitle: str = Field(min_length=1, max_length=255)
     dueDate: date
     clientId: int | None = None
+    category: TaskCategory = "Presentations"
+    priority: TaskPriority = "Medium"
 
     @field_validator("taskTitle")
     @classmethod
@@ -35,7 +49,15 @@ class TaskCreate(BaseModel):
 
 # 1. Fetch Tasks for a Specific Advisor
 @router.get("/{advisor_id}/tasks")
-def get_advisor_tasks(advisor_id: int):
+def get_advisor_tasks(
+    advisor_id: int,
+    client_id: int | None = None,
+    category: TaskCategory | Literal["Completed"] | None = None,
+    advisor: dict[str, int] = Depends(get_current_advisor),
+):
+    if advisor_id != advisor["id"]:
+        raise HTTPException(status_code=403, detail="Not authorized for this advisor.")
+
     query = """
         SELECT
             t.id,
@@ -43,12 +65,20 @@ def get_advisor_tasks(advisor_id: int):
             t.task_title AS "taskTitle",
             t.due_date AS "dueDate",
             t.status,
+            t.category,
+            t.priority,
             t.created_at AS "createdAt",
             t.client_id AS "clientId",
             c.name AS "clientName"
         FROM t_tasks t
         LEFT JOIN t_clients c ON t.client_id = c.id
         WHERE t.advisor_id = %s
+          AND (%s::BIGINT IS NULL OR t.client_id = %s)
+          AND (
+              %s::TEXT IS NULL
+              OR (%s::TEXT = 'Completed' AND t.status = 'COMPLETED')
+              OR t.category = %s
+          )
         ORDER BY t.due_date ASC;
     """
     try:
@@ -56,7 +86,17 @@ def get_advisor_tasks(advisor_id: int):
             get_connection(str(advisor_id), "Advisor") as conn,
             conn.cursor(row_factory=dict_row) as cur,
         ):
-            cur.execute(query, (advisor_id,))
+            cur.execute(
+                query,
+                (
+                    advisor_id,
+                    client_id,
+                    client_id,
+                    category,
+                    category,
+                    category,
+                ),
+            )
             return cur.fetchall()
     except PsycopgError:
         raise HTTPException(
@@ -76,14 +116,17 @@ def create_advisor_task(
 
     query = """
         WITH inserted AS (
-            INSERT INTO t_tasks (advisor_id, client_id, task_title, due_date)
-            SELECT %s, %s, %s, %s
+            INSERT INTO t_tasks (
+                advisor_id, client_id, task_title, due_date, category, priority
+            )
+            SELECT %s, %s, %s, %s, %s, %s
             WHERE %s::BIGINT IS NULL OR EXISTS (
                 SELECT 1
                 FROM t_clients
                 WHERE id = %s AND advisor_id = %s
             )
-            RETURNING id, advisor_id, client_id, task_title, due_date, status, created_at
+            RETURNING id, advisor_id, client_id, task_title, due_date, status,
+                      category, priority, created_at
         )
         SELECT
             inserted.id,
@@ -91,6 +134,8 @@ def create_advisor_task(
             inserted.task_title AS "taskTitle",
             inserted.due_date AS "dueDate",
             inserted.status,
+            inserted.category,
+            inserted.priority,
             inserted.created_at AS "createdAt",
             inserted.client_id AS "clientId",
             t_clients.name AS "clientName"
@@ -106,6 +151,8 @@ def create_advisor_task(
                     body.clientId,
                     body.taskTitle,
                     body.dueDate,
+                    body.category,
+                    body.priority,
                     body.clientId,
                     body.clientId,
                     advisor_id,
@@ -128,25 +175,22 @@ def create_advisor_task(
 @router.patch("/tasks/{task_id}")
 def update_task_status(
     task_id: int,
-    body: TaskStatusUpdate,
+    body: TaskUpdate,
     advisor: dict[str, int] = Depends(get_current_advisor),
 ):
-    query = """
+    updates = body.model_dump(exclude_unset=True)
+    assignments = ", ".join(f"{field} = %s" for field in updates)
+    query = f"""
         UPDATE t_tasks
-        SET status = %s
+        SET {assignments}
         WHERE id = %s AND advisor_id = %s
-        RETURNING
-            id,
-            advisor_id AS "advisorId",
-            task_title AS "taskTitle",
-            due_date AS "dueDate",
-            status,
-            created_at AS "createdAt",
-            client_id AS "clientId";
+        RETURNING id, advisor_id AS "advisorId", task_title AS "taskTitle",
+                  due_date AS "dueDate", status, category, priority,
+                  created_at AS "createdAt", client_id AS "clientId";
     """
     try:
         with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(query, (body.status, task_id, advisor["id"]))
+            cur.execute(query, (*updates.values(), task_id, advisor["id"]))
             updated_task = cur.fetchone()
             conn.commit()
     except PsycopgError:

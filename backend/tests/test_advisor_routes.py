@@ -2,10 +2,27 @@ from datetime import date
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi.testclient import TestClient
 from psycopg import OperationalError
 from psycopg.rows import dict_row
 
 from app.api.v1.routers import advisors
+from app.auth import get_current_advisor
+from app.main import app
+
+
+@pytest.fixture
+def client():
+    previous_override = app.dependency_overrides.get(get_current_advisor)
+    app.dependency_overrides[get_current_advisor] = lambda: {"id": 2}
+    try:
+        with TestClient(app, base_url="http://testserver/api/v1") as test_client:
+            yield test_client
+    finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(get_current_advisor, None)
+        else:
+            app.dependency_overrides[get_current_advisor] = previous_override
 
 
 @pytest.fixture
@@ -33,6 +50,8 @@ def test_list_advisor_tasks_returns_client_names(mock_db, client):
             "taskTitle": "Call client",
             "dueDate": "2026-10-28",
             "status": "TO_DO",
+            "category": "Presentations",
+            "priority": "Medium",
             "createdAt": "2026-10-28T10:00:00",
             "clientId": 10,
             "clientName": "Sarah Smith",
@@ -48,7 +67,45 @@ def test_list_advisor_tasks_returns_client_names(mock_db, client):
     query, params = cursor.execute.call_args.args
     assert "LEFT JOIN t_clients" in query
     assert "t.tag" not in query
-    assert params == (2,)
+    assert "t.category = %s" in query
+    assert params == (2, None, None, None, None, None)
+
+
+def test_list_advisor_tasks_filters_by_client_and_category(mock_db, client):
+    _, cursor = mock_db
+    cursor.fetchall.return_value = []
+
+    response = client.get(
+        "/advisors/2/tasks",
+        params={"client_id": 10, "category": "Follow-ups"},
+    )
+
+    assert response.status_code == 200
+    query, params = cursor.execute.call_args.args
+    assert "t.client_id = %s" in query
+    assert "t.category = %s" in query
+    assert params == (2, 10, 10, "Follow-ups", "Follow-ups", "Follow-ups")
+
+
+def test_list_advisor_tasks_completed_filter(mock_db, client):
+    _, cursor = mock_db
+    cursor.fetchall.return_value = []
+
+    response = client.get(
+        "/advisors/2/tasks",
+        params={"client_id": 10, "category": "Completed"},
+    )
+
+    assert response.status_code == 200
+    query, params = cursor.execute.call_args.args
+    assert "t.status = 'COMPLETED'" in query
+    assert params == (2, 10, 10, "Completed", "Completed", "Completed")
+
+
+def test_list_advisor_tasks_rejects_another_advisor(client):
+    response = client.get("/advisors/1/tasks")
+
+    assert response.status_code == 403
 
 
 def test_create_advisor_task_returns_created_task(mock_db, client):
@@ -59,6 +116,8 @@ def test_create_advisor_task_returns_created_task(mock_db, client):
         "taskTitle": "Review portfolio",
         "dueDate": "2026-11-20",
         "status": "TO_DO",
+        "category": "Follow-ups",
+        "priority": "High",
         "clientId": 10,
         "clientName": "Sarah Smith",
     }
@@ -69,6 +128,8 @@ def test_create_advisor_task_returns_created_task(mock_db, client):
             "taskTitle": " Review portfolio ",
             "dueDate": "2026-11-20",
             "clientId": 10,
+            "category": "Follow-ups",
+            "priority": "High",
         },
     )
 
@@ -78,7 +139,17 @@ def test_create_advisor_task_returns_created_task(mock_db, client):
     query, params = cursor.execute.call_args.args
     assert "INSERT INTO t_tasks" in query
     assert "advisor_id = %s" in query
-    assert params == (2, 10, "Review portfolio", date(2026, 11, 20), 10, 10, 2)
+    assert params == (
+        2,
+        10,
+        "Review portfolio",
+        date(2026, 11, 20),
+        "Follow-ups",
+        "High",
+        10,
+        10,
+        2,
+    )
     connection.commit.assert_called_once()
 
 
@@ -92,6 +163,8 @@ def test_create_advisor_task_rejects_another_advisors_client(mock_db, client):
             "taskTitle": "Review portfolio",
             "dueDate": "2026-11-20",
             "clientId": 10,
+            "category": "Follow-ups",
+            "priority": "High",
         },
     )
 
@@ -222,6 +295,27 @@ def test_update_task_status_accepts_supported_values(mock_db, client, status):
     assert response.json()["status"] == status
 
 
+def test_update_task_priority_and_category(mock_db, client):
+    _, cursor = mock_db
+    cursor.fetchone.return_value = {"id": 1, "priority": "High", "category": "Follow-ups"}
+
+    response = client.patch(
+        "/advisors/tasks/1",
+        json={"priority": "High", "category": "Follow-ups"},
+    )
+
+    assert response.status_code == 200
+    query, params = cursor.execute.call_args.args
+    assert "SET category = %s, priority = %s" in query
+    assert params == ("Follow-ups", "High", 1, 2)
+
+
+def test_update_task_rejects_empty_payload(client):
+    response = client.patch("/advisors/tasks/1", json={})
+
+    assert response.status_code == 422
+
+
 def test_update_task_status_rejects_unsupported_value(client):
     response = client.patch("/advisors/tasks/1", json={"status": "BLOCKED"})
 
@@ -243,7 +337,7 @@ def test_update_task_status_reports_database_errors(mock_db, client):
 @pytest.mark.parametrize(
     ("path", "method"),
     [
-        ("/advisors/1/tasks", "get"),
+        ("/advisors/2/tasks", "get"),
         ("/advisors/1/schedule", "get"),
         ("/advisors/1/clients", "get"),
     ],

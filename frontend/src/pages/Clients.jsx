@@ -171,7 +171,7 @@ function Clients() {
       <section className="clients-list">
         {!loading && !loadError && filteredClients.length > 0 ? (
           filteredClients.map((client) => (
-            <div className="client-row" key={client.id}>
+            <Link className="client-row" key={client.id} to={`/clients/${client.id}`}>
               <div className="client-info">
                 <div className="client-avatar">
                   {client.name
@@ -193,14 +193,10 @@ function Clients() {
                 <span>No upcoming meeting</span>
               </div>
 
-              <Link
-                className="client-arrow"
-                to={`/clients/${client.id}`}
-                aria-label={`View ${client.name} information`}
-              >
-                <span aria-hidden="true">›</span>
-              </Link>
-            </div>
+              <span className="client-arrow" aria-hidden="true">
+                ›
+              </span>
+            </Link>
           ))
         ) : (
           <div className="clients-empty">

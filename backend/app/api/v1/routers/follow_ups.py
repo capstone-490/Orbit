@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Error as PsycopgError
 from psycopg.rows import dict_row
 
@@ -95,7 +95,10 @@ def create_follow_up(
 
 
 @router.get("")
-def list_follow_ups(advisor: dict[str, int] = Depends(get_current_advisor)):
+def list_follow_ups(
+    client_id: int | None = Query(default=None, gt=0),
+    advisor: dict[str, int] = Depends(get_current_advisor),
+):
     try:
         with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
@@ -106,9 +109,10 @@ def list_follow_ups(advisor: dict[str, int] = Depends(get_current_advisor)):
                        status::text AS status, discussion_notes, created_at, updated_at
                 FROM follow_ups
                 WHERE advisor_id = %s
+                  AND (%s::BIGINT IS NULL OR client_id = %s)
                 ORDER BY due_date ASC, id ASC
                 """,
-                (advisor["id"],),
+                (advisor["id"], client_id, client_id),
             )
             return cur.fetchall()
     except PsycopgError as error:

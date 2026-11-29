@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { MemoryRouter } from 'react-router-dom'
 import Clients from '../pages/Clients'
 import { API_BASE_URL } from '../services/AuthApi'
 
@@ -29,6 +30,14 @@ const response = (body, ok = true) => ({
 
 function mockInitialClients(clients = [alice, bob]) {
   fetch.mockResolvedValueOnce(response(clients))
+}
+
+function renderClients() {
+  return render(
+    <MemoryRouter>
+      <Clients />
+    </MemoryRouter>,
+  )
 }
 
 function openForm() {
@@ -87,6 +96,7 @@ describe('US-14: Client directory', () => {
     expect(await screen.findByText('Alice Smith')).toBeInTheDocument()
     expect(screen.getByText('alice@example.com')).toBeInTheDocument()
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Alice Smith/ })).toHaveAttribute('href', '/clients/1')
     expect(screen.getByText('All Clients (2)')).toBeInTheDocument()
 
     expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients`, { credentials: 'include' })
