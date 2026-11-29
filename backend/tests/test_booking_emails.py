@@ -108,3 +108,37 @@ def test_advisor_gets_client_reschedule_notice(monkeypatch):
     assert "Cleo Client" in body
     assert "June 02, 2030" in body
     assert "https://meet.google.com/abc" in body
+
+
+def test_advisor_lookup_failure_skips_email(monkeypatch, caplog):
+    def broken_connection():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(booking_emails, "get_connection", broken_connection)
+    monkeypatch.setattr(booking_emails.settings, "SMTP_HOST", "smtp.example.test")
+    send = MagicMock()
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.notify_advisor_booking(42, START, None)
+
+    send.assert_not_called()
+    assert "Could not look up advisor" in caplog.text
+
+
+def test_advisor_notice_without_any_meet_link(monkeypatch):
+    cursor = _mock_meeting_lookup(monkeypatch)
+    cursor.fetchone.return_value = (
+        "advisor@example.com",
+        "Advisor One",
+        "Cleo Client",
+        "cleo@example.com",
+        START,
+        None,
+    )
+    send = MagicMock()
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.notify_advisor_booking(42, START, None)
+
+    _to, _subject, body = send.call_args.args
+    assert "Google Meet link" not in body
