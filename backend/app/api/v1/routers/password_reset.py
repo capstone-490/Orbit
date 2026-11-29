@@ -6,8 +6,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 
 from app.core.config import settings
+from app.core.security.passwords import hash_password
 from app.dependencies.db import get_connection
-from app.security.passwords import hash_password
 from app.services.email import send_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])

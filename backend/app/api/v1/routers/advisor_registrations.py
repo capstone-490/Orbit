@@ -2,8 +2,8 @@ from fastapi import APIRouter, HTTPException
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.core.security.passwords import hash_password
 from app.dependencies.db import get_connection
-from app.security.passwords import hash_password
 
 router = APIRouter(prefix="/auth/register", tags=["Registration"])
 
