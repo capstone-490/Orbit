@@ -13,9 +13,11 @@ def _compile_pg(stmt) -> tuple[str, dict[str, object]]:
     return str(compiled), dict(compiled.params)
 
 
-def _scalar_result(first_value):
+def _scalar_result(value):
     result = MagicMock()
-    result.first.return_value = first_value
+    result.first.return_value = value
+    result.scalar_one_or_none.return_value = value
+    result.mappings.return_value.first.return_value = value
     return result
 
 
@@ -76,34 +78,41 @@ async def test_seed_missing_counts_only_inserted_rows_and_sets_defaults(
     repo,
     session,
 ):
-    session.execute.side_effect = [
-        _scalar_result(("flag_a",)),  # inserted
-        _scalar_result(None),  # conflict -> ignored
-    ]
+
+    result = MagicMock()
+    result.all.return_value = [("flag_a",)]
+
+    session.execute.return_value = result
 
     inserted = await repo.seed_missing(
         [
-            {"name": "flag_a", "enabled": True, "description": "Enabled flag"},
-            {"name": "flag_b"},  # defaults: enabled=False, description=None
+            {
+                "name": "flag_a",
+                "enabled": True,
+                "description": "Enabled flag",
+            },
+            {"name": "flag_b"},
         ]
     )
 
     assert inserted == 1
-    assert session.execute.await_count == 2
+    session.execute.assert_awaited_once()
 
-    sql_a, params_a = _compile_pg(session.execute.await_args_list[0].args[0])
-    assert "ON CONFLICT (name) DO NOTHING" in sql_a
-    assert "RETURNING" in sql_a
-    assert params_a["name"] == "flag_a"
-    assert params_a["enabled"] is True
-    assert params_a["rollout_percent"] == 100
-    assert params_a["description"] == "Enabled flag"
+    sql, params = _compile_pg(session.execute.await_args.args[0])
 
-    _, params_b = _compile_pg(session.execute.await_args_list[1].args[0])
-    assert params_b["name"] == "flag_b"
-    assert params_b["enabled"] is False
-    assert params_b["rollout_percent"] == 0
-    assert params_b["description"] is None
+    assert "ON CONFLICT (name) DO NOTHING" in sql
+    assert "RETURNING" in sql
+
+    # Batch insert parameters
+    assert params["name_m0"] == "flag_a"
+    assert params["enabled_m0"] is True
+    assert params["rollout_percent_m0"] == 100
+    assert params["description_m0"] == "Enabled flag"
+
+    assert params["name_m1"] == "flag_b"
+    assert params["enabled_m1"] is False
+    assert params["rollout_percent_m1"] == 0
+    assert params["description_m1"] is None
 
 
 # ------------------------------------------------------------------

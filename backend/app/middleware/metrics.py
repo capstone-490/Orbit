@@ -64,15 +64,19 @@ class MetricsMiddleware:
 
             route = scope.get("route")
             root_path = scope.get("root_path", "").rstrip("/")
+            path = scope.get("path", "")
 
             if route:
                 route_template = route.path
                 if root_path and not route_template.startswith(root_path):
                     route_template = f"{root_path}{route_template}"
-                elif not route_template.startswith("/api/v1") and scope.get(
-                    "path", ""
-                ).startswith("/api/v1"):
-                    route_template = f"/api/v1{route_template}"
+                else:
+                    for api_prefix in ("/api/v1", "/api/v2"):
+                        if path.startswith(
+                            api_prefix
+                        ) and not route_template.startswith(api_prefix):
+                            route_template = f"{api_prefix}{route_template}"
+                            break
                 template = route_template
             else:
                 template = "unmatched"
