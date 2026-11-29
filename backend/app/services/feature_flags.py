@@ -6,6 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import TypedDict
 from uuid import UUID
 
 from anyio import Path as AsyncPath
@@ -136,6 +137,13 @@ def _index_overrides(
         elif ov.target_type == "organization":
             org_map[ov.flag_name] = ov.enabled
     return identity_map, org_map
+
+
+class _SetEnabledKwargs(TypedDict, total=False):
+    rollout_percent: int
+    salt: str
+    description: str | None
+    updated_by: str
 
 
 class FeatureFlagService:
@@ -331,7 +339,7 @@ class FeatureFlagService:
                 actor_id=actor,
                 actor_type="platform",
             )
-            repo_kwargs: dict[str, object] = {
+            repo_kwargs: _SetEnabledKwargs = {
                 "description": description,
                 "updated_by": actor,
             }
