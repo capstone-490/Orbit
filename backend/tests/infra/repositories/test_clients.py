@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -20,8 +21,8 @@ ADVISOR_ID = UUID("44444444-4444-4444-8444-444444444444")
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
 
-def make_client(**overrides) -> Client:
-    defaults = {
+def make_client(**overrides: Any) -> Client:
+    defaults: dict[str, Any] = {
         "id": CLIENT_ID,
         "organization_id": ORG_ID,
         "subscription_id": SUB_ID,
@@ -36,11 +37,12 @@ def make_client(**overrides) -> Client:
         "last_contacted_at": None,
         "status": ClientStatus.ACTIVE,
     }
-    return Client(**(defaults | overrides))
+    defaults.update(overrides)
+    return Client(**defaults)
 
 
-def make_row(**overrides) -> dict:
-    defaults = {
+def make_row(**overrides: Any) -> dict[str, Any]:
+    defaults: dict[str, Any] = {
         "id": CLIENT_ID,
         "organization_id": ORG_ID,
         "subscription_id": SUB_ID,
@@ -58,7 +60,8 @@ def make_row(**overrides) -> dict:
         "updated_at": NOW,
         "deleted_at": None,
     }
-    return defaults | overrides
+    defaults.update(overrides)
+    return defaults
 
 
 def mock_execute_result(session: MagicMock, *, first=None, all_rows=None, one=None):
