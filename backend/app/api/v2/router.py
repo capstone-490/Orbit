@@ -6,7 +6,11 @@ from app.api.v2.routers import (
     availability,
     clients,
     feature_flags,
+    google_meet,
+    meetings,
+    notes,
     public_booking,
+    tasks,
 )
 
 router = APIRouter()
@@ -15,4 +19,9 @@ router.include_router(availability.router)
 router.include_router(auth.router)
 router.include_router(clients.router)
 router.include_router(feature_flags.router)
+router.include_router(google_meet.router)
+router.include_router(meetings.router)
+router.include_router(notes.router)
 router.include_router(public_booking.router)
+router.include_router(tasks.router)
+router.include_router(tasks.priority_actions_router)
