@@ -142,7 +142,7 @@ This document specifies how AI tools, assistants, and generative models are util
 - Source files: the v1 meetings and Google Meet routers, request logging, the
   Alembic migration, `BookingApi.js`, `ManageBooking.jsx`, the booking
   confirmation modal, related date/time booking components, shared booking
-  email service, and local CORS configuration.
+  email service, advisor meeting notices, and local CORS configuration.
 - Test files: request logging, v1 meeting and Google integration tests, the
   real-database reschedule integration tests, and frontend Booking API/manage
   page tests.
@@ -153,12 +153,16 @@ This document specifies how AI tools, assistants, and generative models are util
   the compose.test PostgreSQL database. Frontend Biome checks on changed files,
   ESLint, production build, and all 370 Vitest tests passed. The repository-wide
   `pnpm check` still reports pre-existing formatting errors in unrelated files.
-- Advisor and client reschedules send the client an email after the database
-  transaction commits. Booking confirmations and reschedule notices share the
-  same sender and include the current Meet link and manage link when available.
+- Booking confirmations go to the client and advisor. Client reschedules email
+  both the client and advisor after the database transaction commits. Notices
+  include the client, meeting time, and current Meet link when available; client
+  notices also include the manage link.
   When no email provider is configured, the service logs a warning without
-  logging the email body or secret manage token.
-- The shared email service is covered by added mock-based tests; delivery to an
+  logging the email body or secret manage token. If Resend fails, configured
+  SMTP is tried as a fallback.
+- The shared email service is covered by mock-based tests; delivery to an
   actual inbox depends on valid local SMTP or Resend configuration. The local
   CORS change was checked with a browser-origin preflight and advisor API call;
-  both returned success. Backend tests were not run in that pass.
+  both returned success. The focused backend suite passed (117 tests), Ruff
+  lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
+  passed.

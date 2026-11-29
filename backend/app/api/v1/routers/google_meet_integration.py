@@ -28,6 +28,8 @@ from app.core.security.token_cipher import InvalidToken, decrypt_token, encrypt_
 from app.dependencies.db import get_connection
 from app.observability.logging_config import get_logger
 from app.services.booking_emails import (
+    notify_advisor_booking,
+    notify_advisor_rescheduled,
     notify_client_rescheduled,
     send_booking_confirmation,
 )
@@ -299,6 +301,7 @@ def book_meeting(advisor_id: int, booking: BookingCreate):
         meeting_uri,
         manage_url,
     )
+    notify_advisor_booking(meeting_id, booking.start, meeting_uri)
 
     return {
         "meeting_id": meeting_id,
@@ -496,7 +499,9 @@ def _get_calendar_event_meeting_uri(advisor_id: int, event_id: str) -> str | Non
     creds = _get_valid_credentials(advisor_id)
     calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
     try:
-        event = calendar.events().get(calendarId=calendar_id, eventId=event_id).execute()
+        event = (
+            calendar.events().get(calendarId=calendar_id, eventId=event_id).execute()
+        )
     except HttpError as error:
         if error.resp.status in (404, 410):
             return None
@@ -687,12 +692,9 @@ def reschedule_managed_booking(token: str, payload: PublicRescheduleRequest):
                WHERE id = %s""",
             (new_start, meeting_uri, meeting_id),
         )
-    notify_client_rescheduled(
-        meeting_id,
-        new_start,
-        meeting_uri,
-        f"{settings.FRONTEND_URL.rstrip('/')}/manage-booking/{token}",
-    )
+    manage_url = f"{settings.FRONTEND_URL.rstrip('/')}/manage-booking/{token}"
+    notify_client_rescheduled(meeting_id, new_start, meeting_uri, manage_url)
+    notify_advisor_rescheduled(meeting_id, new_start, meeting_uri)
     return {
         "meeting_date": new_start,
         "meeting_uri": meeting_uri,
