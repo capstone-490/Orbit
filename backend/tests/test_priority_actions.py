@@ -47,6 +47,7 @@ def make_candidate(
     client_email: str | None = None,
     client_phone_number: str | None = None,
     client_address: str | None = None,
+    client_occupation: str | None = None,
 ) -> PriorityActionCandidate:
     return PriorityActionCandidate(
         task_id=task_uuid(n),
@@ -55,6 +56,7 @@ def make_candidate(
         client_email=client_email,
         client_phone_number=client_phone_number,
         client_address=client_address,
+        client_occupation=client_occupation,
         title=title or f"Follow-up {n}",
         onboarding_stage=OnboardingStage.FINANCIAL_PLAN,
         due_at=due_at or (NOW + timedelta(days=days_from_today)),
