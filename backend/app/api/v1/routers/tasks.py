@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Error as PsycopgError
 
+from app.api.v1.schemas.task import TaskCreate, TaskResponse
 from app.auth import get_current_advisor
-from app.classes.task import TaskCreate, TaskResponse
 from app.dependencies.db import get_connection
 from app.services.sla_cal import (
     URGENCY_COLOR,
