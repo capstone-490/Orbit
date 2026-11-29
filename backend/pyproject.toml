@@ -90,4 +90,10 @@ extend-immutable-calls = [
     "fastapi.Depends",
     "fastapi.params.Depends",
     "Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.Form",
 ]
