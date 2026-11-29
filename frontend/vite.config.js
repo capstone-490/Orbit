@@ -11,6 +11,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     origin: 'http://127.0.0.1:5173',
+    watch: {
+      usePolling: true,
+      interval: 1000,
+    },
 
     proxy: {
       '/api': {
@@ -25,5 +29,13 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/tests/setup.js',
     exclude: [...configDefaults.exclude, 'e2e/**'],
+    coverage: {
+      thresholds: {
+        statements: 80,
+        branches: 80,
+        functions: 80,
+        lines: 80,
+      },
+    },
   },
 })

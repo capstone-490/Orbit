@@ -223,6 +223,14 @@ function Clients() {
                 ›
               </span>
             </Link>
+              <Link
+                className="client-arrow"
+                to={`/clients/${client.id}`}
+                aria-label={`View ${client.name} information`}
+              >
+                <span aria-hidden="true">›</span>
+              </Link>
+            </div>
           ))
         ) : (
           <div className="clients-empty">

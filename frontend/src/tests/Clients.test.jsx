@@ -2,12 +2,12 @@
 // Substantial AI assistance used; verified with frontend tests.
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter } from 'react-router-dom'
 import Clients from '../pages/Clients'
-
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '')
+import { API_BASE_URL } from '../services/AuthApi'
 
 const alice = {
   id: 1,
@@ -43,6 +43,19 @@ function renderClients() {
 function openForm() {
   fireEvent.click(screen.getByRole('button', { name: /add client/i }))
   return screen.getByRole('dialog', { name: /add new client/i })
+}
+
+function renderClients() {
+  return render(
+    <MemoryRouter>
+      <Clients />
+    </MemoryRouter>,
+  )
+}
+
+function ClientRoute() {
+  const { clientId } = useParams()
+  return <p>Client profile {clientId}</p>
 }
 
 function fillRequiredFields(dialog) {
@@ -86,9 +99,7 @@ describe('US-14: Client directory', () => {
     expect(screen.getByRole('link', { name: /Alice Smith/ })).toHaveAttribute('href', '/clients/1')
     expect(screen.getByText('All Clients (2)')).toBeInTheDocument()
 
-    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/v1\/clients$/), {
-      credentials: 'include',
-    })
+    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients`, { credentials: 'include' })
   })
 
   it('shows an empty state when there are no clients', async () => {
@@ -104,6 +115,24 @@ describe('US-14: Client directory', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load clients.')
     expect(screen.getByText('Unable to display clients.')).toBeInTheDocument()
+  })
+
+  it('links each client arrow to that client profile', async () => {
+    mockInitialClients()
+    render(
+      <MemoryRouter initialEntries={['/clients']}>
+        <Routes>
+          <Route path="/clients" element={<Clients />} />
+          <Route path="/clients/:clientId" element={<ClientRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByText('Alice Smith')
+
+    fireEvent.click(screen.getByRole('link', { name: 'View Alice Smith information' }))
+
+    expect(await screen.findByText('Client profile 1')).toBeInTheDocument()
   })
 })
 
