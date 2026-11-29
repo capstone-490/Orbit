@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useFeatureFlags } from '../context/useFeatureFlags'
 
 export default function DevFeatureFlagBar() {
-  const { serverFlags, devOverrides, setDevOverride, isEnabled } = useFeatureFlags()
+  const { serverFlags, devOverrides, setDevOverride, isEnabled, switching } = useFeatureFlags()
   const [open, setOpen] = useState(false)
 
   const flagNames = Array.from(
@@ -77,8 +77,12 @@ export default function DevFeatureFlagBar() {
               {name} {hasOverride ? '(local)' : ''}
             </span>
             <div style={{ display: 'flex', gap: 4 }}>
-              <button type="button" onClick={() => setDevOverride(name, !active)}>
-                {active ? 'ON' : 'OFF'}
+              <button
+                type="button"
+                disabled={switching}
+                onClick={() => void setDevOverride(name, !active)}
+              >
+                {switching && name === 'use_v2_workspace' ? '...' : active ? 'ON' : 'OFF'}
               </button>
               {hasOverride && (
                 <button
