@@ -1208,3 +1208,136 @@ const secondVersion = {
   content: 'Discussed additional investment options.',
   version_updated_at: '2026-11-28T13:00:00Z',
 }
+
+describe('US 40 - Dialog cancellation', () => {
+  it('allows Escape cancellation when not saving', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    const cancelEvent = new Event('cancel', {
+      bubbles: true,
+      cancelable: true,
+    })
+
+    fireEvent(dialog, cancelEvent)
+
+    expect(cancelEvent.defaultPrevented).toBe(false)
+    expect(updateClientNote).not.toHaveBeenCalled()
+  })
+
+  it('prevents Escape cancellation while saving', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    let resolveUpdate
+
+    updateClientNote.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveUpdate = resolve
+        }),
+    )
+
+    renderNotes()
+
+    const dialog = await openEditNoteDialog()
+
+    fireEvent.change(within(dialog).getByLabelText(/note content/i), {
+      target: { value: editedNote.content },
+    })
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Save Note',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole('button', {
+          name: 'Saving...',
+        }),
+      ).toBeDisabled()
+    })
+
+    const cancelEvent = new Event('cancel', {
+      bubbles: true,
+      cancelable: true,
+    })
+
+    fireEvent(dialog, cancelEvent)
+
+    expect(cancelEvent.defaultPrevented).toBe(true)
+    expect(dialog).toHaveAttribute('open')
+
+    await act(async () => {
+      resolveUpdate(editedNote)
+    })
+
+    expect(dialog).not.toHaveAttribute('open')
+  })
+
+  it('closes the history dialog when Escape is pressed', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+    getClientNoteHistory.mockResolvedValue([firstVersion])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    expect(dialog).toHaveAttribute('open')
+
+    const cancelEvent = new Event('cancel', {
+      bubbles: true,
+      cancelable: true,
+    })
+
+    fireEvent(dialog, cancelEvent)
+
+    expect(cancelEvent.defaultPrevented).toBe(true)
+    expect(dialog).not.toHaveAttribute('open')
+  })
+
+  it('ignores a pending history response after Escape cancellation', async () => {
+    getClientNotes.mockResolvedValue([editedNote])
+
+    let resolveHistory
+
+    getClientNoteHistory
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveHistory = resolve
+          }),
+      )
+      .mockResolvedValueOnce([secondVersion])
+
+    renderNotes()
+
+    const dialog = await openNoteHistoryDialog()
+
+    fireEvent(
+      dialog,
+      new Event('cancel', {
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+
+    expect(dialog).not.toHaveAttribute('open')
+
+    const reopenedDialog = await openNoteHistoryDialog()
+
+    expect(await within(reopenedDialog).findByText(secondVersion.content)).toBeInTheDocument()
+
+    await act(async () => {
+      resolveHistory([firstVersion])
+    })
+
+    expect(within(reopenedDialog).getByText(secondVersion.content)).toBeInTheDocument()
+
+    expect(within(reopenedDialog).queryByText(firstVersion.content)).not.toBeInTheDocument()
+  })
+})
