@@ -49,9 +49,6 @@ def count_timedelta_between_dates(start_dt: datetime, end_dt: datetime, tz: Zone
     adjusted_start_dt = start_dt.astimezone(tz)
     adjusted_end_dt = end_dt.astimezone(tz)
 
-    print(adjusted_start_dt)
-    print(adjusted_end_dt)
-
     if adjusted_start_dt > adjusted_end_dt:
         return timedelta(0)
 
@@ -88,12 +85,14 @@ def count_timedelta_between_dates(start_dt: datetime, end_dt: datetime, tz: Zone
 
 def compute_urgency(
     status: str,
-    due_date: datetime,
+    due_date: datetime | None,
     tz: ZoneInfo,
     now: datetime | None = None,
 ) -> UrgencyState:
-    if status == "Resolved":
+    if status in ("completed", "cancelled", "Resolved"):
         return UrgencyState.RESOLVED
+    if due_date is None:
+        return UrgencyState.UPCOMING
     now = now or datetime.now(UTC)
     if force_utc(due_date) <= force_utc(now):
         return UrgencyState.DUE_NOW
