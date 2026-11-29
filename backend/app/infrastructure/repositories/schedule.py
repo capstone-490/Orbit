@@ -4,9 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import TSTZRANGE
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import and_, func, or_, select, union_all
 
 from app.domain.entities import (
     AvailabilityOverride,
@@ -14,88 +12,104 @@ from app.domain.entities import (
     MeetingType,
     PublicBookingLink,
 )
-from app.domain.enums import MeetingMode
+from app.domain.enums import BookingStatus, MeetingMode
 from app.domain.repositories import AbstractScheduleRepository
 from app.domain.structs import BufferConfig, TimeWindow
-from app.infrastructure.repositories.helpers import _from_pg_tstzrange, _to_pg_tstzrange
+from app.infrastructure.repositories.helpers import (
+    BaseSqlAlchemyRepository,
+    _from_pg_tstzrange,
+    _to_pg_tstzrange,
+)
+from app.infrastructure.tables import advisor_profiles_table as ap
+from app.infrastructure.tables import availability_overrides_table as ao
+from app.infrastructure.tables import availability_rules_table as ar
+from app.infrastructure.tables import bookings_table as b
+from app.infrastructure.tables import identities_table as i
+from app.infrastructure.tables import meeting_types_table as mt
+from app.infrastructure.tables import meetings_table as m
+from app.infrastructure.tables import memberships_table as mem
+from app.infrastructure.tables import organizations_table as o
+from app.infrastructure.tables import public_booking_links_table as pbl
+from app.infrastructure.tables import subscriptions_table as s
 
 
-class SqlAlchemyScheduleRepository(AbstractScheduleRepository):
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-
+class SqlAlchemyScheduleRepository(
+    BaseSqlAlchemyRepository, AbstractScheduleRepository
+):
     async def get_active_booking_link(
-        self,
-        public_token: str,
-        now: datetime,
+        self, public_token: str, now: datetime
     ) -> tuple[PublicBookingLink, MeetingType, str] | None:
-        stmt = text(
-            """
-            SELECT
-                pbl.id AS link_id,
-                pbl.organization_id,
-                pbl.subscription_id,
-                pbl.organizer_membership_id,
-                pbl.advisor_membership_id,
-                pbl.meeting_type_id,
-                pbl.public_token,
-                pbl.title AS link_title,
-                pbl.is_active AS link_active,
-                pbl.expires_at,
-                pbl.hold_ttl_seconds,
-                mt.slug,
-                mt.title AS mt_title,
-                mt.description AS mt_description,
-                mt.duration_minutes,
-                mt.slot_interval_minutes,
-                mt.buffer_before_minutes,
-                mt.buffer_after_minutes,
-                mt.minimum_notice_minutes,
-                mt.max_days_in_advance,
-                mt.meeting_mode,
-                mt.pre_meeting_agent_id,
-                mt.is_active AS mt_active,
-                COALESCE(ap.display_name, 'Financial Advisor') AS advisor_display_name
-            FROM public_booking_links pbl
-            JOIN organizations o
-              ON o.id = pbl.organization_id
-             AND o.status = 'active'
-            JOIN subscriptions s
-              ON s.organization_id = pbl.organization_id
-             AND s.id = pbl.subscription_id
-             AND s.status = 'active'
-            JOIN memberships m
-              ON m.organization_id = pbl.organization_id
-             AND m.id = pbl.advisor_membership_id
-             AND m.status = 'active'
-            JOIN identities i
-              ON i.id = m.identity_id
-             AND i.status = 'active'
-            JOIN advisor_profiles ap
-              ON ap.organization_id = pbl.organization_id
-             AND ap.membership_id = pbl.advisor_membership_id
-             AND ap.booking_enabled = TRUE
-            JOIN meeting_types mt
-              ON mt.organization_id = pbl.organization_id
-             AND mt.subscription_id = pbl.subscription_id
-             AND mt.id = pbl.meeting_type_id
-             AND mt.is_active = TRUE
-            WHERE pbl.public_token = :public_token
-              AND pbl.is_active = TRUE
-              AND pbl.expires_at > :now
-            """
-        )
-        row = (
-            (
-                await self._session.execute(
-                    stmt,
-                    {"public_token": public_token, "now": now},
-                )
+        stmt = (
+            select(
+                pbl.c.id.label("link_id"),
+                pbl.c.organization_id,
+                pbl.c.subscription_id,
+                pbl.c.organizer_membership_id,
+                pbl.c.advisor_membership_id,
+                pbl.c.meeting_type_id,
+                pbl.c.public_token,
+                pbl.c.title.label("link_title"),
+                pbl.c.is_active.label("link_active"),
+                pbl.c.expires_at,
+                pbl.c.hold_ttl_seconds,
+                mt.c.slug,
+                mt.c.title.label("mt_title"),
+                mt.c.description.label("mt_description"),
+                mt.c.duration_minutes,
+                mt.c.slot_interval_minutes,
+                mt.c.buffer_before_minutes,
+                mt.c.buffer_after_minutes,
+                mt.c.minimum_notice_minutes,
+                mt.c.max_days_in_advance,
+                mt.c.meeting_mode,
+                mt.c.pre_meeting_agent_id,
+                mt.c.is_active.label("mt_active"),
+                func.coalesce(ap.c.display_name, "Financial Advisor").label(
+                    "advisor_display_name"
+                ),
             )
-            .mappings()
-            .first()
+            .join(o, and_(o.c.id == pbl.c.organization_id, o.c.status == "active"))
+            .join(
+                s,
+                and_(
+                    s.c.organization_id == pbl.c.organization_id,
+                    s.c.id == pbl.c.subscription_id,
+                    s.c.status == "active",
+                ),
+            )
+            .join(
+                mem,
+                and_(
+                    mem.c.organization_id == pbl.c.organization_id,
+                    mem.c.id == pbl.c.advisor_membership_id,
+                    mem.c.status == "active",
+                ),
+            )
+            .join(i, and_(i.c.id == mem.c.identity_id, i.c.status == "active"))
+            .join(
+                ap,
+                and_(
+                    ap.c.organization_id == pbl.c.organization_id,
+                    ap.c.membership_id == pbl.c.advisor_membership_id,
+                    ap.c.booking_enabled.is_(True),
+                ),
+            )
+            .join(
+                mt,
+                and_(
+                    mt.c.organization_id == pbl.c.organization_id,
+                    mt.c.subscription_id == pbl.c.subscription_id,
+                    mt.c.id == pbl.c.meeting_type_id,
+                    mt.c.is_active.is_(True),
+                ),
+            )
+            .where(
+                pbl.c.public_token == public_token,
+                pbl.c.is_active.is_(True),
+                pbl.c.expires_at > now,
+            )
         )
-
+        row = await self._first(stmt)
         if row is None:
             return None
 
@@ -135,35 +149,17 @@ class SqlAlchemyScheduleRepository(AbstractScheduleRepository):
         return booking_link, meeting_type, str(row["advisor_display_name"])
 
     async def get_advisor_rules(
-        self,
-        organization_id: UUID,
-        advisor_membership_id: UUID,
+        self, organization_id: UUID, advisor_membership_id: UUID
     ) -> list[AvailabilityRule]:
-        stmt = text(
-            """
-            SELECT id, organization_id, advisor_membership_id, day_of_week,
-                   start_time, end_time, timezone, is_active, valid_from, valid_until
-            FROM availability_rules
-            WHERE organization_id = :org_id
-              AND advisor_membership_id = :advisor_id
-              AND is_active = TRUE
-            ORDER BY day_of_week, start_time
-            """
-        )
-        rows = (
-            (
-                await self._session.execute(
-                    stmt,
-                    {
-                        "org_id": organization_id,
-                        "advisor_id": advisor_membership_id,
-                    },
-                )
+        stmt = (
+            select(ar)
+            .where(
+                ar.c.organization_id == organization_id,
+                ar.c.advisor_membership_id == advisor_membership_id,
+                ar.c.is_active.is_(True),
             )
-            .mappings()
-            .all()
+            .order_by(ar.c.day_of_week.asc(), ar.c.start_time.asc())
         )
-
         return [
             AvailabilityRule(
                 id=row["id"],
@@ -177,7 +173,7 @@ class SqlAlchemyScheduleRepository(AbstractScheduleRepository):
                 valid_from=row["valid_from"],
                 valid_until=row["valid_until"],
             )
-            for row in rows
+            for row in await self._all(stmt)
         ]
 
     async def get_advisor_overrides(
@@ -187,32 +183,11 @@ class SqlAlchemyScheduleRepository(AbstractScheduleRepository):
         start_date: date,
         end_date: date,
     ) -> list[AvailabilityOverride]:
-        stmt = text(
-            """
-            SELECT id, organization_id, advisor_membership_id, override_date,
-                   is_available, custom_window, reason
-            FROM availability_overrides
-            WHERE organization_id = :org_id
-              AND advisor_membership_id = :advisor_id
-              AND override_date BETWEEN :start_date AND :end_date
-            """
+        stmt = select(ao).where(
+            ao.c.organization_id == organization_id,
+            ao.c.advisor_membership_id == advisor_membership_id,
+            ao.c.override_date.between(start_date, end_date),
         )
-        rows = (
-            (
-                await self._session.execute(
-                    stmt,
-                    {
-                        "org_id": organization_id,
-                        "advisor_id": advisor_membership_id,
-                        "start_date": start_date,
-                        "end_date": end_date,
-                    },
-                )
-            )
-            .mappings()
-            .all()
-        )
-
         return [
             AvailabilityOverride(
                 id=row["id"],
@@ -227,7 +202,7 @@ class SqlAlchemyScheduleRepository(AbstractScheduleRepository):
                 ),
                 reason=row["reason"],
             )
-            for row in rows
+            for row in await self._all(stmt)
         ]
 
     async def get_opaque_busy_windows(
@@ -242,54 +217,45 @@ class SqlAlchemyScheduleRepository(AbstractScheduleRepository):
         PRIVACY BOUNDARY: Selects ONLY reserved_range and scheduled_range timestamps.
         Private meeting titles, agendas, and client IDs are never touched.
         """
-        stmt = text(
-            """
-            SELECT reserved_range AS busy_range
-            FROM bookings
-            WHERE organization_id = :org_id
-              AND advisor_membership_id = :advisor_id
-              AND reserved_range && :search_window
-              AND (
-                  status = 'CONFIRMED'
-                  OR (status = 'HELD' AND hold_expires_at > :now)
-              )
-              AND (CAST(:exclude_id AS uuid) IS NULL OR id != CAST(:exclude_id AS uuid))
-            UNION ALL
-            SELECT scheduled_range AS busy_range
-            FROM meetings
-            WHERE organization_id = :org_id
-              AND advisor_membership_id = :advisor_id
-              AND status = 'active'
-              AND is_busy = TRUE
-              AND deleted_at IS NULL
-              AND scheduled_range && :search_window
-              AND (
-                  CAST(:exclude_id AS uuid) IS NULL
-                  OR id IS DISTINCT FROM (
-                      SELECT internal_meeting_id FROM bookings
-                      WHERE organization_id = :org_id AND id = CAST(:exclude_id AS uuid)
-                  )
-              )
-            """
-        ).bindparams(bindparam("search_window", type_=TSTZRANGE))
+        pg_search_window = _to_pg_tstzrange(search_window)
 
-        rows = (
-            (
-                await self._session.execute(
-                    stmt,
-                    {
-                        "org_id": organization_id,
-                        "advisor_id": advisor_membership_id,
-                        "search_window": _to_pg_tstzrange(search_window),
-                        "now": now,
-                        "exclude_id": exclude_booking_id,
-                    },
-                )
-            )
-            .mappings()
-            .all()
+        booking_busy = select(b.c.reserved_range.label("busy_range")).where(
+            b.c.organization_id == organization_id,
+            b.c.advisor_membership_id == advisor_membership_id,
+            b.c.reserved_range.overlaps(pg_search_window),
+            or_(
+                b.c.status == BookingStatus.CONFIRMED.value,
+                and_(
+                    b.c.status == BookingStatus.HELD.value,
+                    b.c.hold_expires_at > now,
+                ),
+            ),
         )
 
+        meeting_busy = select(m.c.scheduled_range.label("busy_range")).where(
+            m.c.organization_id == organization_id,
+            m.c.advisor_membership_id == advisor_membership_id,
+            m.c.completion_status.in_(("scheduled", "rescheduled")),
+            m.c.is_busy.is_(True),
+            m.c.deleted_at.is_(None),
+            m.c.scheduled_range.overlaps(pg_search_window),
+        )
+
+        if exclude_booking_id is not None:
+            booking_busy = booking_busy.where(b.c.id != exclude_booking_id)
+            excluded_meeting_id = (
+                select(b.c.internal_meeting_id)
+                .where(
+                    b.c.organization_id == organization_id,
+                    b.c.id == exclude_booking_id,
+                )
+                .scalar_subquery()
+            )
+            meeting_busy = meeting_busy.where(
+                m.c.id.is_distinct_from(excluded_meeting_id)
+            )
+
+        rows = await self._all(union_all(booking_busy, meeting_busy))
         return [
             _from_pg_tstzrange(row["busy_range"])
             for row in rows
