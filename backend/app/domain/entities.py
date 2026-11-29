@@ -3,15 +3,105 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from uuid import UUID, uuid7
 
-from app.domain.enums import BookingStatus, ClientStatus, MeetingMode, OnboardingStage
+from app.domain.enums import (
+    BookingStatus,
+    CalendarConnectionStatus,
+    CalendarProvider,
+    ClientStatus,
+    IdentityStatus,
+    MeetingCompletionStatus,
+    MeetingMode,
+    OnboardingStage,
+    TaskPriority,
+    TaskStatus,
+    TaskType,
+)
 from app.domain.exceptions import (
     BookingLinkInvalidError,
     HoldExpiredError,
     InvalidCancellationTokenError,
     InvalidSlotSelectionError,
+    InvalidStateTransitionError,
     InvalidTimeWindowError,
+    ValidationDomainError,
 )
 from app.domain.structs import BufferConfig, TimeWindow
+
+
+@dataclass(slots=True)
+class Identity:
+    id: UUID
+    issuer: str
+    subject: str
+    email: str | None = None
+    status: IdentityStatus = IdentityStatus.ACTIVE
+    is_platform_operator: bool = False
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+
+@dataclass(slots=True)
+class AdvisorProfile:
+    id: UUID
+    organization_id: UUID
+    membership_id: UUID
+    display_name: str
+    license_number: str | None = None
+    jurisdictions: tuple[str, ...] = ()
+    supervisory_membership_id: UUID | None = None
+    timezone: str = "America/Toronto"
+    booking_enabled: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.display_name = self.display_name.strip()
+        if not self.display_name:
+            raise ValueError("Advisor display_name cannot be empty.")
+
+
+@dataclass(frozen=True, slots=True)
+class AuthzTupleSpec:
+    """Represents a single OpenFGA relationship tuple for outbox + projection sync."""
+
+    user_key: str
+    relation: str
+    object_key: str
+    condition_name: str | None = None
+    condition_context: dict[str, object] | None = None
+
+    @property
+    def tuple_key(self) -> str:
+        return f"{self.user_key}#{self.relation}@{self.object_key}"
+
+    def to_payload(self) -> dict[str, object]:
+        data: dict[str, object] = {
+            "user": self.user_key,
+            "relation": self.relation,
+            "object": self.object_key,
+        }
+        if self.condition_name is not None:
+            data["condition"] = {
+                "name": self.condition_name,
+                "context": self.condition_context or {},
+            }
+        return data
+
+
+@dataclass(frozen=True, slots=True)
+class AdvisorSessionRecord:
+    """Resolved login/me projection across identities + memberships + default subscription."""
+
+    identity_id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    membership_id: UUID
+    advisor_profile_id: UUID
+    email: str
+    display_name: str
+    timezone: str
+    password_hash: str | None = None
 
 
 @dataclass(slots=True)
@@ -61,80 +151,6 @@ class AvailabilityOverride:
         # if marked available, a custom time range must be provided
         if self.is_available is True and self.custom_window is None:
             raise ValueError("An available override must specify a custom_window.")
-
-
-@dataclass(slots=True)
-class MeetingType:
-    """Store the settings for a type of meeting that can be booked"""
-
-    id: UUID
-    organization_id: UUID
-    subscription_id: UUID
-    advisor_membership_id: UUID
-    slug: str
-    title: str
-    description: str | None
-    duration_minutes: int
-    slot_interval_minutes: int
-    buffers: BufferConfig
-    minimum_notice_minutes: int
-    max_days_in_advance: int
-    meeting_mode: MeetingMode
-    pre_meeting_agent_id: UUID | None = None
-    is_active: bool = True
-
-    def validate_requested_slot(
-        self,
-        slot: TimeWindow,
-        now: datetime,
-    ) -> None:
-
-        # check slot matches this meetings duration
-        if self.duration_minutes != slot.duration_minutes:
-            raise InvalidSlotSelectionError(
-                "Meeting type does not fit within slot.duration_minutes."
-            )
-
-        # calculate the earliest time someone is allowed to book
-        earliest_allowed_start = now + timedelta(minutes=self.minimum_notice_minutes)
-        if slot.start_at < earliest_allowed_start:
-            raise InvalidSlotSelectionError(
-                "Slot violates minimum advance notice requirement."
-            )
-
-        # calculate the furthest date someone can book ahead
-        latest_allowed_start = now + timedelta(days=self.max_days_in_advance)
-        if slot.start_at > latest_allowed_start:
-            raise InvalidSlotSelectionError(
-                "Slot exceeds maximum advance booking window."
-            )
-
-
-@dataclass(slots=True)
-class PublicBookingLink:
-    """Store the info needed to let someone book through a public link"""
-
-    id: UUID
-    organization_id: UUID
-    subscription_id: UUID
-    organizer_membership_id: UUID
-    advisor_membership_id: UUID | None
-    meeting_type_id: UUID | None
-    public_token: str
-    title: str
-    is_active: bool
-    expires_at: datetime
-    hold_ttl_seconds: int = 300
-
-    def validate_usable(self, now: datetime) -> None:
-        if not self.is_active or self.expires_at <= now:
-            raise BookingLinkInvalidError("Booking link is invalid or has expired.")
-
-        # a booking link needs an advisor and meeting type
-        if self.advisor_membership_id is None or self.meeting_type_id is None:
-            raise BookingLinkInvalidError(
-                "Booking link requires an advisor and meeting type."
-            )
 
 
 @dataclass(slots=True)
@@ -292,7 +308,7 @@ class Booking:
 
 @dataclass(slots=True)
 class Client:
-    """Describes an advisor client"""
+    """Describes an advisor client."""
 
     id: UUID
     organization_id: UUID
@@ -305,7 +321,8 @@ class Client:
     occupation: str | None = None
     onboarding_stage: OnboardingStage | None = None
     primary_advisor_membership_id: UUID | None = None
-    status: ClientStatus = ClientStatus.PROVISIONING
+    last_contacted_at: datetime | None = None
+    status: ClientStatus = ClientStatus.ACTIVE
     created_at: datetime | None = None
     updated_at: datetime | None = None
     deleted_at: datetime | None = None
@@ -318,25 +335,20 @@ class Client:
         self.display_name = self.display_name.strip()
         if not self.display_name:
             raise ValueError("Client display_name cannot be empty.")
-
         if self.email is not None:
             self.email = self.email.strip().lower() or None
-
         if self.date_of_birth is not None and (
             self.date_of_birth < date(1900, 1, 1) or self.date_of_birth > date.today()
         ):
             raise ValueError(
                 "Client date_of_birth must be between 1900-01-01 and today."
             )
-
-        # enforce deleted status matches the deleted timestamp
         if (self.status == ClientStatus.DELETED) != (self.deleted_at is not None):
             raise ValueError(
                 "Client status='deleted' requires deleted_at timestamp (and vice versa)."
             )
 
     def calculate_age(self, today: date | None = None) -> int | None:
-        """Dynamically computes client's current age in years from date_of_birth."""
         if self.date_of_birth is None:
             return None
         ref_date = today or date.today()
@@ -356,3 +368,257 @@ class Client:
         # mark as deleted without removing the client record
         self.status = ClientStatus.DELETED
         self.deleted_at = now
+
+
+@dataclass(slots=True)
+class MeetingType:
+    """Store the settings for a type of meeting that can be booked"""
+
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    advisor_membership_id: UUID
+    slug: str
+    title: str
+    description: str | None
+    duration_minutes: int
+    slot_interval_minutes: int
+    buffers: BufferConfig
+    minimum_notice_minutes: int
+    max_days_in_advance: int
+    meeting_mode: MeetingMode
+    pre_meeting_agent_id: UUID | None = None
+    is_active: bool = True
+
+    def validate_requested_slot(
+        self,
+        slot: TimeWindow,
+        now: datetime,
+    ) -> None:
+
+        # check slot matches this meetings duration
+        if self.duration_minutes != slot.duration_minutes:
+            raise InvalidSlotSelectionError(
+                "Meeting type does not fit within slot.duration_minutes."
+            )
+
+        # calculate the earliest time someone is allowed to book
+        earliest_allowed_start = now + timedelta(minutes=self.minimum_notice_minutes)
+        if slot.start_at < earliest_allowed_start:
+            raise InvalidSlotSelectionError(
+                "Slot violates minimum advance notice requirement."
+            )
+
+        # calculate the furthest date someone can book ahead
+        latest_allowed_start = now + timedelta(days=self.max_days_in_advance)
+        if slot.start_at > latest_allowed_start:
+            raise InvalidSlotSelectionError(
+                "Slot exceeds maximum advance booking window."
+            )
+
+
+@dataclass(slots=True)
+class PublicBookingLink:
+    """Store the info needed to let someone book through a public link"""
+
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    organizer_membership_id: UUID
+    advisor_membership_id: UUID | None
+    meeting_type_id: UUID | None
+    public_token: str
+    title: str
+    is_active: bool
+    expires_at: datetime
+    hold_ttl_seconds: int = 300
+
+    def validate_usable(self, now: datetime) -> None:
+        if not self.is_active or self.expires_at <= now:
+            raise BookingLinkInvalidError("Booking link is invalid or has expired.")
+
+        # a booking link needs an advisor and meeting type
+        if self.advisor_membership_id is None or self.meeting_type_id is None:
+            raise BookingLinkInvalidError(
+                "Booking link requires an advisor and meeting type."
+            )
+
+
+@dataclass(slots=True)
+class Note:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    title: str
+    content: str
+    author_membership_id: UUID | None = None
+    author_agent_id: UUID | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.title = self.title.strip()
+        self.content = self.content.strip()
+        if not self.title:
+            raise ValidationDomainError("Note title cannot be empty.")
+        if not self.content:
+            raise ValidationDomainError("Note content cannot be empty.")
+        if (self.author_membership_id is None) == (self.author_agent_id is None):
+            raise ValidationDomainError(
+                "Note must have exactly one author (membership or agent)."
+            )
+
+    def soft_delete(self, *, now: datetime) -> None:
+        self.deleted_at = now
+
+
+@dataclass(slots=True)
+class Meeting:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    title: str
+    scheduled_window: TimeWindow
+    advisor_membership_id: UUID | None = None
+    meeting_type_id: UUID | None = None
+    folder_id: UUID | None = None
+    client_id: UUID | None = None
+    category: str | None = None
+    agenda: str | None = None
+    meeting_mode: MeetingMode = MeetingMode.VIDEO
+    location_or_platform: str | None = None
+    meeting_url: str | None = None
+    meeting_code: str | None = None
+    external_calendar_id: str | None = None
+    external_event_id: str | None = None
+    is_busy: bool = True
+    organizer_membership_id: UUID | None = None
+    organizer_agent_id: UUID | None = None
+    attendee_membership_ids: tuple[UUID, ...] = ()
+    completion_status: MeetingCompletionStatus = MeetingCompletionStatus.SCHEDULED
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    @property
+    def scheduled_at(self) -> datetime:
+        return self.scheduled_window.start_at
+
+    @property
+    def ends_at(self) -> datetime:
+        return self.scheduled_window.end_at
+
+    @property
+    def duration_minutes(self) -> int:
+        return self.scheduled_window.duration_minutes
+
+    def __post_init__(self) -> None:
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValidationDomainError("Meeting title cannot be empty.")
+        if self.scheduled_window.duration_minutes > 24 * 60:
+            raise ValidationDomainError("Meeting duration cannot exceed 24 hours.")
+        if (self.organizer_membership_id is None) == (self.organizer_agent_id is None):
+            raise ValidationDomainError(
+                "Meeting must have exactly one organizer (membership or agent)."
+            )
+        if self.completion_status == MeetingCompletionStatus.CANCELLED and self.is_busy:
+            raise ValidationDomainError("Cancelled meetings cannot be marked busy.")
+
+    def reschedule(self, *, new_window: TimeWindow, now: datetime) -> None:
+        if self.completion_status not in (
+            MeetingCompletionStatus.SCHEDULED,
+            MeetingCompletionStatus.RESCHEDULED,
+        ):
+            raise InvalidStateTransitionError(
+                "Only scheduled or rescheduled meetings can be rescheduled."
+            )
+        if new_window.start_at <= now:
+            raise ValidationDomainError(
+                "Rescheduled meeting start must be in the future."
+            )
+        self.scheduled_window = new_window
+        self.completion_status = MeetingCompletionStatus.RESCHEDULED
+
+    def cancel(self) -> None:
+        if self.completion_status == MeetingCompletionStatus.CANCELLED:
+            raise InvalidStateTransitionError("Meeting is already cancelled.")
+        self.completion_status = MeetingCompletionStatus.CANCELLED
+        self.is_busy = False
+
+    def soft_delete(self, *, now: datetime) -> None:
+        self.is_busy = False
+        self.deleted_at = now
+
+
+@dataclass(slots=True)
+class Task:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    title: str
+    advisor_membership_id: UUID | None = None
+    folder_id: UUID | None = None
+    client_id: UUID | None = None
+    meeting_id: UUID | None = None
+    task_type: TaskType = TaskType.GENERAL
+    description: str | None = None
+    priority: TaskPriority = TaskPriority.MEDIUM
+    onboarding_stage: OnboardingStage | None = None
+    due_at: datetime | None = None
+    assignee_membership_id: UUID | None = None
+    assignee_agent_id: UUID | None = None
+    assigned_at: datetime | None = None
+    completed_at: datetime | None = None
+    last_error: str | None = None
+    task_status: TaskStatus = TaskStatus.TODO
+    version: int = 1
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValidationDomainError("Task title cannot be empty.")
+        if (
+            self.assignee_membership_id is not None
+            and self.assignee_agent_id is not None
+        ):
+            raise ValidationDomainError(
+                "Task cannot have both a human and agent assignee."
+            )
+        if self.task_type == TaskType.FOLLOW_UP and (
+            self.client_id is None or self.due_at is None
+        ):
+            raise ValidationDomainError(
+                "Follow-up tasks require both client_id and due_at."
+            )
+        if (self.task_status == TaskStatus.COMPLETED) != (
+            self.completed_at is not None
+        ):
+            raise ValidationDomainError(
+                "completed_at must be set if and only if task_status is 'completed'."
+            )
+
+    def transition_status(self, new_status: TaskStatus, *, now: datetime) -> None:
+        self.task_status = new_status
+        self.completed_at = now if new_status == TaskStatus.COMPLETED else None
+
+    def soft_delete(self, *, now: datetime) -> None:
+        self.deleted_at = now
+
+
+@dataclass(slots=True)
+class ExternalCalendarConnection:
+    id: UUID
+    organization_id: UUID
+    advisor_membership_id: UUID
+    provider: CalendarProvider
+    credentials_ciphertext: str
+    external_calendar_id: str | None = None
+    status: CalendarConnectionStatus = CalendarConnectionStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
