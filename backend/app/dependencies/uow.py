@@ -1,24 +1,24 @@
 # No substantial AI-generated code
+from __future__ import annotations
+
 from datetime import UTC, datetime
 
 from fastapi import Depends, Request
 
+from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
 from app.domain.uow import AbstractUnitOfWork
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
+from app.services.advisors import AdvisorService
+from app.services.auth import AuthService
 from app.services.clients import ClientService
 from app.services.public_booking import PublicBookingService
 
 
 def get_clock() -> datetime:
-    """Returns current UTC time; overridable in tests to freeze or advance time."""
     return datetime.now(tz=UTC)
 
 
 def get_uow(request: Request) -> AbstractUnitOfWork:
-    """
-    reads 'session_factory' initialized in app/lifecycle/lifespan.py and returns
-    a request-scoped SqlAlchemyUnitOfWork.
-    """
     session_factory = getattr(request.app.state, "session_factory", None)
     if session_factory is None:
         raise RuntimeError(
@@ -28,12 +28,27 @@ def get_uow(request: Request) -> AbstractUnitOfWork:
     return SqlAlchemyUnitOfWork(session_factory)
 
 
+def get_authorizer() -> AbstractAuthorizer:
+    """Swap to OpenFGAAuthorizer here once OpenFGA is enabled."""
+    return PrimaryAdvisorAuthorizer()
+
+
+def get_auth_service(uow: AbstractUnitOfWork = Depends(get_uow)) -> AuthService:
+    return AuthService(uow)
+
+
+def get_advisor_service(uow: AbstractUnitOfWork = Depends(get_uow)) -> AdvisorService:
+    return AdvisorService(uow)
+
+
+def get_client_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> ClientService:
+    return ClientService(uow, authorizer)
+
+
 def get_public_booking_service(
     uow: AbstractUnitOfWork = Depends(get_uow),
 ) -> PublicBookingService:
-    """Injects the UnitOfWork into PublicBookingService for FastAPI routers."""
     return PublicBookingService(uow)
-
-
-def get_client_service(uow: AbstractUnitOfWork = Depends(get_uow)) -> ClientService:
-    return ClientService(uow)
