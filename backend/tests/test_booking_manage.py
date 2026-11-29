@@ -54,8 +54,8 @@ def _calendar_with_event(monkeypatch, event=None, error=None):
     return calendar
 
 
-
 # get_calendar_event_meeting_uri
+
 
 def test_meeting_uri_lookup_without_orbit_calendar_returns_none(monkeypatch):
     monkeypatch.setattr(gmi, "_load_calendar_id", lambda _advisor_id: None)
@@ -104,8 +104,7 @@ def test_meeting_uri_lookup_google_error_returns_502(monkeypatch):
     assert error.value.status_code == 502
 
 
-
-# available_slot_labels 
+# available_slot_labels
 
 
 def test_available_slots_lists_every_free_slot(mock_db):
@@ -141,7 +140,7 @@ def test_available_slots_can_ignore_the_meeting_being_rescheduled(mock_db):
     assert params[1] == 42 and params[2] == 42
 
 
-#public availability endpoints
+# public availability endpoints
 
 
 def test_public_availability_endpoint_returns_slot_labels(monkeypatch):
@@ -181,7 +180,7 @@ def test_managed_availability_uses_the_meetings_advisor_and_duration(monkeypatch
     available.assert_called_once_with(7, date(2030, 6, 3), 30)
 
 
-#manage booking: Meet link looked up from Google
+# manage booking: Meet link looked up from Google
 
 
 def test_manage_booking_looks_up_and_saves_a_missing_meet_link(mock_db, monkeypatch):
@@ -212,7 +211,7 @@ def test_manage_booking_without_a_link_anywhere_saves_nothing(mock_db, monkeypat
     mock_db.execute.assert_not_called()
 
 
-#public reschedule: remaining rejections
+# public reschedule: remaining rejections
 
 
 def test_public_reschedule_unknown_token_returns_404(mock_db):
@@ -282,7 +281,7 @@ def test_public_reschedule_looks_up_the_meet_link_when_it_is_missing(
     assert body["notification_status"] == "calendar_updated"
 
 
-#notify_client_rescheduled
+# notify_client_rescheduled
 
 
 def _booking_emails_db(monkeypatch, row=None, error=None):

@@ -1083,3 +1083,62 @@ def test_rejected_public_reschedule_sends_no_email(mock_db, monkeypatch, sent_em
 
     assert response.status_code == 409
     sent_emails.rescheduled.assert_not_called()
+
+
+EVENT_WITHOUT_MEET_LINK = {k: v for k, v in EVENT.items() if k != "hangoutLink"}
+
+
+def test_book_meeting_looks_up_and_saves_late_meet_link(
+    monkeypatch, mock_db, stored_creds, mock_calendar, sent_emails
+):
+    # Google sometimes attaches the Meet link after the event is created
+    mock_calendar.events.return_value.insert.return_value.execute.return_value = (
+        EVENT_WITHOUT_MEET_LINK
+    )
+    lookup = MagicMock(return_value="https://meet.google.com/late-link")
+    monkeypatch.setattr(gmi, "_get_calendar_event_meeting_uri", lookup)
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        (7, 1),
+        CLIENT_ROW,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
+
+    response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
+
+    assert response.status_code == 201
+    assert response.json()["meeting_uri"] == "https://meet.google.com/late-link"
+    lookup.assert_called_once_with(1, "evt123")
+    [(_, params)] = _executed(mock_db, "UPDATE t_meetings SET meeting_uri")
+    assert params == ("https://meet.google.com/late-link", 42)
+    assert (
+        sent_emails.confirmation.call_args.args[3]
+        == "https://meet.google.com/late-link"
+    )
+    sent_emails.advisor_booking.assert_called_once()
+
+
+def test_book_meeting_without_meet_link_skips_update(
+    monkeypatch, mock_db, stored_creds, mock_calendar, sent_emails
+):
+    mock_calendar.events.return_value.insert.return_value.execute.return_value = (
+        EVENT_WITHOUT_MEET_LINK
+    )
+    monkeypatch.setattr(
+        gmi, "_get_calendar_event_meeting_uri", MagicMock(return_value=None)
+    )
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        (7, 1),
+        CLIENT_ROW,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
+
+    response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
+
+    assert response.status_code == 201
+    assert response.json()["meeting_uri"] is None
+    assert _executed(mock_db, "UPDATE t_meetings SET meeting_uri") == []
+    assert sent_emails.confirmation.call_args.args[3] is None

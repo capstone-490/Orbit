@@ -60,6 +60,51 @@ describe('BookingApi', () => {
     )
   })
 
+  it('loads availability through the manage token without a duration', async () => {
+    fetch.mockResolvedValue({ ok: true, json: async () => ['09:30 AM'] })
+
+    await expect(getAvailableTimes(new Date(2026, 0, 5), 7, 0, 'a/b')).resolves.toEqual([
+      '09:30 AM',
+    ])
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/manage\/a%2Fb\/availability\?selected_date=2026-01-05$/),
+    )
+  })
+
+  it('throws when availability cannot be loaded', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 500 })
+
+    await expect(getAvailableTimes(new Date(2026, 0, 5), 7)).rejects.toThrow(
+      'Unable to load available times. Please try again.',
+    )
+  })
+
+  describe('rescheduleManagedBooking errors', () => {
+    it('shows the API message for conflicts', async () => {
+      fetch.mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({ detail: 'That time is no longer available.' }),
+      })
+
+      await expect(
+        rescheduleManagedBooking('t', '2030-06-01T09:30:00-04:00'),
+      ).rejects.toMatchObject({ message: 'That time is no longer available.', status: 409 })
+    })
+
+    it.each([
+      [404, 'This booking link is invalid or no longer available.'],
+      [500, 'Unable to reschedule this meeting. Please try again.'],
+      [409, 'Unable to reschedule this meeting. Please try again.'],
+    ])('uses a friendly message for status %s', async (status, message) => {
+      fetch.mockResolvedValue({ ok: false, status, json: async () => ({}) })
+
+      await expect(
+        rescheduleManagedBooking('t', '2030-06-01T09:30:00-04:00'),
+      ).rejects.toMatchObject({ message, status })
+    })
+  })
+
   describe('getBookableAdvisors', () => {
     it('loads advisors from the public Google Meet route', async () => {
       const advisors = [{ id: 1, username: 'nsaba' }]

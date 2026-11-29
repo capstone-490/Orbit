@@ -133,4 +133,23 @@ describe('DateTimeStep', () => {
 
     expect(onBack).toHaveBeenCalledOnce()
   })
+
+  it('uses manage mode copy, hides Back and passes the manage token', async () => {
+    renderDateTime({
+      selectedTime: '09:30 AM',
+      duration: 30,
+      manageToken: 'secret-token',
+      manageMode: true,
+      hideBack: true,
+      continueLabel: 'Confirm New Time',
+      continueDisabled: true,
+    })
+
+    expect(
+      await screen.findByText('Your updated time will be sent to everyone on the calendar invite.'),
+    ).toBeInTheDocument()
+    expect(getAvailableTimes).toHaveBeenCalledWith(selectedDate, undefined, 30, 'secret-token')
+    expect(screen.queryByRole('button', { name: /Back to/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm New Time' })).toBeDisabled()
+  })
 })
