@@ -5,14 +5,23 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.uow import AbstractUnitOfWork
+from app.infrastructure.repositories.advisor import SqlAlchemyAdvisorRepository
 from app.infrastructure.repositories.booking import SqlAlchemyBookingRepository
+from app.infrastructure.repositories.calendar_connection import (
+    SqlAlchemyCalendarConnectionRepository,
+)
 from app.infrastructure.repositories.client import SqlAlchemyClientRepository
 from app.infrastructure.repositories.feature_flag import SqlAlchemyFeatureFlagRepository
+from app.infrastructure.repositories.identity import SqlAlchemyIdentityRepository
+from app.infrastructure.repositories.meeting import SqlAlchemyMeetingRepository
+from app.infrastructure.repositories.note import SqlAlchemyNoteRepository
+from app.infrastructure.repositories.outbox import SqlAlchemyOutboxRepository
 from app.infrastructure.repositories.schedule import SqlAlchemyScheduleRepository
+from app.infrastructure.repositories.task import SqlAlchemyTaskRepository
 
 
 class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
@@ -24,9 +33,13 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         """
         Prepares session. factory knows how to create db sessions, and we store it.
         """
-
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
+
+    def _require_session(self) -> AsyncSession:
+        if self._session is None:
+            raise RuntimeError("UnitOfWork session is not active.")
+        return self._session
 
     async def __aenter__(self) -> Self:
         """
@@ -34,12 +47,20 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         """
         if self._session is not None:
             raise RuntimeError("UnitOfWork is already active.")
-
         self._session = self._session_factory()
+        self.identities = SqlAlchemyIdentityRepository(self._session)
+        self.advisors = SqlAlchemyAdvisorRepository(self._session)
+        self.calendar_connections = SqlAlchemyCalendarConnectionRepository(
+            self._session
+        )
         self.schedules = SqlAlchemyScheduleRepository(self._session)
         self.bookings = SqlAlchemyBookingRepository(self._session)
         self.clients = SqlAlchemyClientRepository(self._session)
         self.feature_flags = SqlAlchemyFeatureFlagRepository(self._session)
+        self.meetings = SqlAlchemyMeetingRepository(self._session)
+        self.notes = SqlAlchemyNoteRepository(self._session)
+        self.outbox = SqlAlchemyOutboxRepository(self._session)
+        self.tasks = SqlAlchemyTaskRepository(self._session)
         return self
 
     async def __aexit__(
@@ -68,33 +89,32 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         Sets transaction psql session (is_local = true)
         used by RLS functions current_tenant_org_id() and is_rls_bypassed().
         """
-        if self._session is None:
-            raise RuntimeError("UnitOfWork session is not active.")
 
         # tell db which orgs info we are allowed to see
         # only lasts for the duration of this transaction
-        await self._session.execute(
-            text(
-                """
-                    SELECT
-                        set_config('app.current_org_id', :org_id, true),
-                        set_config('app.bypass_rls', :bypass, true),
-                        set_config('app.actor_id', :actor_id, true),
-                        set_config('app.actor_type', :actor_type, true),
-                        set_config('app.effective_subject_id', :effective_subject_id, true)
-                    """
-            ),
-            {
-                "org_id": str(organization_id) if organization_id is not None else "",
-                "bypass": "on" if bypass_rls else "off",
-                "actor_id": str(actor_id) if actor_id is not None else "",
-                "actor_type": actor_type,
-                "effective_subject_id": (
+        session = self._require_session()
+        await session.execute(
+            select(
+                func.set_config(
+                    "app.current_org_id",
+                    str(organization_id) if organization_id is not None else "",
+                    True,
+                ),
+                func.set_config("app.bypass_rls", "on" if bypass_rls else "off", True),
+                func.set_config(
+                    "app.actor_id",
+                    str(actor_id) if actor_id is not None else "",
+                    True,
+                ),
+                func.set_config("app.actor_type", actor_type, True),
+                func.set_config(
+                    "app.effective_subject_id",
                     str(effective_subject_id)
                     if effective_subject_id is not None
-                    else ""
+                    else "",
+                    True,
                 ),
-            },
+            )
         )
 
     async def commit(self) -> None:
