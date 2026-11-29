@@ -411,12 +411,13 @@ HISTORY_ROW = (
     UPDATED_DATE,
 )
 
+
 def test_update_note_success(notes_client, mock_db):
     mock_db.fetchone.side_effect = [
-        (1,),          # Client ownership
-        NOTE_ROW,      # Existing note
-        (1,),          # Next version number
-        UPDATED_ROW,   # Updated note
+        (1,),  # Client ownership
+        NOTE_ROW,  # Existing note
+        (1,),  # Next version number
+        UPDATED_ROW,  # Updated note
     ]
 
     response = notes_client.patch(
@@ -475,6 +476,7 @@ def test_update_note_success(notes_client, mock_db):
         "client_id": 1,
     }
 
+
 def test_update_note_increments_version_number(
     notes_client,
     mock_db,
@@ -526,6 +528,7 @@ def test_update_note_increments_version_number(
     assert archive_params["content"] == UPDATED_PAYLOAD["content"]
     assert archive_params["version_updated_at"] == UPDATED_DATE
 
+
 def test_update_note_without_changes(
     notes_client,
     mock_db,
@@ -552,28 +555,17 @@ def test_update_note_without_changes(
     # Only ownership verification and note retrieval.
     assert mock_db.execute.call_count == 2
 
-    queries = [
-        call.args[0]
-        for call in mock_db.execute.call_args_list
-    ]
+    queries = [call.args[0] for call in mock_db.execute.call_args_list]
 
-    assert not any(
-        "INSERT INTO t_note_history" in query
-        for query in queries
-    )
+    assert not any("INSERT INTO t_note_history" in query for query in queries)
 
-    assert not any(
-        "UPDATE t_notes" in query
-        for query in queries
-    )
+    assert not any("UPDATE t_notes" in query for query in queries)
+
 
 def test_get_note_history_success(notes_client, mock_db):
     mock_db.fetchone.side_effect = [(1,), (1,)]
 
-    mock_db.description = [
-        SimpleNamespace(name=name)
-        for name in HISTORY_COLUMNS
-    ]
+    mock_db.description = [SimpleNamespace(name=name) for name in HISTORY_COLUMNS]
 
     mock_db.fetchall.return_value = [HISTORY_ROW]
 
@@ -591,15 +583,9 @@ def test_get_note_history_success(notes_client, mock_db):
     assert data[0]["version_number"] == 1
     assert data[0]["edited_by"] == 1
 
-    assert (
-        datetime.fromisoformat(data[0]["version_updated_at"])
-        == NOTE_DATE
-    )
+    assert datetime.fromisoformat(data[0]["version_updated_at"]) == NOTE_DATE
 
-    assert (
-        datetime.fromisoformat(data[0]["archived_at"])
-        == UPDATED_DATE
-    )
+    assert datetime.fromisoformat(data[0]["archived_at"]) == UPDATED_DATE
 
     assert mock_db.execute.call_count == 3
 
@@ -607,6 +593,7 @@ def test_get_note_history_success(notes_client, mock_db):
 
     assert "FROM t_note_history" in query
     assert params["note_id"] == 1
+
 
 def test_get_note_history_newest_first(
     notes_client,
@@ -627,10 +614,7 @@ def test_get_note_history_newest_first(
 
     mock_db.fetchone.side_effect = [(1,), (1,)]
 
-    mock_db.description = [
-        SimpleNamespace(name=name)
-        for name in HISTORY_COLUMNS
-    ]
+    mock_db.description = [SimpleNamespace(name=name) for name in HISTORY_COLUMNS]
 
     mock_db.fetchall.return_value = [
         second_history_row,
@@ -656,13 +640,11 @@ def test_get_note_history_newest_first(
     assert "ORDER BY version_number DESC" in query
     assert params["note_id"] == 1
 
+
 def test_get_note_history_empty(notes_client, mock_db):
     mock_db.fetchone.side_effect = [(1,), (1,)]
 
-    mock_db.description = [
-        SimpleNamespace(name=name)
-        for name in HISTORY_COLUMNS
-    ]
+    mock_db.description = [SimpleNamespace(name=name) for name in HISTORY_COLUMNS]
 
     mock_db.fetchall.return_value = []
 
@@ -670,6 +652,7 @@ def test_get_note_history_empty(notes_client, mock_db):
 
     assert response.status_code == 200
     assert response.json() == []
+
 
 @pytest.mark.parametrize(
     "field,value",
@@ -700,10 +683,7 @@ def test_update_note_invalid_fields(
 
     assert response.status_code == 422
 
-    assert any(
-        error["loc"][-1] == field
-        for error in response.json()["detail"]
-    )
+    assert any(error["loc"][-1] == field for error in response.json()["detail"])
 
     mock_db.execute.assert_not_called()
 
@@ -727,6 +707,7 @@ def test_update_note_missing_field(
 
     assert response.status_code == 422
     mock_db.execute.assert_not_called()
+
 
 def test_update_note_trims_whitespace(
     notes_client,
@@ -754,6 +735,7 @@ def test_update_note_trims_whitespace(
     assert params["title"] == UPDATED_PAYLOAD["title"]
     assert params["content"] == UPDATED_PAYLOAD["content"]
 
+
 @pytest.mark.parametrize("method", ["PATCH", "GET"])
 def test_note_not_found(
     notes_client,
@@ -765,17 +747,9 @@ def test_note_not_found(
         None,
     ]
 
-    url = (
-        f"{NOTES_URL}/999"
-        if method == "PATCH"
-        else f"{NOTES_URL}/999/history"
-    )
+    url = f"{NOTES_URL}/999" if method == "PATCH" else f"{NOTES_URL}/999/history"
 
-    kwargs = (
-        {"json": UPDATED_PAYLOAD}
-        if method == "PATCH"
-        else {}
-    )
+    kwargs = {"json": UPDATED_PAYLOAD} if method == "PATCH" else {}
 
     response = notes_client.request(
         method,
@@ -805,11 +779,7 @@ def test_note_belongs_to_another_client(
     if method == "GET":
         url += "/history"
 
-    kwargs = (
-        {"json": UPDATED_PAYLOAD}
-        if method == "PATCH"
-        else {}
-    )
+    kwargs = {"json": UPDATED_PAYLOAD} if method == "PATCH" else {}
 
     response = notes_client.request(
         method,
@@ -828,6 +798,7 @@ def test_note_belongs_to_another_client(
     assert params["client_id"] == 2
     assert params["note_id"] == 1
 
+
 @pytest.mark.parametrize("method", ["PATCH", "GET"])
 def test_note_history_other_advisor_forbidden(
     mock_db,
@@ -844,11 +815,7 @@ def test_note_history_other_advisor_forbidden(
 
     url = NOTE_URL if method == "PATCH" else HISTORY_URL
 
-    kwargs = (
-        {"json": UPDATED_PAYLOAD}
-        if method == "PATCH"
-        else {}
-    )
+    kwargs = {"json": UPDATED_PAYLOAD} if method == "PATCH" else {}
 
     response = other_advisor.request(
         method,
@@ -869,6 +836,7 @@ def test_note_history_other_advisor_forbidden(
 
     mock_db.fetchall.assert_not_called()
 
+
 @pytest.mark.parametrize("method", ["PATCH", "GET"])
 def test_note_history_unauthenticated(
     mock_db,
@@ -878,11 +846,7 @@ def test_note_history_unauthenticated(
 
     url = NOTE_URL if method == "PATCH" else HISTORY_URL
 
-    kwargs = (
-        {"json": UPDATED_PAYLOAD}
-        if method == "PATCH"
-        else {}
-    )
+    kwargs = {"json": UPDATED_PAYLOAD} if method == "PATCH" else {}
 
     response = unauthenticated_client.request(
         method,
@@ -895,6 +859,7 @@ def test_note_history_unauthenticated(
 
     mock_db.execute.assert_not_called()
 
+
 @pytest.mark.parametrize("method", ["PATCH", "GET"])
 def test_invalid_note_id(
     notes_client,
@@ -906,11 +871,7 @@ def test_invalid_note_id(
     if method == "GET":
         url += "/history"
 
-    kwargs = (
-        {"json": UPDATED_PAYLOAD}
-        if method == "PATCH"
-        else {}
-    )
+    kwargs = {"json": UPDATED_PAYLOAD} if method == "PATCH" else {}
 
     response = notes_client.request(
         method,
