@@ -60,12 +60,22 @@ function renderClientInfo(path = '/clients/1') {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn())
+  vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url) => {
+      if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
+      if (url.includes('/tasks?')) return Promise.resolve(response([]))
+      if (url.includes('/follow-ups')) return Promise.resolve(response([]))
+      return Promise.resolve(response([], false))
+    }),
+  )
 })
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
 describe('Client information page', () => {
@@ -143,7 +153,7 @@ describe('Client information page', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Documents for this client')
 
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Client-specific tasks')
+    expect(await screen.findByText('No tasks in this category.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Meetings' }))
     expect(
