@@ -28,7 +28,7 @@ SYSTEM_PROMPT = (
     "list of urgent follow-ups. For the most important ones, write one short, "
     "concrete next step each (max 25 words). Do not invent facts that are not "
     'in the input. Reply with JSON only, in the form {"suggestions": '
-    '[{"follow_up_id": <int>, "text": "<next step>"}]}.'
+    '[{"follow_up_id": "<uuid>", "text": "<next step>"}]}.'
     " Preserve any personal-information placeholders exactly as "
     "provided. Do not modify or invent placeholders."
 )
@@ -129,91 +129,79 @@ def get_suggestions(
     actions: list[dict],
     provider: SuggestionProvider | None,
 ) -> dict:
-    """Return privacy-protected AI suggestions."""
-
+    """Return privacy-protected AI suggestions and never raise."""
     if provider is None:
         return {"status": "disabled", "suggestions": []}
-
     if not actions:
         return {"status": "available", "suggestions": []}
-
     try:
         selected = actions[:MAX_ITEMS_SENT]
-
         clients = [
             {
                 "name": action.get("client_name"),
                 "email": action.get("client_email"),
                 "phone_number": action.get("client_phone_number"),
                 "address": action.get("client_address"),
+                "occupation": action.get("client_occupation"),
             }
             for action in actions
         ]
-
-        contexts = {}
+        contexts: dict[int | str, MaskingContext] = {}
         items = []
-
         for action in selected:
             follow_up_id = action["follow_up_id"]
             context = MaskingContext(clients)
-
-            items.append(context.mask(_to_prompt_item(action)))
+            prompt_item = _to_prompt_item(action)
+            # Never mask follow_up_id: UUID strings can contain 9-10 digit runs
+            # that trigger SIN_PATTERN / PHONE_PATTERN.
+            masked_item = {
+                k: v if k == "follow_up_id" else context.mask(v)
+                for k, v in prompt_item.items()
+            }
+            items.append(masked_item)
             contexts[follow_up_id] = context
 
         logger.debug(
             "Sending masked AI request",
             extra={"item_count": len(items)},
         )
-
         raw_suggestions = provider.suggest(items)
 
         suggestions = []
-
         for suggestion in raw_suggestions:
             if not isinstance(suggestion, dict):
                 continue
-
             follow_up_id = suggestion.get("follow_up_id")
             text = suggestion.get("text")
-
             if (
-                type(follow_up_id) is not int
+                isinstance(follow_up_id, bool)
+                or not isinstance(follow_up_id, (int, str))
                 or follow_up_id not in contexts
                 or not isinstance(text, str)
             ):
                 continue
-
             text = text.strip()
-
             if not text:
                 continue
-
             context = contexts[follow_up_id]
-
             if context.has_unknown_placeholders(text):
                 continue
-
             text = context.restore(text)
-
             suggestions.append(
                 {
                     "follow_up_id": follow_up_id,
                     "text": text[:MAX_SUGGESTION_LENGTH],
                 }
             )
-
             if len(suggestions) == MAX_SUGGESTIONS:
                 break
-
         return {
             "status": "available",
             "suggestions": suggestions,
         }
-
     except Exception:  # noqa: BLE001
         # Fail closed without logging potentially sensitive exception details.
         logger.warning("AI suggestions unavailable")
-
         return {
             "status": "unavailable",
             "suggestions": [],

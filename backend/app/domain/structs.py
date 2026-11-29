@@ -157,6 +157,10 @@ class PriorityActionCandidate:
     due_at: datetime
     priority: TaskPriority
     task_status: TaskStatus
+    client_email: str | None = None
+    client_phone_number: str | None = None
+    client_address: str | None = None
+    client_occupation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

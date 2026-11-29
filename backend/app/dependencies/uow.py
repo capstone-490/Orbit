@@ -11,7 +11,11 @@ from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.advisors import AdvisorService
 from app.services.auth import AuthService
 from app.services.clients import ClientService
+from app.services.google_meet import GoogleMeetService
+from app.services.meetings import MeetingService
+from app.services.notes import NoteService
 from app.services.public_booking import PublicBookingService
+from app.services.tasks import TaskService
 
 
 def get_clock() -> datetime:
@@ -52,3 +56,31 @@ def get_public_booking_service(
     uow: AbstractUnitOfWork = Depends(get_uow),
 ) -> PublicBookingService:
     return PublicBookingService(uow)
+
+
+def get_note_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> NoteService:
+    return NoteService(uow, authorizer)
+
+
+def get_google_meet_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+) -> GoogleMeetService:
+    return GoogleMeetService(uow)
+
+
+def get_meeting_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+    google_meet: GoogleMeetService = Depends(get_google_meet_service),
+) -> MeetingService:
+    return MeetingService(uow, authorizer, google_meet)
+
+
+def get_task_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> TaskService:
+    return TaskService(uow, authorizer)
