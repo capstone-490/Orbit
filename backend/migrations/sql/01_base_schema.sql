@@ -1,9 +1,7 @@
 -- 50% or more AI-generated
 
--- requires PostgreSQL 18+ for uuidv7()
 -- required for GiST equality used in exclusion constraints
 CREATE EXTENSION IF NOT EXISTS "btree_gist";
-
 
 CREATE OR REPLACE FUNCTION trigger_set_updated_at()
 RETURNS TRIGGER AS $$
@@ -15,12 +13,16 @@ $$ LANGUAGE plpgsql;
 
 -- ============================================================================
 -- global platform feature flags
+-- ============================================================================
 CREATE TABLE feature_flags (
-    name VARCHAR(127) PRIMARY KEY,
+    name VARCHAR(127) PRIMARY KEY
+        CONSTRAINT chk_feature_flags_name_format CHECK (name ~ '^[a-z0-9][a-z0-9_-]{0,126}$'),
     enabled BOOLEAN NOT NULL DEFAULT FALSE,
     rollout_percent INTEGER NOT NULL DEFAULT 0
         CONSTRAINT chk_feature_flags_rollout_percent CHECK (rollout_percent BETWEEN 0 AND 100),
+    salt VARCHAR(64) NOT NULL DEFAULT '',
     description TEXT,
+    updated_by TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -29,13 +31,35 @@ CREATE TRIGGER trg_feature_flags_updated_at
 BEFORE UPDATE ON feature_flags
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
+CREATE TABLE feature_flag_overrides (
+    id UUID PRIMARY KEY,
+    flag_name VARCHAR(127) NOT NULL
+        REFERENCES feature_flags (name) ON DELETE CASCADE,
+    target_type TEXT NOT NULL
+        CONSTRAINT chk_ff_override_target_type CHECK (target_type IN ('organization', 'identity')),
+    target_id UUID NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    reason TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_feature_flag_overrides_target UNIQUE (flag_name, target_type, target_id)
+);
+
+CREATE INDEX idx_feature_flag_overrides_lookup
+    ON feature_flag_overrides (target_type, target_id);
+
+CREATE TRIGGER trg_feature_flag_overrides_updated_at
+BEFORE UPDATE ON feature_flag_overrides
+FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
 -- ============================================================================
--- global identities & organizations (tenants)
--- use the issuer + subject pair as the durable identity; email can change or collide.
+-- global identities , temporary local auth & organizations (tenants)
+-- ============================================================================
 CREATE TABLE identities (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    issuer TEXT NOT NULL,
-    subject TEXT NOT NULL,
+    issuer TEXT NOT NULL,           -- 'local' for temporary local auth, or OIDC issuer URL
+    subject TEXT NOT NULL,          -- external OIDC sub, or identity id string for local
     email TEXT, -- informational attribute only; never used as an authorization id
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active', 'suspended', 'deleted')),
@@ -48,11 +72,45 @@ CREATE TABLE identities (
     UNIQUE (issuer, subject)
 );
 
+CREATE UNIQUE INDEX uq_identities_local_email
+ON identities (lower(email))
+WHERE issuer = 'local' AND deleted_at IS NULL AND email IS NOT NULL;
+
 CREATE TRIGGER trg_identities_updated_at
 BEFORE UPDATE ON identities
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
--- every organization has an explicit owner, including during provisioning.
+-- temporary local password auth; drop these two tables after OIDC migration
+-- excluded from audit_trigger() so secrets/hashes never enter audit JSONB.
+CREATE TABLE local_credentials (
+    identity_id UUID PRIMARY KEY
+        REFERENCES identities(id) ON DELETE CASCADE,
+    password_hash TEXT NOT NULL
+        CONSTRAINT chk_local_credentials_hash_not_empty CHECK (length(btrim(password_hash)) > 0),
+    password_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER trg_local_credentials_updated_at
+BEFORE UPDATE ON local_credentials
+FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
+CREATE TABLE password_reset_tokens (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    identity_id UUID NOT NULL
+        REFERENCES identities(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE
+        CONSTRAINT chk_password_reset_token_not_empty CHECK (length(btrim(token_hash)) > 0),
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_password_reset_tokens_identity_active
+ON password_reset_tokens (identity_id)
+WHERE used_at IS NULL;
+
 CREATE TABLE organizations (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     name TEXT NOT NULL,
@@ -75,8 +133,10 @@ BEFORE UPDATE ON organizations
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
 -- ============================================================================
--- tenant memberships & business personas
+-- tenant memberships & business personas & calendar connections
+-- ============================================================================
 -- one identity can join many organizations, but only once per organization.
+
 CREATE TABLE memberships (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL
@@ -95,12 +155,12 @@ CREATE TABLE memberships (
 );
 
 CREATE INDEX idx_memberships_org_identity
-    ON memberships (organization_id, identity_id, status);
+ON memberships (organization_id, identity_id, status);
 
 -- supports fast login/session resolution across tenants for a given authenticated identity
 CREATE INDEX idx_memberships_identity_active
-    ON memberships (identity_id)
-    WHERE status = 'active';
+ON memberships (identity_id)
+WHERE status = 'active';
 
 CREATE TRIGGER trg_memberships_updated_at
 BEFORE UPDATE ON memberships
@@ -111,11 +171,11 @@ CREATE TABLE advisor_profiles (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
     membership_id UUID NOT NULL,
-    display_name TEXT,
+    display_name TEXT NOT NULL,
     license_number TEXT,
     jurisdictions TEXT[] NOT NULL DEFAULT '{}',
     supervisory_membership_id UUID,
-    timezone TEXT NOT NULL DEFAULT 'America/New_York',
+    timezone TEXT NOT NULL DEFAULT 'America/Toronto',
     booking_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -135,7 +195,7 @@ CREATE TABLE staff_profiles (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
     membership_id UUID NOT NULL,
-    display_name TEXT,
+    display_name TEXT NOT NULL,
     department TEXT,
     job_title TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -149,10 +209,33 @@ CREATE TRIGGER trg_staff_profiles_updated_at
 BEFORE UPDATE ON staff_profiles
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
+-- Encrypted OAuth tokens for advisor calendar/conferencing sync (e.g. Google Meet/Calendar).
+-- Excluded from audit_trigger() to keep encrypted credentials out of audit JSONB.
+CREATE TABLE external_calendar_connections (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    advisor_membership_id UUID NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'google'
+        CHECK (provider IN ('google', 'microsoft')),
+    credentials_ciphertext TEXT NOT NULL,
+    external_calendar_id TEXT,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'needs_reconnect', 'revoked')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (organization_id, advisor_membership_id, provider),
+    FOREIGN KEY (organization_id, advisor_membership_id)
+        REFERENCES advisor_profiles(organization_id, membership_id) ON DELETE CASCADE
+);
 
--- subscriptions, primary resource containers & permission scopes
+CREATE TRIGGER trg_external_calendar_connections_updated_at
+BEFORE UPDATE ON external_calendar_connections
+FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
+-- ============================================================================
+-- subscriptions, primary resource containers
 -- subscriptions partition tenant resources and provide a narrower permission boundary
+-- ============================================================================
 CREATE TABLE subscriptions (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL
@@ -177,11 +260,11 @@ FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
 -- guarantee at most one default subscription per organization
 CREATE UNIQUE INDEX uq_one_default_subscription
-    ON subscriptions (organization_id)
-    WHERE is_default = TRUE AND status != 'deleted';
+ON subscriptions (organization_id)
+WHERE is_default = TRUE AND status != 'deleted';
 
 CREATE INDEX idx_subscriptions_org_status
-    ON subscriptions (organization_id, status);
+ON subscriptions (organization_id, status);
 
 -- deferred constraint trigger to guarantee every active organization has a default subscription
 CREATE OR REPLACE FUNCTION enforce_default_subscription_exists()
@@ -200,22 +283,18 @@ BEGIN
     IF TG_TABLE_NAME = 'subscriptions' AND TG_OP = 'UPDATE' THEN
         IF OLD.organization_id IS DISTINCT FROM NEW.organization_id THEN
             IF EXISTS (
-                SELECT 1
-                FROM organizations o
-                WHERE o.id = OLD.organization_id
-                  AND o.status = 'active'
+                SELECT 1 FROM organizations o
+                WHERE o.id = OLD.organization_id AND o.status = 'active'
             )
             AND NOT EXISTS (
-                SELECT 1
-                FROM subscriptions s
+                SELECT 1 FROM subscriptions s
                 WHERE s.organization_id = OLD.organization_id
                   AND s.is_default = TRUE
                   AND s.status IN ('provisioning', 'active')
                   AND s.id IS DISTINCT FROM NEW.id
             ) THEN
                 RAISE EXCEPTION
-                    'Active organization % must have a usable default subscription',
-                    OLD.organization_id
+                    'Active organization % must have a usable default subscription', OLD.organization_id
                     USING ERRCODE = '23514';
             END IF;
         END IF;
@@ -223,21 +302,17 @@ BEGIN
 
     -- Affected organization must retain a usable default
     IF EXISTS (
-        SELECT 1
-        FROM organizations o
-        WHERE o.id = v_org_id
-          AND o.status = 'active'
+        SELECT 1 FROM organizations o
+        WHERE o.id = v_org_id AND o.status = 'active'
     )
     AND NOT EXISTS (
-        SELECT 1
-        FROM subscriptions s
+        SELECT 1 FROM subscriptions s
         WHERE s.organization_id = v_org_id
           AND s.is_default = TRUE
           AND s.status IN ('provisioning', 'active')
     ) THEN
         RAISE EXCEPTION
-            'Active organization % must have a usable default subscription',
-            v_org_id
+            'Active organization % must have a usable default subscription', v_org_id
             USING ERRCODE = '23514';
     END IF;
 
@@ -248,18 +323,16 @@ $$ LANGUAGE plpgsql;
 CREATE CONSTRAINT TRIGGER trg_organization_default_subscription
 AFTER INSERT OR UPDATE ON organizations
 DEFERRABLE INITIALLY DEFERRED
-FOR EACH ROW
-EXECUTE FUNCTION enforce_default_subscription_exists();
+FOR EACH ROW EXECUTE FUNCTION enforce_default_subscription_exists();
 
 CREATE CONSTRAINT TRIGGER trg_subscription_default_invariant
 AFTER INSERT OR UPDATE OR DELETE ON subscriptions
 DEFERRABLE INITIALLY DEFERRED
-FOR EACH ROW
-EXECUTE FUNCTION enforce_default_subscription_exists();
+FOR EACH ROW EXECUTE FUNCTION enforce_default_subscription_exists();
 
--- subscription-owned resources: clients, folders, documents, tasks, meetings
-
--- agents have a home subscription; cross-subscription work requires explicit delegation
+-- ============================================================================
+-- subscription-owned resources:: agents, clients, goals, notes, folders, docs
+-- ============================================================================
 CREATE TABLE agents (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
@@ -270,10 +343,10 @@ CREATE TABLE agents (
         CHECK (status IN ('active', 'inactive', 'deleted')),
     configuration_version INTEGER NOT NULL DEFAULT 1,
     max_delegation_ttl_seconds INTEGER NOT NULL DEFAULT 86400,
+    created_by_membership_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
-    created_by_membership_id UUID NOT NULL,
     CONSTRAINT chk_agents_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
     UNIQUE (organization_id, id),
@@ -284,13 +357,12 @@ CREATE TABLE agents (
 );
 
 CREATE INDEX idx_agents_home_subscription
-    ON agents (organization_id, home_subscription_id, status);
+ON agents (organization_id, home_subscription_id, status);
 
 CREATE TRIGGER trg_agents_updated_at
 BEFORE UPDATE ON agents
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
--- composite foreign keys enforce tenant and subscription ownership at database boundary
 CREATE TABLE clients (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
@@ -301,7 +373,7 @@ CREATE TABLE clients (
     address TEXT,
     date_of_birth DATE
         CONSTRAINT chk_clients_dob_range
-        CHECK (date_of_birth IS NULL OR (date_of_birth >= DATE '1900-01-01' AND date_of_birth <= CURRENT_DATE)),
+        CHECK (date_of_birth IS NULL OR (date_of_birth >= DATE '1900-01-01' AND date_of_birth <= CURRENT_DATE + 1)),
     occupation TEXT,
     onboarding_stage TEXT
         CHECK (onboarding_stage IS NULL OR onboarding_stage IN (
@@ -313,7 +385,8 @@ CREATE TABLE clients (
             'financial_plan'
         )),
     primary_advisor_membership_id UUID,
-    status TEXT NOT NULL DEFAULT 'provisioning'
+    last_contacted_at TIMESTAMPTZ,
+    status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('provisioning', 'active', 'inactive', 'archived', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -324,22 +397,22 @@ CREATE TABLE clients (
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
     FOREIGN KEY (organization_id, primary_advisor_membership_id)
-        REFERENCES memberships(organization_id, id)
+        REFERENCES advisor_profiles(organization_id, membership_id)
 );
 
 -- deduplicate active client emails within the same subscription
 CREATE UNIQUE INDEX uq_clients_subscription_email
-    ON clients (organization_id, subscription_id, lower(email))
-    WHERE deleted_at IS NULL AND email IS NOT NULL;
+ON clients (organization_id, subscription_id, lower(email))
+WHERE deleted_at IS NULL AND email IS NOT NULL;
 
 -- optimized for listing active clients per subscription or advisor
 CREATE INDEX idx_clients_subscription_active
-    ON clients (organization_id, subscription_id, created_at DESC)
-    WHERE deleted_at IS NULL;
+ON clients (organization_id, subscription_id, created_at DESC)
+WHERE deleted_at IS NULL;
 
 CREATE INDEX idx_clients_advisor_active
-    ON clients (organization_id, primary_advisor_membership_id)
-    WHERE deleted_at IS NULL;
+ON clients (organization_id, primary_advisor_membership_id)
+WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_clients_updated_at
 BEFORE UPDATE ON clients
@@ -367,8 +440,8 @@ CREATE TABLE goals (
 );
 
 CREATE INDEX idx_goals_client_active
-    ON goals (organization_id, subscription_id, client_id)
-    WHERE deleted_at IS NULL;
+ON goals (organization_id, subscription_id, client_id)
+WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_goals_updated_at
 BEFORE UPDATE ON goals
@@ -383,11 +456,9 @@ CREATE TABLE notes (
     content TEXT NOT NULL,
     author_membership_id UUID,
     author_agent_id UUID,
-    status TEXT NOT NULL DEFAULT 'active'
-        CHECK (status IN ('active', 'inactive', 'archived', 'deleted')),
+    deleted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_notes_single_author
         CHECK (num_nonnulls(author_membership_id, author_agent_id) = 1),
     UNIQUE (organization_id, subscription_id, id),
@@ -400,27 +471,22 @@ CREATE TABLE notes (
 );
 
 CREATE INDEX idx_notes_client_chronological
-    ON notes (organization_id, subscription_id, client_id, created_at DESC)
-    WHERE deleted_at IS NULL;
+ON notes (organization_id, subscription_id, client_id, created_at DESC)
+WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_notes_updated_at
 BEFORE UPDATE ON notes
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
--- folder parents must belong to the same subscription; prevent only direct self-parenting
 CREATE TABLE folders (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
     subscription_id UUID NOT NULL,
     parent_folder_id UUID,
     name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'provisioning'
-        CHECK (status IN ('provisioning', 'active', 'inactive', 'deleted')),
+    deleted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMPTZ,
-    CONSTRAINT chk_folders_soft_delete
-        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
     UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
@@ -430,8 +496,8 @@ CREATE TABLE folders (
 );
 
 CREATE INDEX idx_folders_parent_active
-    ON folders (organization_id, subscription_id, parent_folder_id)
-    WHERE deleted_at IS NULL;
+ON folders (organization_id, subscription_id, parent_folder_id)
+WHERE deleted_at IS NULL;
 
 CREATE OR REPLACE FUNCTION enforce_folder_hierarchy_integrity()
 RETURNS TRIGGER AS $$
@@ -453,7 +519,6 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    -- Walk up the ancestor chain from the new parent to ensure NEW.id is not an ancestor
     WITH RECURSIVE ancestors AS (
         SELECT id, parent_folder_id
         FROM folders
@@ -468,9 +533,7 @@ BEGIN
            AND f.subscription_id = NEW.subscription_id
            AND f.id = a.parent_folder_id
     )
-    SELECT EXISTS (
-        SELECT 1 FROM ancestors WHERE id = NEW.id
-    ) INTO v_cycle_detected;
+    SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = NEW.id) INTO v_cycle_detected;
 
     IF v_cycle_detected THEN
         RAISE EXCEPTION 'Cannot move folder % inside its own descendant %', NEW.id, NEW.parent_folder_id
@@ -483,14 +546,12 @@ $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_folders_hierarchy_integrity
 BEFORE UPDATE OF organization_id, subscription_id, parent_folder_id ON folders
-FOR EACH ROW
-EXECUTE FUNCTION enforce_folder_hierarchy_integrity();
+FOR EACH ROW EXECUTE FUNCTION enforce_folder_hierarchy_integrity();
 
 CREATE TRIGGER trg_folders_updated_at
 BEFORE UPDATE ON folders
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
--- documents can be associated with a client, a folder, both, or neither
 CREATE TABLE documents (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
@@ -504,7 +565,7 @@ CREATE TABLE documents (
     content_summary TEXT,
     workflow_status TEXT NOT NULL DEFAULT 'unsent'
         CHECK (workflow_status IN ('unsent', 'sent', 'yet_to_be_signed', 'signed', 'completed')),
-    status TEXT NOT NULL DEFAULT 'provisioning'
+    status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('provisioning', 'active', 'legal_hold', 'deleted')),
     version INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -522,17 +583,20 @@ CREATE TABLE documents (
 );
 
 CREATE INDEX idx_documents_client_active
-    ON documents (organization_id, subscription_id, client_id, created_at DESC)
-    WHERE deleted_at IS NULL;
+ON documents (organization_id, subscription_id, client_id, created_at DESC)
+WHERE deleted_at IS NULL;
 
 CREATE INDEX idx_documents_folder_active
-    ON documents (organization_id, subscription_id, folder_id)
-    WHERE deleted_at IS NULL;
+ON documents (organization_id, subscription_id, folder_id)
+WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_documents_updated_at
 BEFORE UPDATE ON documents
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
+-- ============================================================================
+-- meetings & tasks; includes followups + SLA tracking
+-- ============================================================================
 CREATE TABLE meeting_types (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
@@ -564,14 +628,14 @@ CREATE TABLE meeting_types (
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id),
+        REFERENCES advisor_profiles(organization_id, membership_id),
     FOREIGN KEY (organization_id, pre_meeting_agent_id)
         REFERENCES agents(organization_id, id)
 );
 
 CREATE INDEX idx_meeting_types_advisor
-    ON meeting_types (organization_id, subscription_id, advisor_membership_id)
-    WHERE is_active = TRUE;
+ON meeting_types (organization_id, subscription_id, advisor_membership_id)
+WHERE is_active = TRUE;
 
 CREATE TRIGGER trg_meeting_types_updated_at
 BEFORE UPDATE ON meeting_types
@@ -594,6 +658,10 @@ CREATE TABLE meetings (
     meeting_mode TEXT NOT NULL DEFAULT 'video'
         CHECK (meeting_mode IN ('video', 'phone', 'in_person')),
     location_or_platform TEXT,
+    meeting_url TEXT,
+    meeting_code TEXT,
+    external_calendar_id TEXT,
+    external_event_id TEXT,
     is_busy BOOLEAN NOT NULL DEFAULT TRUE,
     organizer_membership_id UUID,
     organizer_agent_id UUID,
@@ -609,15 +677,13 @@ CREATE TABLE meetings (
     duration_minutes INTEGER GENERATED ALWAYS AS (
         (EXTRACT(EPOCH FROM (upper(scheduled_range) - lower(scheduled_range))) / 60)::INTEGER
     ) STORED,
-    status TEXT NOT NULL DEFAULT 'provisioning'
-        CHECK (status IN ('provisioning', 'active', 'cancelled', 'deleted')),
     completion_status TEXT NOT NULL DEFAULT 'scheduled'
-        CHECK (completion_status IN ('scheduled', 'completed', 'no_show', 'rescheduled')),
+        CHECK (completion_status IN ('scheduled', 'rescheduled', 'completed', 'no_show', 'cancelled')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
-    CONSTRAINT chk_meetings_soft_delete
-        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    CONSTRAINT chk_meetings_cancelled_not_busy
+        CHECK (completion_status != 'cancelled' OR is_busy = FALSE),
     CONSTRAINT chk_meetings_single_organizer
         CHECK (num_nonnulls(organizer_membership_id, organizer_agent_id) = 1),
     UNIQUE (organization_id, subscription_id, id),
@@ -628,26 +694,33 @@ CREATE TABLE meetings (
     FOREIGN KEY (organization_id, subscription_id, client_id)
         REFERENCES clients(organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id),
+        REFERENCES advisor_profiles(organization_id, membership_id),
     FOREIGN KEY (organization_id, organizer_membership_id)
         REFERENCES memberships(organization_id, id),
     FOREIGN KEY (organization_id, organizer_agent_id)
         REFERENCES agents(organization_id, id),
     FOREIGN KEY (organization_id, subscription_id, meeting_type_id)
         REFERENCES meeting_types(organization_id, subscription_id, id),
-
-    -- prevent an advisor from having two overlapping active busy meetings
     CONSTRAINT excl_meetings_no_advisor_busy_overlap
         EXCLUDE USING GIST (
             organization_id WITH =,
             advisor_membership_id WITH =,
             scheduled_range WITH &&
         )
-        WHERE (status = 'active' AND is_busy = TRUE AND deleted_at IS NULL AND advisor_membership_id IS NOT NULL)
+        WHERE (
+            completion_status IN ('scheduled', 'rescheduled')
+            AND is_busy = TRUE
+            AND deleted_at IS NULL
+            AND advisor_membership_id IS NOT NULL
+        )
 );
 
+CREATE INDEX idx_meetings_advisor_schedule
+    ON meetings (organization_id, advisor_membership_id, scheduled_at ASC)
+    WHERE deleted_at IS NULL;
+
 CREATE INDEX idx_meetings_client_active
-    ON meetings (organization_id, subscription_id, client_id, scheduled_at DESC)
+    ON meetings (organization_id, subscription_id, client_id, scheduled_at DESC) 
     WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_meetings_updated_at
@@ -662,28 +735,40 @@ CREATE TABLE tasks (
     folder_id UUID,
     client_id UUID,
     meeting_id UUID,
-    title TEXT NOT NULL,
+    task_type TEXT NOT NULL DEFAULT 'general'
+        CHECK (task_type IN ('general', 'follow_up', 'agent_prep')),
+    title TEXT NOT NULL
+        CHECK (length(btrim(title)) > 0),
     description TEXT,
-    due_date DATE,
+    priority TEXT NOT NULL DEFAULT 'medium'
+        CHECK (priority IN ('low', 'medium', 'high')),
+    onboarding_stage TEXT
+        CHECK (onboarding_stage IS NULL OR onboarding_stage IN (
+            'corporate_introduction',
+            'investment_education',
+            'tax_education',
+            'insurance_education',
+            'financial_needs_analysis',
+            'financial_plan'
+        )),
+    due_at TIMESTAMPTZ,
     assignee_membership_id UUID,
     assignee_agent_id UUID,
     assigned_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     last_error TEXT,
     task_status TEXT NOT NULL DEFAULT 'todo'
-        CHECK (task_status IN ('todo', 'in_progress', 'completed', 'cancelled', 'failed')),
-    status TEXT NOT NULL DEFAULT 'provisioning'
-        CHECK (status IN ('provisioning', 'active', 'deleted')),
+        CHECK (task_status IN ('todo', 'in_progress', 'in_review', 'completed', 'cancelled', 'failed')),
     version INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
-    CONSTRAINT chk_tasks_soft_delete
-        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
     CONSTRAINT chk_tasks_completed_at
         CHECK ((task_status = 'completed') = (completed_at IS NOT NULL)),
     CONSTRAINT chk_tasks_single_assignee
         CHECK (num_nonnulls(assignee_membership_id, assignee_agent_id) <= 1),
+    CONSTRAINT chk_tasks_follow_up_requires_client_and_due
+        CHECK (task_type != 'follow_up' OR (client_id IS NOT NULL AND due_at IS NOT NULL)),
     UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
@@ -694,7 +779,7 @@ CREATE TABLE tasks (
     FOREIGN KEY (organization_id, subscription_id, meeting_id)
         REFERENCES meetings(organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id),
+        REFERENCES advisor_profiles(organization_id, membership_id),
     FOREIGN KEY (organization_id, assignee_membership_id)
         REFERENCES memberships(organization_id, id),
     FOREIGN KEY (organization_id, assignee_agent_id)
@@ -702,29 +787,28 @@ CREATE TABLE tasks (
 );
 
 CREATE INDEX idx_tasks_assignee_membership_active
-    ON tasks (organization_id, assignee_membership_id, task_status)
-    WHERE deleted_at IS NULL AND assignee_membership_id IS NOT NULL;
+ON tasks (organization_id, assignee_membership_id, task_status)
+WHERE deleted_at IS NULL AND assignee_membership_id IS NOT NULL;
 
 CREATE INDEX idx_tasks_assignee_agent_active
-    ON tasks (organization_id, assignee_agent_id, task_status)
-    WHERE deleted_at IS NULL AND assignee_agent_id IS NOT NULL;
+ON tasks (organization_id, assignee_agent_id, task_status)
+WHERE deleted_at IS NULL AND assignee_agent_id IS NOT NULL;
 
 CREATE INDEX idx_tasks_client_active
-    ON tasks (organization_id, subscription_id, client_id, task_status)
-    WHERE deleted_at IS NULL;
+ON tasks (organization_id, subscription_id, client_id, task_status)
+WHERE deleted_at IS NULL;
 
-CREATE INDEX IF NOT EXISTS idx_tasks_advisor_due_active
-    ON tasks (organization_id, advisor_membership_id, due_date ASC)
-    WHERE deleted_at IS NULL AND task_status IN ('todo', 'in_progress');
+CREATE INDEX idx_tasks_advisor_due_active
+ON tasks (organization_id, advisor_membership_id, due_at ASC)
+WHERE deleted_at IS NULL AND task_status IN ('todo', 'in_progress', 'in_review');
 
 CREATE TRIGGER trg_tasks_updated_at
 BEFORE UPDATE ON tasks
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
-
+-- ============================================================================
 -- scheduling, availability, public booking engine
-
--- public booking links expose a booking flow, not direct access to private tenant resources
+-- ============================================================================
 CREATE TABLE public_booking_links (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
@@ -746,7 +830,7 @@ CREATE TABLE public_booking_links (
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id),
+        REFERENCES advisor_profiles(organization_id, membership_id),
     FOREIGN KEY (organization_id, subscription_id, meeting_type_id)
         REFERENCES meeting_types(organization_id, subscription_id, id)
 );
@@ -760,12 +844,11 @@ CREATE TABLE availability_rules (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
     advisor_membership_id UUID NOT NULL,
-    -- iso dow: 0 = sunday, 1 = monday, ..., 6 = saturday
     day_of_week SMALLINT NOT NULL
-        CHECK (day_of_week BETWEEN 0 AND 6),
+        CHECK (day_of_week BETWEEN 0 AND 6), -- 0 = Sunday .. 6 = Saturday
     start_time TIME NOT NULL,
     end_time TIME NOT NULL,
-    timezone TEXT NOT NULL DEFAULT 'America/New_York',
+    timezone TEXT NOT NULL DEFAULT 'America/Toronto',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     valid_from DATE NOT NULL DEFAULT CURRENT_DATE,
     valid_until DATE,
@@ -773,7 +856,7 @@ CREATE TABLE availability_rules (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (organization_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
+        REFERENCES advisor_profiles(organization_id, membership_id) ON DELETE CASCADE,
     CONSTRAINT chk_availability_rule_time_order
         CHECK (end_time > start_time),
     CONSTRAINT chk_availability_rule_validity_window
@@ -781,8 +864,8 @@ CREATE TABLE availability_rules (
 );
 
 CREATE INDEX idx_availability_rules_advisor_active
-    ON availability_rules (organization_id, advisor_membership_id, day_of_week)
-    WHERE is_active = TRUE;
+ON availability_rules (organization_id, advisor_membership_id, day_of_week)
+WHERE is_active = TRUE;
 
 CREATE TRIGGER trg_availability_rules_updated_at
 BEFORE UPDATE ON availability_rules
@@ -801,26 +884,24 @@ CREATE TABLE availability_overrides (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (organization_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
-    CONSTRAINT chk_override_window_bounds
-        CHECK (
-            custom_window IS NULL
-            OR (
-                NOT isempty(custom_window)
-                AND lower_inc(custom_window)
-                AND NOT upper_inc(custom_window)
-                AND (upper(custom_window) - lower(custom_window) <= INTERVAL '24 hours')
-            )
-        ),
-    CONSTRAINT chk_override_available_requires_window
-        CHECK (
-            (is_available = TRUE AND custom_window IS NOT NULL)
-            OR (is_available = FALSE)
+        REFERENCES advisor_profiles(organization_id, membership_id) ON DELETE CASCADE,
+    CONSTRAINT chk_override_window_bounds CHECK (
+        custom_window IS NULL
+        OR (
+            NOT isempty(custom_window)
+            AND lower_inc(custom_window)
+            AND NOT upper_inc(custom_window)
+            AND (upper(custom_window) - lower(custom_window) <= INTERVAL '24 hours')
         )
+    ),
+    CONSTRAINT chk_override_available_requires_window CHECK (
+        (is_available = TRUE AND custom_window IS NOT NULL)
+        OR (is_available = FALSE)
+    )
 );
 
 CREATE INDEX idx_availability_overrides_advisor_date
-    ON availability_overrides (organization_id, advisor_membership_id, override_date);
+ON availability_overrides (organization_id, advisor_membership_id, override_date);
 
 CREATE TRIGGER trg_availability_overrides_updated_at
 BEFORE UPDATE ON availability_overrides
@@ -845,7 +926,7 @@ CREATE TABLE public_prospects (
 );
 
 CREATE UNIQUE INDEX uq_public_prospects_email
-    ON public_prospects (organization_id, subscription_id, lower(email));
+ON public_prospects (organization_id, subscription_id, lower(email));
 
 CREATE TRIGGER trg_public_prospects_updated_at
 BEFORE UPDATE ON public_prospects
@@ -875,7 +956,6 @@ CREATE TABLE bookings (
     meeting_topic TEXT,
     prospect_notes TEXT,
     hold_expires_at TIMESTAMPTZ,
-    -- sha-256 hex digest of the high-entropy cancellation/management token
     cancel_token_hash TEXT UNIQUE,
     cancelled_at TIMESTAMPTZ,
     cancellation_reason TEXT,
@@ -884,14 +964,12 @@ CREATE TABLE bookings (
     version INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-
     UNIQUE (organization_id, subscription_id, id),
     UNIQUE (organization_id, idempotency_key),
-
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
     FOREIGN KEY (organization_id, advisor_membership_id)
-        REFERENCES memberships(organization_id, id),
+        REFERENCES advisor_profiles(organization_id, membership_id),
     FOREIGN KEY (organization_id, subscription_id, booking_link_id)
         REFERENCES public_booking_links(organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id, meeting_type_id)
@@ -929,14 +1007,12 @@ CREATE TABLE bookings (
         AND reserved_range @> slot_range
         AND upper(reserved_range) - lower(reserved_range) <= INTERVAL '24 hours'
     ),
-    -- lifecycle invariants per status
     CONSTRAINT chk_bookings_status_invariants CHECK (
         (status = 'HELD' AND hold_expires_at IS NOT NULL)
         OR (status = 'CONFIRMED' AND hold_expires_at IS NULL AND (prospect_id IS NOT NULL OR client_id IS NOT NULL) AND cancel_token_hash IS NOT NULL)
         OR (status = 'CANCELLED' AND cancelled_at IS NOT NULL)
         OR (status = 'EXPIRED')
     ),
-
     -- concurrency guarantee: scoped gist exclusion constraint
     -- prevents any two held or confirmed bookings for the same advisor from overlapping reserved_range
     CONSTRAINT excl_bookings_no_advisor_overlap
@@ -952,10 +1028,28 @@ CREATE TRIGGER trg_bookings_updated_at
 BEFORE UPDATE ON bookings
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
+CREATE INDEX idx_bookings_advisor_start_time
+ON bookings (organization_id, advisor_membership_id, lower(slot_range))
+WHERE status IN ('HELD', 'CONFIRMED');
 
-CREATE OR REPLACE FUNCTION lock_advisor_schedule_keys(
-    p_keys TEXT[]
-)
+CREATE INDEX idx_bookings_expired_holds
+ON bookings (hold_expires_at)
+WHERE status = 'HELD';
+
+CREATE INDEX idx_bookings_client
+ON bookings (organization_id, subscription_id, client_id)
+WHERE client_id IS NOT NULL;
+
+CREATE INDEX idx_bookings_prospect
+ON bookings (organization_id, subscription_id, prospect_id)
+WHERE prospect_id IS NOT NULL;
+
+CREATE INDEX idx_bookings_internal_meeting
+ON bookings (organization_id, subscription_id, internal_meeting_id)
+WHERE internal_meeting_id IS NOT NULL;
+
+-- Cross-table schedule serialization (Bookings <-> Meetings)
+CREATE OR REPLACE FUNCTION lock_advisor_schedule_keys(p_keys TEXT[])
 RETURNS VOID AS $$
 DECLARE
     v_lock_id BIGINT;
@@ -975,7 +1069,6 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION enforce_booking_availability_and_evict_holds()
 RETURNS TRIGGER AS $$
 BEGIN
-    -- serialize booking and meeting writes for the same advisor.
     IF TG_OP = 'UPDATE' THEN
         PERFORM lock_advisor_schedule_keys(ARRAY[
             OLD.organization_id::TEXT || ':' || OLD.advisor_membership_id::TEXT,
@@ -986,12 +1079,11 @@ BEGIN
             NEW.organization_id::TEXT || ':' || NEW.advisor_membership_id::TEXT
         ]);
     END IF;
+
     IF NEW.status IN ('HELD', 'CONFIRMED') THEN
         -- evict expired holds
         UPDATE bookings
-        SET status = 'EXPIRED',
-            updated_at = now(),
-            version = version + 1
+        SET status = 'EXPIRED', updated_at = now(), version = version + 1
         WHERE organization_id = NEW.organization_id
           AND advisor_membership_id = NEW.advisor_membership_id
           AND status = 'HELD'
@@ -1004,7 +1096,7 @@ BEGIN
             SELECT 1 FROM meetings m
             WHERE m.organization_id = NEW.organization_id
               AND m.advisor_membership_id = NEW.advisor_membership_id
-              AND m.status = 'active'
+              AND m.completion_status IN ('scheduled', 'rescheduled')
               AND m.is_busy = TRUE
               AND m.deleted_at IS NULL
               AND m.scheduled_range && NEW.reserved_range
@@ -1012,20 +1104,19 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'Advisor % has a conflicting busy internal meeting during %',
                 NEW.advisor_membership_id, NEW.reserved_range
-                USING ERRCODE = '23P01'; -- exclusion_violation
+                USING ERRCODE = '23P01';
         END IF;
     END IF;
+
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
 -- Prevent recursive trigger execution when evicting expired booking holds:
-DROP TRIGGER IF EXISTS trg_bookings_jit_evict_and_check_meetings ON bookings;
 CREATE TRIGGER trg_bookings_jit_evict_and_check_meetings
 BEFORE INSERT OR UPDATE OF
-    organization_id, advisor_membership_id, subscription_id,
-    meeting_type_id, slot_range, reserved_range, status,
-    hold_expires_at, internal_meeting_id
+    organization_id, advisor_membership_id, subscription_id, meeting_type_id,
+    slot_range, reserved_range, status, hold_expires_at, internal_meeting_id
 ON bookings
 FOR EACH ROW
 WHEN (NEW.status IN ('HELD', 'CONFIRMED'))
@@ -1035,37 +1126,29 @@ EXECUTE FUNCTION enforce_booking_availability_and_evict_holds();
 CREATE OR REPLACE FUNCTION prevent_meeting_overlap_with_bookings()
 RETURNS TRIGGER AS $$
 BEGIN
-    -- serialize schedule changes for the old and new advisor
-    -- a null advisor has no schedule lock to acquire
     PERFORM lock_advisor_schedule_keys(
         array_remove(
             ARRAY[
                 CASE
-                    WHEN TG_OP = 'UPDATE'
-                         AND OLD.advisor_membership_id IS NOT NULL
-                    THEN OLD.organization_id::TEXT || ':' ||
-                         OLD.advisor_membership_id::TEXT
+                    WHEN TG_OP = 'UPDATE' AND OLD.advisor_membership_id IS NOT NULL
+                    THEN OLD.organization_id::TEXT || ':' || OLD.advisor_membership_id::TEXT
                 END,
                 CASE
                     WHEN NEW.advisor_membership_id IS NOT NULL
-                    THEN NEW.organization_id::TEXT || ':' ||
-                         NEW.advisor_membership_id::TEXT
+                    THEN NEW.organization_id::TEXT || ':' || NEW.advisor_membership_id::TEXT
                 END
             ],
             NULL
         )
     );
 
-    IF NEW.status = 'active'
-        AND NEW.is_busy = TRUE
-        AND NEW.deleted_at IS NULL
-        AND NEW.advisor_membership_id IS NOT NULL
+    IF NEW.completion_status IN ('scheduled', 'rescheduled')
+       AND NEW.is_busy = TRUE
+       AND NEW.deleted_at IS NULL
+       AND NEW.advisor_membership_id IS NOT NULL
     THEN
-        -- evict expired holds overlapping this internal meeting window
         UPDATE bookings
-        SET status = 'EXPIRED',
-            updated_at = now(),
-            version = version + 1
+        SET status = 'EXPIRED', updated_at = now(), version = version + 1
         WHERE organization_id = NEW.organization_id
           AND advisor_membership_id = NEW.advisor_membership_id
           AND status = 'HELD'
@@ -1085,39 +1168,24 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'Advisor % has an active booking overlapping meeting window %',
                 NEW.advisor_membership_id, NEW.scheduled_range
-                USING ERRCODE = '23P01'; -- exclusion_violation
+                USING ERRCODE = '23P01';
         END IF;
     END IF;
+
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_meetings_check_booking_conflicts
-BEFORE INSERT OR UPDATE OF organization_id, scheduled_range, status, is_busy, deleted_at, advisor_membership_id ON meetings
+BEFORE INSERT OR UPDATE OF
+    organization_id, scheduled_range, completion_status, is_busy, deleted_at, advisor_membership_id
+ON meetings
 FOR EACH ROW
 EXECUTE FUNCTION prevent_meeting_overlap_with_bookings();
 
-CREATE INDEX idx_bookings_advisor_start_time
-    ON bookings (organization_id, advisor_membership_id, lower(slot_range))
-    WHERE status IN ('HELD', 'CONFIRMED');
-
-CREATE INDEX idx_bookings_expired_holds
-    ON bookings (hold_expires_at)
-    WHERE status = 'HELD';
-
-CREATE INDEX idx_bookings_client
-    ON bookings (organization_id, subscription_id, client_id)
-    WHERE client_id IS NOT NULL;
-
-CREATE INDEX idx_bookings_prospect
-    ON bookings (organization_id, subscription_id, prospect_id)
-    WHERE prospect_id IS NOT NULL;
-
-CREATE INDEX idx_bookings_internal_meeting
-    ON bookings (organization_id, subscription_id, internal_meeting_id)
-    WHERE internal_meeting_id IS NOT NULL;
-
--- groups are reusable principals; membership records support both people and agents
+-- ============================================================================
+-- groups, role definitions & role assignments; source of truth for openfga
+-- ============================================================================
 CREATE TABLE groups (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL
@@ -1163,9 +1231,8 @@ CREATE TABLE group_members (
 );
 
 CREATE UNIQUE INDEX uq_active_group_member
-    ON group_members (organization_id, group_id, membership_id)
-    WHERE status = 'active';
-
+ON group_members (organization_id, group_id, membership_id)
+WHERE status = 'active';
 
 CREATE TABLE role_definitions (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -1175,8 +1242,8 @@ CREATE TABLE role_definitions (
     description TEXT,
     resource_scope_type TEXT NOT NULL
         CHECK (resource_scope_type IN (
-            'organization', 'subscription', 'client', 'goal',
-            'note', 'folder', 'document', 'task', 'meeting'
+            'organization', 'subscription', 'client', 'goal', 'note',
+            'folder', 'document', 'task', 'meeting'
         )),
     capabilities TEXT[] NOT NULL,
     is_system_role BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1192,22 +1259,18 @@ CREATE TABLE role_definitions (
     CONSTRAINT chk_role_definitions_capabilities CHECK (
         cardinality(capabilities) > 0
         AND (
-            -- Organization scope supports the 5 core capabilities + 4 org-admin capabilities
             (resource_scope_type = 'organization' AND capabilities <@ ARRAY[
                 'view', 'create', 'edit', 'delete', 'propose', 'manage_access',
                 'manage_subscriptions', 'manage_groups', 'manage_agents', 'manage_roles'
             ]::TEXT[])
-            -- Container scopes support all 5 core capabilities (including 'create')
             OR (resource_scope_type IN ('subscription', 'client', 'folder', 'meeting') AND capabilities <@ ARRAY[
                 'view', 'create', 'edit', 'delete', 'manage_access'
             ]::TEXT[])
-            -- Leaf resource scopes only support view, edit, delete, manage_access
             OR (resource_scope_type IN ('goal', 'note', 'document', 'task') AND capabilities <@ ARRAY[
                 'view', 'edit', 'delete', 'manage_access'
             ]::TEXT[])
         )
     ),
-    -- Replaces UNIQUE (organization_id, id) and powers the scope-checked FK on role_assignments
     UNIQUE (organization_id, id, resource_scope_type),
     -- Allows standard role names ('viewer', 'editor', 'admin') per resource type in each org
     UNIQUE (organization_id, resource_scope_type, name),
@@ -1229,12 +1292,12 @@ CREATE TABLE role_assignments (
     subject_agent_id UUID,
     scope_type TEXT NOT NULL
         CHECK (scope_type IN (
-            'organization', 'subscription', 'client', 'goal',
-            'note', 'folder', 'document', 'task', 'meeting'
+            'organization', 'subscription', 'client', 'goal', 'note',
+            'folder', 'document', 'task', 'meeting'
         )),
     scope_id UUID NOT NULL,
     granted_by_membership_id UUID NOT NULL,
-    status TEXT NOT NULL DEFAULT 'provisioning'
+    status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('provisioning', 'active', 'revoked', 'expired')),
     expires_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1244,7 +1307,6 @@ CREATE TABLE role_assignments (
         CHECK ((status = 'revoked') = (revoked_at IS NOT NULL)),
     CONSTRAINT chk_role_assignments_single_subject
         CHECK (num_nonnulls(subject_membership_id, subject_group_id, subject_agent_id) = 1),
-    -- Enforces that the role definition's resource_scope_type matches this assignment's scope_type
     FOREIGN KEY (organization_id, role_definition_id, scope_type)
         REFERENCES role_definitions(organization_id, id, resource_scope_type),
     FOREIGN KEY (organization_id, subscription_id)
@@ -1257,42 +1319,35 @@ CREATE TABLE role_assignments (
         REFERENCES agents(organization_id, id),
     FOREIGN KEY (organization_id, granted_by_membership_id)
         REFERENCES memberships(organization_id, id),
-    CONSTRAINT chk_role_assignments_subscription_scope
-        CHECK (
-            (scope_type = 'organization' AND subscription_id IS NULL AND scope_id = organization_id)
-            OR (scope_type = 'subscription' AND subscription_id IS NOT NULL AND scope_id = subscription_id)
-            OR (scope_type NOT IN ('organization', 'subscription') AND subscription_id IS NOT NULL)
-        )
+    CONSTRAINT chk_role_assignments_subscription_scope CHECK (
+        (scope_type = 'organization' AND subscription_id IS NULL AND scope_id = organization_id)
+        OR (scope_type = 'subscription' AND subscription_id IS NOT NULL AND scope_id = subscription_id)
+        OR (scope_type NOT IN ('organization', 'subscription') AND subscription_id IS NOT NULL)
+    )
 );
 
--- Prevents duplicate active assignments of the same role to the same principal on the same target
 CREATE UNIQUE INDEX uq_role_assignments_active
-    ON role_assignments (
-        organization_id,
-        subject_membership_id,
-        subject_group_id,
-        subject_agent_id,
-        scope_type,
-        scope_id,
-        role_definition_id
-    )
-    NULLS NOT DISTINCT
-    WHERE status IN ('provisioning', 'active');
+ON role_assignments (
+    organization_id, subject_membership_id, subject_group_id, subject_agent_id,
+    scope_type, scope_id, role_definition_id
+)
+NULLS NOT DISTINCT
+WHERE status IN ('provisioning', 'active');
 
 CREATE INDEX idx_role_assignments_target_lookup
-    ON role_assignments (organization_id, subscription_id, scope_type, scope_id, status);
+ON role_assignments (organization_id, subscription_id, scope_type, scope_id, status);
 
 CREATE INDEX idx_role_assignments_subject_membership
-    ON role_assignments (organization_id, subject_membership_id, status)
-    WHERE subject_membership_id IS NOT NULL;
+ON role_assignments (organization_id, subject_membership_id, status)
+WHERE subject_membership_id IS NOT NULL;
 
 CREATE INDEX idx_role_assignments_subject_group
-    ON role_assignments (organization_id, subject_group_id, status)
-    WHERE subject_group_id IS NOT NULL;
+ON role_assignments (organization_id, subject_group_id, status)
+WHERE subject_group_id IS NOT NULL;
 
 CREATE INDEX idx_role_assignments_subject_agent
-    ON role_assignments (organization_id, subject_agent_id, status)
-    WHERE subject_agent_id IS NOT NULL;
+ON role_assignments (organization_id, subject_agent_id, status)
+WHERE subject_agent_id IS NOT NULL;
 
 -- delegation is a bounded grant of agent authority, not an unrestricted identity impersonation
 CREATE TABLE agent_delegations (
@@ -1408,7 +1463,60 @@ CREATE INDEX idx_approval_requests_pending
     WHERE status = 'pending';
 
 
--- Row-Level Security Context Helpers
+-- ============================================================================
+-- OpenFGA transactional outbox & reconciliation projections
+-- Excluded from audit_trigger() to avoid internal plumbing noise
+-- ============================================================================
+CREATE TABLE authorization_projections (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL
+        REFERENCES organizations(id),
+    tuple_key TEXT NOT NULL,            -- canonical '<user_key>#<relation>@<object_key>'
+    user_key TEXT NOT NULL,
+    relation TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    condition_name TEXT,                -- e.g. 'non_expired_grant'
+    condition_context JSONB,            -- e.g. {"expires_at": "..."}
+    source_entity_type TEXT NOT NULL,
+    source_entity_id UUID NOT NULL,
+    source_version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'active', 'revoked')),
+    last_reconciled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (source_entity_type, source_entity_id, tuple_key)
+);
+
+CREATE INDEX idx_authz_projections_source
+ON authorization_projections (source_entity_type, source_entity_id, status);
+
+CREATE INDEX idx_authz_projections_org_status
+ON authorization_projections (organization_id, status);
+
+CREATE TABLE outbox_events (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL
+        REFERENCES organizations(id),
+    event_type TEXT NOT NULL,           -- e.g. 'authz.tuples.upsert', 'authz.tuples.delete'
+    aggregate_type TEXT NOT NULL,
+    aggregate_id UUID NOT NULL,
+    aggregate_version INTEGER NOT NULL DEFAULT 1,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'processed', 'failed', 'dead_letter')),
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    available_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    processed_at TIMESTAMPTZ
+);
+
+CREATE INDEX idx_outbox_pending
+ON outbox_events (available_at ASC, id ASC)
+WHERE status IN ('pending', 'failed');
+
+-- ============================================================================
+-- Row-Level Security Helpers & Immutable Partitioned Audit Log
+-- ============================================================================
 CREATE OR REPLACE FUNCTION current_tenant_org_id()
 RETURNS UUID LANGUAGE sql STABLE PARALLEL SAFE AS $$
     SELECT NULLIF(current_setting('app.current_org_id', true), '')::UUID;
@@ -1431,7 +1539,7 @@ CREATE TABLE audit_events (
     approval_request_id UUID,
     event_source TEXT NOT NULL DEFAULT 'db_trigger'
         CHECK (event_source IN ('db_trigger', 'application', 'system_cascade')),
-    action_type TEXT NOT NULL, -- 'INSERT', 'UPDATE', 'DELETE', or app verbs ('VIEW', 'EXPORT', 'APPROVE', etc.)
+    action_type TEXT NOT NULL,
     resource_type TEXT NOT NULL,
     resource_id TEXT NOT NULL,
     authorization_decision TEXT NOT NULL DEFAULT 'allow'
@@ -1452,23 +1560,20 @@ CREATE TABLE audit_events (
 ) PARTITION BY RANGE (occurred_at);
 
 CREATE INDEX idx_audit_events_org_time
-    ON audit_events (organization_id, occurred_at DESC);
+ON audit_events (organization_id, occurred_at DESC);
 
 CREATE INDEX idx_audit_events_resource_lookup
-    ON audit_events (organization_id, resource_type, resource_id, occurred_at DESC);
+ON audit_events (organization_id, resource_type, resource_id, occurred_at DESC);
 
 CREATE INDEX idx_audit_events_actor_lookup
-    ON audit_events (organization_id, actor_type, actor_id, occurred_at DESC);
+ON audit_events (organization_id, actor_type, actor_id, occurred_at DESC);
 
 CREATE INDEX idx_audit_events_platform_time
-    ON audit_events (occurred_at DESC)
-    WHERE organization_id IS NULL;
+ON audit_events (occurred_at DESC)
+WHERE organization_id IS NULL;
 
--- Helper to idempotently create monthly partitions
 CREATE OR REPLACE FUNCTION ensure_audit_events_partitions(months_ahead INT DEFAULT 12)
-RETURNS VOID
-LANGUAGE plpgsql
-AS $$
+RETURNS VOID LANGUAGE plpgsql AS $$
 DECLARE
     i INT;
     start_ts TIMESTAMPTZ;
@@ -1477,27 +1582,22 @@ DECLARE
 BEGIN
     FOR i IN 0..months_ahead LOOP
         start_ts := date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-                    + make_interval(months => i);
+            + make_interval(months => i);
         end_ts := start_ts + INTERVAL '1 month';
         part_name := 'audit_events_' || to_char(start_ts AT TIME ZONE 'UTC', 'YYYY_MM');
-
         EXECUTE format(
             'CREATE TABLE IF NOT EXISTS %I PARTITION OF audit_events
              FOR VALUES FROM (%L) TO (%L)',
-            part_name,
-            start_ts,
-            end_ts
+            part_name, start_ts, end_ts
         );
     END LOOP;
 END;
 $$;
 
--- Create partitions for the current month + next 12 months
 SELECT ensure_audit_events_partitions(12);
 
--- Safety-net default partition so writes never fail if a future partition isn't pre-created
 CREATE TABLE IF NOT EXISTS audit_events_default
-    PARTITION OF audit_events DEFAULT;
+PARTITION OF audit_events DEFAULT;
 
 CREATE OR REPLACE FUNCTION audit_trigger()
 RETURNS TRIGGER
@@ -1511,7 +1611,10 @@ DECLARE
     new_values JSONB := '{}'::jsonb;
     old_values JSONB := '{}'::jsonb;
     v_changed_fields TEXT[] := '{}';
-    v_redacted_keys CONSTANT TEXT[] := ARRAY['cancel_token_hash', 'password_hash', 'token'];
+    v_redacted_keys CONSTANT TEXT[] := ARRAY[
+        'cancel_token_hash', 'password_hash', 'token', 'token_hash',
+        'credentials', 'credentials_ciphertext', 'refresh_token', 'access_token'
+    ];
     user_id TEXT;
     user_type TEXT;
     v_org_id UUID;
@@ -1519,19 +1622,16 @@ DECLARE
     v_resource_id TEXT;
     v_event_source TEXT := 'db_trigger';
 BEGIN
-    -- Support both existing Python 'audit.user_id' and new 'app.actor_id' settings
     user_id := COALESCE(
-        NULLIF(current_setting('audit.user_id', true), ''),
-        NULLIF(current_setting('app.actor_id', true), '')
+        NULLIF(current_setting('app.actor_id', true), ''),
+        NULLIF(current_setting('audit.user_id', true), '')
     );
-
     user_type := COALESCE(
-        NULLIF(current_setting('audit.user_type', true), ''),
         NULLIF(current_setting('app.actor_type', true), ''),
+        NULLIF(current_setting('audit.user_type', true), ''),
         'system'
     );
 
-    -- Map legacy Title-Case PR actor types while letting invalid types fall through to fail the CHECK constraint
     user_type := CASE user_type
         WHEN 'Advisor' THEN 'membership'
         WHEN 'Staff'   THEN 'membership'
@@ -1546,19 +1646,16 @@ BEGIN
         v_event_source := 'system_cascade';
     END IF;
 
-    -- Build redacted state snapshots and changed_fields
     IF TG_OP = 'INSERT' THEN
         new_data := to_jsonb(NEW) - v_redacted_keys;
         new_values := new_data;
         SELECT COALESCE(array_agg(k), '{}')
         INTO v_changed_fields
         FROM jsonb_object_keys(new_data) AS k;
-
     ELSIF TG_OP = 'UPDATE' THEN
         new_data := to_jsonb(NEW) - v_redacted_keys;
         old_data := to_jsonb(OLD) - v_redacted_keys;
 
-        -- Single set-based diff instead of a PL/pgSQL loop
         SELECT
             COALESCE(array_agg(n.key), '{}'),
             COALESCE(jsonb_object_agg(n.key, old_data -> n.key), '{}'::jsonb),
@@ -1567,11 +1664,9 @@ BEGIN
         FROM jsonb_each(new_data) AS n(key, value)
         WHERE (old_data -> n.key) IS DISTINCT FROM n.value;
 
-        -- Skip no-op updates
         IF cardinality(v_changed_fields) = 0 THEN
             RETURN NEW;
         END IF;
-
     ELSIF TG_OP = 'DELETE' THEN
         old_data := to_jsonb(OLD) - v_redacted_keys;
         old_values := old_data;
@@ -1580,7 +1675,6 @@ BEGIN
         FROM jsonb_object_keys(old_data) AS k;
     END IF;
 
-    -- Extract resource_id, organization_id, and subscription_id
     IF TG_OP IN ('INSERT', 'UPDATE') THEN
         v_resource_id := COALESCE(new_data ->> 'id', new_data ->> 'name');
         v_org_id := CASE
@@ -1595,7 +1689,8 @@ BEGIN
     ELSE
         v_resource_id := COALESCE(old_data ->> 'id', old_data ->> 'name');
         v_org_id := CASE
-            WHEN TG_TABLE_NAME IN ('organizations', 'identities', 'feature_flags') THEN NULL
+            WHEN TG_TABLE_NAME = 'organizations' THEN (old_data ->> 'id')::UUID
+            WHEN TG_TABLE_NAME IN ('identities', 'feature_flags') THEN NULL
             ELSE COALESCE((old_data ->> 'organization_id')::UUID, current_tenant_org_id())
         END;
         v_sub_id := CASE
@@ -1605,33 +1700,14 @@ BEGIN
     END IF;
 
     INSERT INTO audit_events (
-        organization_id,
-        subscription_id,
-        resource_type,
-        resource_id,
-        action_type,
-        actor_id,
-        actor_type,
-        effective_subject_id,
-        event_source,
-        changed_fields,
-        before_state,
-        after_state,
-        occurred_at
+        organization_id, subscription_id, resource_type, resource_id,
+        action_type, actor_id, actor_type, effective_subject_id,
+        event_source, changed_fields, before_state, after_state, occurred_at
     ) VALUES (
-        v_org_id,
-        v_sub_id,
-        TG_TABLE_NAME,
-        v_resource_id,
-        TG_OP,
-        user_id,
-        user_type,
+        v_org_id, v_sub_id, TG_TABLE_NAME, v_resource_id,
+        TG_OP, user_id, user_type,
         COALESCE(NULLIF(current_setting('app.effective_subject_id', true), ''), user_id),
-        v_event_source,
-        v_changed_fields,
-        old_values,
-        new_values,
-        now()
+        v_event_source, v_changed_fields, old_values, new_values, now()
     );
 
     IF TG_OP = 'DELETE' THEN
@@ -1648,61 +1724,50 @@ DECLARE
         'feature_flags', 'identities', 'organizations', 'memberships',
         'advisor_profiles', 'staff_profiles', 'subscriptions', 'agents',
         'clients', 'goals', 'notes', 'folders', 'documents',
-        'meeting_types', 'meetings', 'tasks', 'public_booking_links',
-        'availability_rules', 'availability_overrides', 'public_prospects',
-        'bookings', 'groups', 'group_members', 'role_definitions',
+        'meeting_types', 'meetings', 'tasks', 'public_booking_links', 
+        'availability_rules', 'availability_overrides', 'public_prospects', 
+        'bookings', 'groups', 'group_members', 'role_definitions', 
         'role_assignments', 'agent_delegations', 'approval_requests'
     ];
 BEGIN
     FOREACH t IN ARRAY audited_tables LOOP
         IF to_regclass(t) IS NOT NULL THEN
-            EXECUTE format(
-                'DROP TRIGGER IF EXISTS %I ON %I',
-                'trg_' || t || '_audit_events',
-                t
-            );
+            EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', 'trg_' || t || '_audit_events', t);
             EXECUTE format(
                 'CREATE TRIGGER %I
-                AFTER INSERT OR UPDATE OR DELETE
-                ON %I
-                FOR EACH ROW
-                EXECUTE FUNCTION audit_trigger()',
-                'trg_' || t || '_audit_events',
-                t
+                 AFTER INSERT OR UPDATE OR DELETE ON %I
+                 FOR EACH ROW EXECUTE FUNCTION audit_trigger()',
+                'trg_' || t || '_audit_events', t
             );
         END IF;
     END LOOP;
 END;
 $$;
 
--- =============================================================================
+-- ============================================================================
 -- thin tenant-isolation row-level security
--- =============================================================================
+-- ============================================================================
 -- postgresql rls enforces a hard tenant boundary so a query missing a where
 -- clause can never leak or mutate data across organizations.
 --
 -- usage in python middleware per request transaction:
 --   set local app.current_org_id = '<uuid>';
 --   or for background workers: set local app.bypass_rls = 'on';
-
-
 DO $$
 DECLARE
     t TEXT;
     tenant_tables TEXT[] := ARRAY[
-        'memberships', 'advisor_profiles', 'staff_profiles', 'subscriptions',
-        'agents', 'clients', 'goals', 'notes', 'folders',
-        'documents', 'meetings', 'tasks', 'meeting_types',
-        'public_booking_links', 'availability_rules', 'availability_overrides',
-        'public_prospects', 'bookings', 'groups', 'group_members',
-        'role_definitions', 'role_assignments', 'agent_delegations',
-        'approval_requests'
+        'memberships', 'advisor_profiles', 'staff_profiles', 'external_calendar_connections',
+        'subscriptions', 'agents', 'clients', 'goals', 'notes', 'folders', 'documents',
+        'meeting_types', 'meetings', 'tasks', 'public_booking_links', 'availability_rules', 
+        'availability_overrides', 'public_prospects', 'bookings', 'groups', 'group_members',
+        'role_definitions', 'role_assignments', 'agent_delegations', 'approval_requests',
+        'authorization_projections', 'outbox_events'
     ];
 BEGIN
     FOREACH t IN ARRAY tenant_tables LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY;', t);
-
         EXECUTE format($policy$
             CREATE POLICY tenant_isolation_fence ON %I
             FOR ALL
@@ -1719,12 +1784,11 @@ BEGIN
 END;
 $$;
 
-
+-- Preserves FORCE RLS; migration owner MUST have SUPERUSER or BYPASSRLS
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
 
--- Explicitly revoke UPDATE, DELETE, and TRUNCATE privileges
-REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM PUBLIC, current_user;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM PUBLIC;
 
 -- Tenants read only their own org's logs; bypass workers see all (including NULL org platform logs)
 CREATE POLICY audit_events_select_policy ON audit_events
@@ -1745,29 +1809,18 @@ WITH CHECK (
 
 -- Defense-in-depth trigger: block UPDATE, DELETE, and TRUNCATE even when is_rls_bypassed() = true
 CREATE OR REPLACE FUNCTION prevent_audit_mutation()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-AS $$
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION
-        'Audit records are immutable: % are prohibited',
-        TG_OP
-        USING ERRCODE = '42501'; -- insufficient_privilege
+    RAISE EXCEPTION 'Audit records are immutable: % are prohibited', TG_OP
+        USING ERRCODE = '42501';
     RETURN NULL;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_audit_events_immutable_row ON audit_events;
-DROP TRIGGER IF EXISTS trg_audit_events_immutable_stmt ON audit_events;
-
--- Statement-level trigger guarantees 42501 is raised before RLS filters out target rows
 CREATE TRIGGER trg_audit_events_immutable_stmt
 BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_events
-FOR EACH STATEMENT
-EXECUTE FUNCTION prevent_audit_mutation();
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_mutation();
 
--- Row-level trigger as secondary guard
 CREATE TRIGGER trg_audit_events_immutable_row
 BEFORE UPDATE OR DELETE ON audit_events
-FOR EACH ROW
-EXECUTE FUNCTION prevent_audit_mutation();
+FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
