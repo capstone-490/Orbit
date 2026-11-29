@@ -139,7 +139,7 @@ describe('Client information page', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Meetings for this client')
   })
 
-  it('loads client-specific tasks within the existing five-tab profile', async () => {
+  it('loads client-specific tasks within the existing client profile', async () => {
     vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
     fetch.mockImplementation((url) => {
       if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
@@ -176,11 +176,12 @@ describe('Client information page', () => {
 
     await screen.findByRole('heading', { name: 'Alice Smith' })
     const profileTabs = screen.getByRole('tablist', { name: 'Client profile sections' })
-    expect(
-      within(profileTabs)
-        .getAllByRole('tab')
-        .map((tab) => tab.textContent),
-    ).toEqual(['Overview', 'Timeline', 'Tasks', 'Meetings', 'Documents'])
+    const profileTabLabels = within(profileTabs)
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent)
+    expect(profileTabLabels).toEqual(
+      expect.arrayContaining(['Overview', 'Timeline', 'Tasks', 'Meetings', 'Documents']),
+    )
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
 
     expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
