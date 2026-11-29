@@ -11,17 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.uow import AbstractUnitOfWork
 from app.infrastructure.repositories.advisor import SqlAlchemyAdvisorRepository
 from app.infrastructure.repositories.booking import SqlAlchemyBookingRepository
-from app.infrastructure.repositories.calendar_connection import (
-    SqlAlchemyCalendarConnectionRepository,
-)
 from app.infrastructure.repositories.client import SqlAlchemyClientRepository
 from app.infrastructure.repositories.feature_flag import SqlAlchemyFeatureFlagRepository
 from app.infrastructure.repositories.identity import SqlAlchemyIdentityRepository
-from app.infrastructure.repositories.meeting import SqlAlchemyMeetingRepository
-from app.infrastructure.repositories.note import SqlAlchemyNoteRepository
 from app.infrastructure.repositories.outbox import SqlAlchemyOutboxRepository
 from app.infrastructure.repositories.schedule import SqlAlchemyScheduleRepository
-from app.infrastructure.repositories.task import SqlAlchemyTaskRepository
 
 
 class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
@@ -50,17 +44,11 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         self._session = self._session_factory()
         self.identities = SqlAlchemyIdentityRepository(self._session)
         self.advisors = SqlAlchemyAdvisorRepository(self._session)
-        self.calendar_connections = SqlAlchemyCalendarConnectionRepository(
-            self._session
-        )
         self.schedules = SqlAlchemyScheduleRepository(self._session)
         self.bookings = SqlAlchemyBookingRepository(self._session)
         self.clients = SqlAlchemyClientRepository(self._session)
         self.feature_flags = SqlAlchemyFeatureFlagRepository(self._session)
-        self.meetings = SqlAlchemyMeetingRepository(self._session)
-        self.notes = SqlAlchemyNoteRepository(self._session)
         self.outbox = SqlAlchemyOutboxRepository(self._session)
-        self.tasks = SqlAlchemyTaskRepository(self._session)
         return self
 
     async def __aexit__(
