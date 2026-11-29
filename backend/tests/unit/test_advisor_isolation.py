@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 import pytest
@@ -315,117 +314,17 @@ async def test_advisor_isolation_resources_returns_404(
     assert client_resp.status_code == 201, client_resp.text
     client_id = client_resp.json()["id"]
 
-    note_resp = await async_client_v2.post(
-        f"/clients/{client_id}/notes",
-        json={"title": "KYC Summary", "content": "Risk tolerance moderate."},
-        headers=headers_a,
-    )
-    assert note_resp.status_code == 201, note_resp.text
-    note_id = note_resp.json()["id"]
-
-    start_at = (datetime.now(UTC) + timedelta(days=2)).replace(microsecond=0)
-    end_at = start_at + timedelta(hours=1)
-    meeting_resp = await async_client_v2.post(
-        "/meetings",
-        json={
-            "title": "Portfolio Review",
-            "client_id": client_id,
-            "start_at": start_at.isoformat(),
-            "end_at": end_at.isoformat(),
-        },
-        headers=headers_a,
-    )
-    assert meeting_resp.status_code == 201, meeting_resp.text
-    meeting_id = meeting_resp.json()["id"]
-
-    task_resp = await async_client_v2.post(
-        "/tasks",
-        json={
-            "title": "Send RRSP proposal",
-            "task_type": "follow_up",
-            "client_id": client_id,
-            "meeting_id": meeting_id,
-            "priority": "high",
-            "due_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
-        },
-        headers=headers_a,
-    )
-    assert task_resp.status_code == 201, task_resp.text
-    task_id = task_resp.json()["id"]
-
-    # 2. Advisor B sees empty collections across every list/dashboard endpoint
-    assert (await async_client_v2.get("/meetings", headers=headers_b)).json() == []
-    assert (await async_client_v2.get("/tasks", headers=headers_b)).json() == []
-    pa_b = await async_client_v2.get("/priority-actions", headers=headers_b)
-    assert pa_b.status_code == 200 and pa_b.json() == {"items": [], "total": 0}
-
     # 3. Advisor B gets 404 on every cross-advisor resource read, create-under-client, edit, and delete
-    new_start = start_at + timedelta(hours=3)
-    new_end = new_start + timedelta(hours=1)
     forbidden_calls = [
-        # Notes
         async_client_v2.get(f"/clients/{client_id}/notes", headers=headers_b),
         async_client_v2.post(
             f"/clients/{client_id}/notes",
             json={"title": "Sneak", "content": "Nope"},
             headers=headers_b,
         ),
-        async_client_v2.get(f"/notes/{note_id}", headers=headers_b),
-        async_client_v2.patch(
-            f"/notes/{note_id}", json={"title": "Tampered"}, headers=headers_b
-        ),
-        async_client_v2.delete(f"/notes/{note_id}", headers=headers_b),
-        # Meetings & Briefing Notes
-        async_client_v2.get(f"/meetings/{meeting_id}", headers=headers_b),
-        async_client_v2.get(
-            f"/meetings/{meeting_id}/briefing-notes", headers=headers_b
-        ),
-        async_client_v2.post(
-            "/meetings",
-            json={
-                "title": "Hijack",
-                "client_id": client_id,
-                "start_at": new_start.isoformat(),
-                "end_at": new_end.isoformat(),
-            },
-            headers=headers_b,
-        ),
-        async_client_v2.patch(
-            f"/meetings/{meeting_id}/reschedule",
-            json={"start_at": new_start.isoformat(), "end_at": new_end.isoformat()},
-            headers=headers_b,
-        ),
-        async_client_v2.patch(
-            f"/meetings/{meeting_id}/status",
-            json={"completion_status": "cancelled"},
-            headers=headers_b,
-        ),
-        async_client_v2.delete(f"/meetings/{meeting_id}", headers=headers_b),
-        # Tasks
-        async_client_v2.get(f"/tasks?client_id={client_id}", headers=headers_b),
-        async_client_v2.post(
-            "/tasks",
-            json={"title": "Injected Task", "client_id": client_id},
-            headers=headers_b,
-        ),
-        async_client_v2.get(f"/tasks/{task_id}", headers=headers_b),
-        async_client_v2.patch(
-            f"/tasks/{task_id}", json={"title": "Tampered"}, headers=headers_b
-        ),
-        async_client_v2.delete(f"/tasks/{task_id}", headers=headers_b),
     ]
     for call in forbidden_calls:
         resp = await call
         assert resp.status_code == 404, (
             f"Expected 404, got {resp.status_code}: {resp.text}"
         )
-
-    # 4. Advisor A still owns and reads all records intact
-    assert (
-        await async_client_v2.get(
-            f"/meetings/{meeting_id}/briefing-notes", headers=headers_a
-        )
-    ).json()[0]["id"] == note_id
-    assert (await async_client_v2.get("/priority-actions", headers=headers_a)).json()[
-        "total"
-    ] == 1

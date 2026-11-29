@@ -14,13 +14,7 @@ from sqlalchemy import and_, func, insert, select
 from app.core.config import settings
 from app.dependencies.authentication import AuthPrincipal
 from app.dependencies.uow import get_clock
-from app.domain.enums import (
-    MeetingMode,
-    OnboardingStage,
-    TaskPriority,
-    TaskStatus,
-    TaskType,
-)
+from app.domain.enums import MeetingMode, OnboardingStage
 from app.domain.exceptions import DuplicateEmailError
 from app.domain.structs import TimeWindow
 from app.infrastructure.database import build_async_engine, build_session_factory
@@ -38,9 +32,6 @@ from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.auth import AuthService
 from app.services.clients import ClientService
 from app.services.feature_flags import FeatureFlagService
-from app.services.meetings import MeetingService
-from app.services.notes import NoteService
-from app.services.tasks import TaskService
 
 logging.basicConfig(level=logging.INFO, format="[seed_db] %(message)s")
 logger = logging.getLogger("seed_db")
@@ -487,53 +478,6 @@ async def _seed_advisor_workspace(
         phone=c2_spec.phone,
         occupation=c2_spec.occupation,
         onboarding_stage=c2_spec.onboarding_stage,
-    )
-
-    note_service = NoteService(SqlAlchemyUnitOfWork(session_factory))
-    await note_service.create_note(
-        principal,
-        client_id=c1.id,
-        title=spec.note_title,
-        content=spec.note_content,
-    )
-
-    task_service = TaskService(SqlAlchemyUnitOfWork(session_factory))
-    await task_service.create_task(
-        principal,
-        title=spec.follow_up_title,
-        task_type=TaskType.FOLLOW_UP,
-        client_id=c1.id,
-        priority=TaskPriority.HIGH,
-        onboarding_stage=c1_spec.onboarding_stage,
-        due_at=now + timedelta(days=1),
-        task_status=TaskStatus.TODO,
-        now=now,
-    )
-    await task_service.create_task(
-        principal,
-        title=spec.task_title,
-        task_type=TaskType.GENERAL,
-        client_id=c2.id,
-        priority=TaskPriority.MEDIUM,
-        due_at=now + timedelta(days=3),
-        task_status=TaskStatus.IN_PROGRESS,
-        now=now,
-    )
-
-    meeting_service = MeetingService(SqlAlchemyUnitOfWork(session_factory))
-    next_meeting_start = (now + timedelta(days=2)).replace(
-        hour=spec.meeting_hour_utc, minute=0, second=0, microsecond=0
-    )
-    await meeting_service.create_meeting(
-        principal,
-        title=spec.meeting_title,
-        scheduled_window=TimeWindow(
-            next_meeting_start, next_meeting_start + timedelta(minutes=30)
-        ),
-        client_id=c1.id,
-        meeting_mode=MeetingMode.VIDEO,
-        category=spec.meeting_category,
-        agenda=spec.meeting_agenda,
     )
 
     logger.info(
