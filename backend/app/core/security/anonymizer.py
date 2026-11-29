@@ -10,11 +10,7 @@ from typing import ClassVar
 from uuid import uuid4
 
 from app.core.config import get_settings
-from app.core.security.patterns import (
-    EMAIL_PATTERN,
-    PHONE_PATTERN,
-    SIN_PATTERN,
-)
+from app.core.security.patterns import EMAIL_PATTERN, PHONE_PATTERN, SIN_PATTERN
 from app.core.security.redactor import REDACTED
 
 MIN_SECRET_LENGTH = 32
