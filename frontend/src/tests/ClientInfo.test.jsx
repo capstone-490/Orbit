@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -175,7 +175,8 @@ describe('Client information page', () => {
     renderClientInfo()
 
     await screen.findByRole('heading', { name: 'Alice Smith' })
-    expect(screen.getAllByRole('tab')).toHaveLength(5)
+    const profileTabs = screen.getByRole('tablist', { name: 'Client profile sections' })
+    expect(within(profileTabs).getAllByRole('tab')).toHaveLength(5)
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
 
     expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
