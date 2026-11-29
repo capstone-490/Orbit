@@ -92,6 +92,7 @@ services:
         python -m scripts.seed_db &&
         if [ "${SEED_SYNTHETIC:-false}" = "true" ]; then
         python -m scripts.seed_db --synthetic; fi
+        python -m scripts.seed_db_v2
     depends_on:
       db:
         condition: service_healthy
