@@ -55,3 +55,53 @@ def test_no_provider_does_not_log_secret_manage_link(monkeypatch, caplog):
 
     booking_emails.send_email.assert_not_called()
     assert "private-token" not in caplog.text
+
+
+def _mock_meeting_lookup(monkeypatch):
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (
+        "advisor@example.com",
+        "Advisor One",
+        "Cleo Client",
+        "cleo@example.com",
+        START,
+        "https://meet.google.com/abc",
+    )
+    monkeypatch.setattr(booking_emails, "get_connection", lambda: connection)
+    monkeypatch.setattr(booking_emails.settings, "SMTP_HOST", "smtp.example.test")
+    return cursor
+
+
+def test_advisor_gets_booking_notice_with_client_time_and_meet_link(monkeypatch):
+    cursor = _mock_meeting_lookup(monkeypatch)
+    send = MagicMock()
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.notify_advisor_booking(42, START, "https://meet.google.com/abc")
+
+    cursor.execute.assert_called_once()
+    to, subject, body = send.call_args.args
+    assert to == "advisor@example.com"
+    assert "booked" in subject
+    assert "Cleo Client" in body
+    assert "cleo@example.com" in body
+    assert "09:30 AM" in body
+    assert "https://meet.google.com/abc" in body
+
+
+def test_advisor_gets_client_reschedule_notice(monkeypatch):
+    _mock_meeting_lookup(monkeypatch)
+    send = MagicMock()
+    monkeypatch.setattr(booking_emails, "send_email", send)
+    new_start = datetime(2030, 6, 2, 14, 0, tzinfo=UTC)
+
+    booking_emails.notify_advisor_rescheduled(42, new_start, None)
+
+    to, subject, body = send.call_args.args
+    assert to == "advisor@example.com"
+    assert "rescheduled" in subject
+    assert "Cleo Client" in body
+    assert "June 02, 2030" in body
+    assert "https://meet.google.com/abc" in body

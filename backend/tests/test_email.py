@@ -1,3 +1,4 @@
+# Below 50% AI-generated
 """Tests for the email delivery service."""
 
 from unittest.mock import MagicMock
@@ -141,3 +142,29 @@ def test_send_email_prefers_resend_over_smtp(email_settings, monkeypatch):
 
     resend_send.assert_called_once()
     smtp_constructor.assert_not_called()
+
+
+def test_send_email_falls_back_to_smtp_after_resend_failure(
+    email_settings, monkeypatch, caplog
+):
+    monkeypatch.setattr(email_service.settings, "RESEND_API_KEY", "test-key")
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(email_service.settings, "SMTP_USERNAME", "test-user")
+    monkeypatch.setattr(email_service.settings, "SMTP_PASSWORD", "test-password")
+    monkeypatch.setattr(
+        email_service.resend.Emails,
+        "send",
+        MagicMock(side_effect=RuntimeError("Resend rejected sender")),
+    )
+
+    smtp = MagicMock()
+    smtp_context = MagicMock()
+    smtp.__enter__.return_value = smtp_context
+    monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp))
+
+    with caplog.at_level("WARNING"):
+        email_service.send_email("user@example.com", "Subject", "Body")
+
+    smtp_context.login.assert_called_once_with("test-user", "test-password")
+    smtp_context.send_message.assert_called_once()
+    assert "Trying configured SMTP fallback" in caplog.text

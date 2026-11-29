@@ -14,7 +14,7 @@ def send_email(to: str, subject: str, body: str) -> None:
     """Send an email using Resend or SMTP.
 
     Resend is preferred when RESEND_API_KEY is configured.
-    SMTP is used as a fallback when Resend is not configured.
+    SMTP is used as a fallback when Resend is unavailable or rejects a message.
     If neither is configured, log the message for local development.
     """
     # Prefer Resend when an API key is available.
@@ -31,12 +31,14 @@ def send_email(to: str, subject: str, body: str) -> None:
                 }
             )
             logger.info("Email accepted by Resend. Recipient: %s", to)
+            return
         except Exception:
             logger.exception("Failed to send email through Resend to %s", to)
+            if not settings.SMTP_HOST:
+                return
+            logger.warning("Trying configured SMTP fallback after Resend failed.")
 
-        return
-
-    # Use SMTP if Resend is not configured.
+    # Use SMTP when Resend is unavailable or not configured.
     if settings.SMTP_HOST:
         message = EmailMessage()
         message["From"] = settings.SMTP_FROM

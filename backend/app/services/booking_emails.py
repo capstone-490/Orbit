@@ -1,5 +1,5 @@
 # Below 50% AI-generated
-"""Client email notices for Orbit meeting bookings and reschedules."""
+"""Client and advisor email notices for Orbit meeting bookings and reschedules."""
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -14,9 +14,7 @@ BOOKING_TIME_ZONE = ZoneInfo("America/New_York")
 
 
 def _format_start(start: datetime) -> str:
-    return start.astimezone(BOOKING_TIME_ZONE).strftime(
-        "%A, %B %d, %Y at %I:%M %p %Z"
-    )
+    return start.astimezone(BOOKING_TIME_ZONE).strftime("%A, %B %d, %Y at %I:%M %p %Z")
 
 
 def _body(
@@ -98,3 +96,80 @@ def notify_client_rescheduled(
         send_reschedule_notice(
             row[1], row[0], new_start, meeting_uri or row[2], manage_url
         )
+
+
+def _advisor_meeting_details(meeting_id: int):
+    try:
+        with get_connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT a.email, a.username, c.name, c.email,
+                          m.meeting_date, m.meeting_uri
+                   FROM t_meetings m
+                   JOIN t_advisors a ON a.id = m.advisor_id
+                   JOIN t_clients c ON c.id = m.client_id
+                   WHERE m.id = %s""",
+                (meeting_id,),
+            )
+            return cur.fetchone()
+    except Exception:
+        logger.exception("Could not look up advisor for meeting email")
+        return None
+
+
+def _send_advisor_meeting_notice(
+    meeting_id: int,
+    subject: str,
+    intro: str,
+    start: datetime,
+    meeting_uri: str | None,
+    kind: str,
+) -> None:
+    row = _advisor_meeting_details(meeting_id)
+    if row is None or not row[0]:
+        return
+    (
+        advisor_email,
+        advisor_name,
+        client_name,
+        client_email,
+        _saved_start,
+        saved_uri,
+    ) = row
+    lines = [
+        f"Hi {advisor_name},",
+        "",
+        intro,
+        f"Client: {client_name} ({client_email})",
+        f"When: {_format_start(start)}",
+    ]
+    if meeting_uri or saved_uri:
+        lines.append(f"Google Meet link: {meeting_uri or saved_uri}")
+    _send(advisor_email, subject, "\n".join(lines), kind)
+
+
+def notify_advisor_booking(
+    meeting_id: int, start: datetime, meeting_uri: str | None
+) -> None:
+    """Email the advisor after a client has booked a meeting."""
+    _send_advisor_meeting_notice(
+        meeting_id,
+        "A client booked a meeting",
+        "A client booked a meeting with you.",
+        start,
+        meeting_uri,
+        "advisor booking notice",
+    )
+
+
+def notify_advisor_rescheduled(
+    meeting_id: int, new_start: datetime, meeting_uri: str | None
+) -> None:
+    """Email the advisor after a client reschedules a meeting."""
+    _send_advisor_meeting_notice(
+        meeting_id,
+        "A client rescheduled a meeting",
+        "A client rescheduled their meeting with you.",
+        new_start,
+        meeting_uri,
+        "advisor reschedule notice",
+    )
