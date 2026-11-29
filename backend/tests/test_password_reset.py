@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.v1.routers import password_reset
-from app.security.passwords import hash_password, verify_password
+from app.core.security.passwords import hash_password, verify_password
 
 OLD_PASSWORD = "OldPassword123!"
 NEW_PASSWORD = "BrandNewPass456!"
