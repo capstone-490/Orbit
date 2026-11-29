@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -28,8 +29,8 @@ PRINCIPAL = AuthPrincipal(
 )
 
 
-def make_client(**overrides) -> Client:
-    defaults = {
+def make_client(**overrides: Any) -> Client:
+    defaults: dict[str, Any] = {
         "id": CLIENT_ID,
         "organization_id": ORG_ID,
         "subscription_id": SUB_ID,
@@ -44,7 +45,8 @@ def make_client(**overrides) -> Client:
         "last_contacted_at": None,
         "status": ClientStatus.ACTIVE,
     }
-    return Client(**(defaults | overrides))
+    defaults.update(overrides)
+    return Client(**defaults)
 
 
 @pytest.fixture
