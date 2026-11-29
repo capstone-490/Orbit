@@ -27,6 +27,10 @@ from app.core.config import settings
 from app.core.security.token_cipher import InvalidToken, decrypt_token, encrypt_token
 from app.dependencies.db import get_connection
 from app.observability.logging_config import get_logger
+from app.services.booking_emails import (
+    notify_client_rescheduled,
+    send_booking_confirmation,
+)
 
 logger = get_logger("google_meet_integration")
 
@@ -277,13 +281,31 @@ def book_meeting(advisor_id: int, booking: BookingCreate):
         event_body,
         token_hash,
     )
+    meeting_uri = event.get("hangoutLink")
+    if not meeting_uri and event.get("id"):
+        meeting_uri = _get_calendar_event_meeting_uri(advisor_id, event["id"])
+        if meeting_uri:
+            with get_connection() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE t_meetings SET meeting_uri = %s WHERE id = %s",
+                    (meeting_uri, meeting_id),
+                )
+                conn.commit()
+
+    send_booking_confirmation(
+        booking.email,
+        booking.name,
+        booking.start,
+        meeting_uri,
+        manage_url,
+    )
 
     return {
         "meeting_id": meeting_id,
         "title": event.get("summary"),
         "start": event["start"]["dateTime"],
         "end": event["end"]["dateTime"],
-        "meeting_uri": event.get("hangoutLink"),
+        "meeting_uri": meeting_uri,
         "meeting_code": _meeting_code(event),
         "reschedule_token": raw_token,
     }
@@ -474,11 +496,7 @@ def _get_calendar_event_meeting_uri(advisor_id: int, event_id: str) -> str | Non
     creds = _get_valid_credentials(advisor_id)
     calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
     try:
-        event = (
-            calendar.events()
-            .get(calendarId=calendar_id, eventId=event_id)
-            .execute()
-        )
+        event = calendar.events().get(calendarId=calendar_id, eventId=event_id).execute()
     except HttpError as error:
         if error.resp.status in (404, 410):
             return None
@@ -669,6 +687,12 @@ def reschedule_managed_booking(token: str, payload: PublicRescheduleRequest):
                WHERE id = %s""",
             (new_start, meeting_uri, meeting_id),
         )
+    notify_client_rescheduled(
+        meeting_id,
+        new_start,
+        meeting_uri,
+        f"{settings.FRONTEND_URL.rstrip('/')}/manage-booking/{token}",
+    )
     return {
         "meeting_date": new_start,
         "meeting_uri": meeting_uri,

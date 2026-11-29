@@ -1,3 +1,4 @@
+# Below 50% AI-generated
 import logging
 import smtplib
 from email.message import EmailMessage
@@ -51,8 +52,10 @@ def send_email(to: str, subject: str, body: str) -> None:
             ) as smtp:
                 smtp.starttls()
                 if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
-                    smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                    smtp_password = "".join(settings.SMTP_PASSWORD.split())
+                    smtp.login(settings.SMTP_USERNAME, smtp_password)
                 smtp.send_message(message)
+            logger.info("Email accepted by SMTP.")
         except Exception:
             logger.exception("Failed to send email through SMTP to %s", to)
 

@@ -1,0 +1,57 @@
+# Below 50% AI-generated
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
+
+from app.services import booking_emails
+
+START = datetime(2030, 6, 1, 13, 30, tzinfo=UTC)
+
+
+def test_confirmation_contains_time_meet_link_and_manage_link(monkeypatch):
+    send = MagicMock()
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.send_booking_confirmation(
+        "c@example.com", "Cleo", START, "https://meet.google.com/abc", "https://x/m/t"
+    )
+
+    to, subject, body = send.call_args.args
+    assert to == "c@example.com"
+    assert "confirmed" in subject
+    assert "09:30 AM" in body
+    assert "https://meet.google.com/abc" in body
+    assert "https://x/m/t" in body
+
+
+def test_reschedule_notice_says_rescheduled(monkeypatch):
+    send = MagicMock()
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.send_reschedule_notice("c@example.com", "Cleo", START, None)
+
+    _to, subject, body = send.call_args.args
+    assert "rescheduled" in subject
+    assert "Google Meet link" not in body
+
+
+def test_email_failure_never_raises(monkeypatch):
+    monkeypatch.setattr(
+        booking_emails, "send_email", MagicMock(side_effect=RuntimeError("boom"))
+    )
+
+    booking_emails.send_booking_confirmation("c@example.com", "Cleo", START, None, None)
+    booking_emails.send_reschedule_notice("c@example.com", "Cleo", START, None)
+
+
+def test_no_provider_does_not_log_secret_manage_link(monkeypatch, caplog):
+    monkeypatch.setattr(booking_emails.settings, "RESEND_API_KEY", "")
+    monkeypatch.setattr(booking_emails.settings, "SMTP_HOST", "")
+    monkeypatch.setattr(booking_emails, "send_email", MagicMock())
+    secret_url = "https://orbit.example/manage-booking/private-token"
+
+    booking_emails.send_booking_confirmation(
+        "c@example.com", "Cleo", START, None, secret_url
+    )
+
+    booking_emails.send_email.assert_not_called()
+    assert "private-token" not in caplog.text

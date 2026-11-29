@@ -655,3 +655,20 @@ def test_briefing_notes_read_only(mock_db):
         assert "INSERT INTO" not in query
         assert "UPDATE " not in query
         assert "DELETE FROM" not in query
+
+
+@pytest.fixture(autouse=True)
+def notify_client(monkeypatch):
+    mock = MagicMock()
+    monkeypatch.setattr(meetings, "notify_client_rescheduled", mock)
+    return mock
+
+
+def test_advisor_reschedule_notifies_client(mock_db, notify_client):
+    meeting = (1, 2, 1, datetime(2030, 5, 30, 10, tzinfo=UTC), 30, "Scheduled", None)
+    mock_reschedule_queries(mock_db, meeting)
+
+    response = client.patch(RESCHEDULE_URL, json={"new_start": FUTURE_START})
+
+    assert response.status_code == 200
+    notify_client.assert_called_once_with(1, datetime.fromisoformat(FUTURE_START), None)

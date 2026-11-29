@@ -1,3 +1,4 @@
+# Below 50% AI-generated
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -23,6 +24,7 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: list[str] = [
         "http://127.0.0.1:5173",
+        "http://localhost:5173",
     ]
 
     ENVIRONMENT: Literal["local", "dev", "test", "staging", "production"] = "local"

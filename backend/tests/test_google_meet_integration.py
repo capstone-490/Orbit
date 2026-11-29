@@ -33,6 +33,15 @@ client = TestClient(
 )
 
 
+@pytest.fixture(autouse=True)
+def sent_emails(monkeypatch):
+    """Capture client emails in route tests."""
+    emails = SimpleNamespace(confirmation=MagicMock(), rescheduled=MagicMock())
+    monkeypatch.setattr(gmi, "send_booking_confirmation", emails.confirmation)
+    monkeypatch.setattr(gmi, "notify_client_rescheduled", emails.rescheduled)
+    return emails
+
+
 @pytest.fixture
 def mock_db(monkeypatch):
     conn = MagicMock()
@@ -788,7 +797,7 @@ def test_update_calendar_event_google_error_returns_502(monkeypatch):
     assert error.value.status_code == 502
 
 
-def _public_token_meeting(status="Scheduled", event_id=None):
+def _public_token_meeting(status="Scheduled", event_id=None, meeting_uri=None):
     return (
         42,
         1,
@@ -797,11 +806,19 @@ def _public_token_meeting(status="Scheduled", event_id=None):
         status,
         event_id,
         "Advisor One",
+        meeting_uri,
     )
 
 
+def _reschedule_row(start=None, event_id=None, meeting_uri=None):
+    start = start or gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC)
+    return (42, 1, start, 30, "Scheduled", event_id, meeting_uri)
+
+
 def test_manage_booking_returns_only_public_meeting_details(mock_db):
-    mock_db.fetchone.return_value = _public_token_meeting(event_id="private-event")
+    mock_db.fetchone.return_value = _public_token_meeting(
+        event_id="private-event", meeting_uri="https://meet.google.com/abc"
+    )
 
     response = public_client.get(f"{PREFIX}/manage/secret-token")
 
@@ -810,6 +827,7 @@ def test_manage_booking_returns_only_public_meeting_details(mock_db):
         "meeting_date": "2030-05-30T10:00:00+00:00",
         "advisor_name": "Advisor One",
         "duration_minutes": 30,
+        "meeting_uri": "https://meet.google.com/abc",
     }
 
 
@@ -831,7 +849,7 @@ def test_manage_booking_hides_invalid_cancelled_and_completed_tokens(
 def test_public_token_reschedules_only_its_meeting(mock_db, monkeypatch):
     mock_db.fetchone.side_effect = [
         (1,),
-        (42, 1, gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+        _reschedule_row(),
     ]
     available = MagicMock(return_value=["09:30 AM"])
     monkeypatch.setattr(gmi, "_available_slot_labels", available)
@@ -856,7 +874,7 @@ def test_public_token_reschedules_only_its_meeting(mock_db, monkeypatch):
 def test_public_token_rejects_a_taken_slot(mock_db, monkeypatch):
     mock_db.fetchone.side_effect = [
         (1,),
-        (42, 1, gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+        _reschedule_row(),
     ]
     monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: [])
 
@@ -874,18 +892,12 @@ def test_public_token_rejects_a_taken_slot(mock_db, monkeypatch):
 def test_public_token_still_reschedules_when_google_event_is_gone(mock_db, monkeypatch):
     mock_db.fetchone.side_effect = [
         (1,),
-        (
-            42,
-            1,
-            gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC),
-            30,
-            "Scheduled",
-            "deleted-event",
-        ),
+        _reschedule_row(event_id="deleted-event"),
     ]
     monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: ["09:30 AM"])
     patch_event = MagicMock(return_value=False)
     monkeypatch.setattr(gmi, "update_calendar_event_time", patch_event)
+    monkeypatch.setattr(gmi, "_get_calendar_event_meeting_uri", lambda *_args: None)
 
     response = public_client.post(
         f"{PREFIX}/manage/a-secret/reschedule",
@@ -903,7 +915,7 @@ def test_public_token_still_reschedules_when_google_event_is_gone(mock_db, monke
 def test_public_token_rejects_past_time(mock_db, monkeypatch):
     mock_db.fetchone.side_effect = [
         (1,),
-        (42, 1, gmi.datetime(2030, 5, 30, 10, tzinfo=gmi.UTC), 30, "Scheduled", None),
+        _reschedule_row(),
     ]
 
     response = public_client.post(
@@ -1004,3 +1016,48 @@ def test_book_meeting_with_taken_phone_number_returns_409(
 
     assert response.status_code == 409
     mock_calendar.events.assert_not_called()
+
+
+
+def test_booking_emails_client_meet_and_manage_links(mock_db, stored_creds, mock_calendar, sent_emails):
+    mock_db.fetchone.side_effect = [CREDS_ROW, (7, 1), CLIENT_ROW, ("cal-1",), MEETING_ROW]
+
+    response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
+
+    assert response.status_code == 201
+    sent_emails.confirmation.assert_called_once()
+    to, name, _start, meeting_uri, manage_url = sent_emails.confirmation.call_args.args
+    assert to == BOOKING["email"]
+    assert name == BOOKING["name"]
+    assert meeting_uri == response.json()["meeting_uri"]
+    assert manage_url.endswith(f"/manage-booking/{response.json()['reschedule_token']}")
+
+
+def test_public_reschedule_emails_client(mock_db, monkeypatch, sent_emails):
+    mock_db.fetchone.side_effect = [(1,), _reschedule_row(meeting_uri="https://meet/x")]
+    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: ["09:30 AM"])
+
+    response = public_client.post(
+        f"{PREFIX}/manage/a-secret/reschedule",
+        json={"new_start": "2030-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 200
+    meeting_id, new_start, meeting_uri, manage_url = sent_emails.rescheduled.call_args.args
+    assert meeting_id == 42
+    assert new_start == gmi.datetime(2030, 6, 1, 13, 30, tzinfo=gmi.UTC)
+    assert meeting_uri == "https://meet/x"
+    assert manage_url.endswith("/manage-booking/a-secret")
+
+
+def test_rejected_public_reschedule_sends_no_email(mock_db, monkeypatch, sent_emails):
+    mock_db.fetchone.side_effect = [(1,), _reschedule_row()]
+    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: [])
+
+    response = public_client.post(
+        f"{PREFIX}/manage/a-secret/reschedule",
+        json={"new_start": "2030-06-01T09:30:00-04:00"},
+    )
+
+    assert response.status_code == 409
+    sent_emails.rescheduled.assert_not_called()
