@@ -8,6 +8,7 @@ import resend
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+_SMTP_DELIVERY_ERRORS = (smtplib.SMTPException, OSError, ValueError)
 
 
 def send_email(to: str, subject: str, body: str) -> None:
@@ -15,7 +16,7 @@ def send_email(to: str, subject: str, body: str) -> None:
 
     Resend is preferred when RESEND_API_KEY is configured.
     SMTP is used as a fallback when Resend is unavailable or rejects a message.
-    If neither is configured, log the message for local development.
+    If neither is configured, log a warning without recording message contents.
     """
     # Prefer Resend when an API key is available.
     if settings.RESEND_API_KEY:
@@ -30,10 +31,10 @@ def send_email(to: str, subject: str, body: str) -> None:
                     "text": body,
                 }
             )
-            logger.info("Email accepted by Resend. Recipient: %s", to)
+            logger.info("Email accepted by Resend.")
             return
-        except Exception:
-            logger.exception("Failed to send email through Resend to %s", to)
+        except resend.exceptions.ResendError:
+            logger.error("Failed to send email through Resend.")
             if not settings.SMTP_HOST:
                 return
             logger.warning("Trying configured SMTP fallback after Resend failed.")
@@ -58,15 +59,10 @@ def send_email(to: str, subject: str, body: str) -> None:
                     smtp.login(settings.SMTP_USERNAME, smtp_password)
                 smtp.send_message(message)
             logger.info("Email accepted by SMTP.")
-        except Exception:
-            logger.exception("Failed to send email through SMTP to %s", to)
+        except _SMTP_DELIVERY_ERRORS:
+            logger.error("Failed to send email through SMTP.")
 
         return
 
-    # Local development fallback.
-    logger.warning(
-        "No email provider configured. Email to %s:\n%s\n%s",
-        to,
-        subject,
-        body,
-    )
+    # Never write HTTP-controlled email data or secret links into application logs.
+    logger.warning("No email provider configured; email was not sent.")
