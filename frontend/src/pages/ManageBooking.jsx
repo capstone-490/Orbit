@@ -116,8 +116,7 @@ function ManageBooking() {
               <div className="manage-booking-success" role="status">
                 <h2>Meeting rescheduled</h2>
                 <p>
-                  Your meeting is now scheduled for{' '}
-                  {formatBookingDateTime(success.meeting_date)}.
+                  Your meeting is now scheduled for {formatBookingDateTime(success.meeting_date)}.
                 </p>
                 {success.meeting_uri ? (
                   <a href={success.meeting_uri} target="_blank" rel="noreferrer">
