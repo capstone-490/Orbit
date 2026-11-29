@@ -1,178 +1,218 @@
-# Substantial AI assistance used; verified with backend unit tests.
 # 50% or more AI-generated code
-from datetime import date, timedelta
-from unittest.mock import MagicMock
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
-from psycopg import OperationalError
 
-from app.api.v1.routers import priority_actions
-from app.auth import get_current_advisor
-from app.main import app
+import app.services.tasks as tasks_module
+from app.dependencies.authentication import AuthPrincipal, get_current_principal
+from app.dependencies.uow import get_clock, get_uow
+from app.domain.entities import AdvisorProfile
+from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus
+from app.domain.structs import PriorityActionCandidate
+from app.main import create_application
 from app.services.ai_suggestions import get_suggestions
 from app.services.priority_actions import rank_priority_actions
-from tests.ai_fakes import gateway_for
 
+TZ = ZoneInfo("America/Toronto")
+NOW = datetime(2026, 11, 10, 17, 0, tzinfo=UTC)  # 12:00 EST on 2026-11-10
 TODAY = date(2026, 11, 10)
 
-
-def make_follow_up(id, days_from_today, priority="Medium", status="Pending"):
-    return {
-        "id": id,
-        "client_id": 100 + id,
-        "client_name": f"Client {id}",
-        "reason": f"Follow-up {id}",
-        "financial_planning_stage": "Financial Plan",
-        "due_date": TODAY + timedelta(days=days_from_today),
-        "priority": priority,
-        "status": status,
-    }
-
-
-# --------------------------------------------------------------------------
-# Ranking rules (pure function, no database)
-# --------------------------------------------------------------------------
-
-
-def test_ranking_orders_overdue_then_due_soon_then_high_priority():
-    follow_ups = [
-        make_follow_up(1, 6, priority="High"),  # high priority, later
-        make_follow_up(2, 1),  # due tomorrow
-        make_follow_up(3, -2),  # overdue
-    ]
-
-    ranked = rank_priority_actions(follow_ups, TODAY)
-
-    assert [a["follow_up_id"] for a in ranked] == [3, 2, 1]
-    assert [a["urgency"] for a in ranked] == ["overdue", "due_soon", "high_priority"]
-
-
-def test_ranking_excludes_completed_cancelled_and_non_urgent():
-    follow_ups = [
-        make_follow_up(1, -3, status="Completed"),
-        make_follow_up(2, -3, status="Cancelled"),
-        make_follow_up(3, 5, priority="Medium"),  # not due soon, not High
-        make_follow_up(4, 8, priority="High"),  # outside the 7-day window
-        make_follow_up(5, 0, status="In Progress"),  # active and due today
-    ]
-
-    ranked = rank_priority_actions(follow_ups, TODAY)
-
-    assert [a["follow_up_id"] for a in ranked] == [5]
-
-
-def test_ranking_boundaries():
-    follow_ups = [
-        make_follow_up(1, 2),  # last day of "due soon"
-        make_follow_up(2, 3),  # first day after "due soon", Medium -> excluded
-        make_follow_up(3, 7, priority="High"),  # last day of High window
-    ]
-
-    ranked = rank_priority_actions(follow_ups, TODAY)
-
-    assert {a["follow_up_id"]: a["urgency"] for a in ranked} == {
-        1: "due_soon",
-        3: "high_priority",
-    }
-
-
-def test_ranking_within_same_urgency_uses_priority_then_due_date():
-    follow_ups = [
-        make_follow_up(1, -1, priority="Low"),
-        make_follow_up(2, -5, priority="Medium"),
-        make_follow_up(3, -1, priority="High"),
-        make_follow_up(4, -3, priority="Medium"),
-    ]
-
-    ranked = rank_priority_actions(follow_ups, TODAY)
-
-    # High first; among Medium, the most overdue (earliest due date) first.
-    assert [a["follow_up_id"] for a in ranked] == [3, 2, 4, 1]
-
-
-@pytest.mark.parametrize(
-    ("days", "priority", "expected"),
-    [
-        (-1, "Medium", "Overdue by 1 day"),
-        (-4, "Medium", "Overdue by 4 days"),
-        (0, "Medium", "Due today"),
-        (1, "Medium", "Due tomorrow"),
-        (2, "Medium", "Due in 2 days"),
-        (5, "High", "High priority, due in 5 days"),
-    ],
+PRINCIPAL = AuthPrincipal(
+    identity_id=UUID(int=1),
+    organization_id=UUID(int=2),
+    subscription_id=UUID(int=3),
+    membership_id=UUID(int=4),
+    email="advisor@example.com",
 )
-def test_ranking_explains_each_item(days, priority, expected):
-    ranked = rank_priority_actions([make_follow_up(1, days, priority)], TODAY)
-
-    assert ranked[0]["urgency_reason"] == expected
 
 
-# --------------------------------------------------------------------------
-# AI suggestion service
-# --------------------------------------------------------------------------
+def task_uuid(n: int) -> UUID:
+    return UUID(int=1000 + n)
+
+
+def make_candidate(
+    n: int,
+    days_from_today: int,
+    priority: TaskPriority = TaskPriority.MEDIUM,
+    status: TaskStatus = TaskStatus.TODO,
+    *,
+    due_at: datetime | None = None,
+    client_name: str | None = None,
+    title: str | None = None,
+    client_email: str | None = None,
+    client_phone_number: str | None = None,
+    client_address: str | None = None,
+    client_occupation: str | None = None,
+) -> PriorityActionCandidate:
+    return PriorityActionCandidate(
+        task_id=task_uuid(n),
+        client_id=UUID(int=2000 + n),
+        client_name=client_name or f"Client {n}",
+        client_email=client_email,
+        client_phone_number=client_phone_number,
+        client_address=client_address,
+        client_occupation=client_occupation,
+        title=title or f"Follow-up {n}",
+        onboarding_stage=OnboardingStage.FINANCIAL_PLAN,
+        due_at=due_at or (NOW + timedelta(days=days_from_today)),
+        priority=priority,
+        task_status=status,
+    )
 
 
 class FakeProvider:
-    def __init__(self, result=None, error=None):
+    def __init__(self, result=None, error: Exception | None = None):
         self.result = result or []
         self.error = error
-        self.received = None
+        self.received: list[dict] | None = None
 
-    def suggest(self, items):
+    def suggest(self, items: list[dict]) -> list[dict]:
         self.received = items
         if self.error:
             raise self.error
         return self.result
 
 
-def ranked_sample():
-    return rank_priority_actions([make_follow_up(1, -1), make_follow_up(2, 0)], TODAY)
+# --------------------------------------------------------------------------
+# Ranking Rules (pure logic: basic, boundary/timezone edge, exclusions)
+# --------------------------------------------------------------------------
 
 
-def test_suggestions_disabled_without_provider():
-    assert get_suggestions(ranked_sample(), None) == {
-        "status": "disabled",
-        "suggestions": [],
+def test_ranking_orders_urgency_then_priority_then_due_date():
+    candidates = [
+        make_candidate(1, 6, priority=TaskPriority.HIGH),  # high_priority
+        make_candidate(2, 1),  # due_soon
+        make_candidate(3, -1, priority=TaskPriority.LOW),  # overdue, low
+        make_candidate(4, -5, priority=TaskPriority.MEDIUM),  # overdue, med, older
+        make_candidate(5, -1, priority=TaskPriority.HIGH),  # overdue, high
+        make_candidate(6, -3, priority=TaskPriority.MEDIUM),  # overdue, med, newer
+    ]
+
+    ranked = rank_priority_actions(candidates, today=TODAY, tz=TZ)
+
+    assert [a.task_id for a in ranked] == [
+        task_uuid(5),
+        task_uuid(4),
+        task_uuid(6),
+        task_uuid(3),
+        task_uuid(2),
+        task_uuid(1),
+    ]
+    assert [a.urgency for a in ranked[:4]] == ["overdue"] * 4
+    assert [a.urgency for a in ranked[4:]] == ["due_soon", "high_priority"]
+
+
+def test_ranking_boundaries_and_exclusions():
+    candidates = [
+        make_candidate(1, -3, status=TaskStatus.COMPLETED),  # excluded
+        make_candidate(2, -3, status=TaskStatus.CANCELLED),  # excluded
+        make_candidate(3, 3, priority=TaskPriority.MEDIUM),  # past due_soon
+        make_candidate(4, 8, priority=TaskPriority.HIGH),  # past 7d window
+        make_candidate(5, 2, status=TaskStatus.IN_PROGRESS),  # due_soon edge
+        make_candidate(6, 7, priority=TaskPriority.HIGH),  # high window edge
+    ]
+
+    ranked = rank_priority_actions(candidates, today=TODAY, tz=TZ)
+
+    assert {a.task_id: a.urgency for a in ranked} == {
+        task_uuid(5): "due_soon",
+        task_uuid(6): "high_priority",
     }
 
 
-def test_suggestions_unavailable_when_provider_fails():
-    provider = FakeProvider(error=TimeoutError("AI timed out"))
+def test_ranking_converts_utc_due_at_into_advisor_local_date():
+    # 2026-11-11 02:00 UTC is still 2026-11-10 21:00 in America/Toronto -> "Due today"
+    late_evening = make_candidate(1, 0, due_at=datetime(2026, 11, 11, 2, 0, tzinfo=UTC))
 
-    assert get_suggestions(ranked_sample(), gateway_for(provider)) == {
+    ranked = rank_priority_actions([late_evening], today=TODAY, tz=TZ)
+
+    assert len(ranked) == 1
+    assert ranked[0].days_until_due == 0
+    assert ranked[0].urgency_reason == "Due today"
+
+
+@pytest.mark.parametrize(
+    ("days", "priority", "expected"),
+    [
+        (-1, TaskPriority.MEDIUM, "Overdue by 1 day"),
+        (-4, TaskPriority.MEDIUM, "Overdue by 4 days"),
+        (0, TaskPriority.MEDIUM, "Due today"),
+        (1, TaskPriority.MEDIUM, "Due tomorrow"),
+        (2, TaskPriority.MEDIUM, "Due in 2 days"),
+        (5, TaskPriority.HIGH, "High priority, due in 5 days"),
+    ],
+)
+def test_ranking_explains_each_item(days: int, priority: TaskPriority, expected: str):
+    ranked = rank_priority_actions(
+        [make_candidate(1, days, priority)], today=TODAY, tz=TZ
+    )
+    assert ranked[0].urgency_reason == expected
+
+
+# --------------------------------------------------------------------------
+# AI Suggestion Service
+# --------------------------------------------------------------------------
+
+
+def sample_suggestion_inputs() -> list[dict]:
+    return [
+        {
+            "follow_up_id": str(task_uuid(1)),
+            "client_name": "Secret Client",
+            "reason": "Collect KYC",
+            "financial_planning_stage": "financial_plan",
+            "priority": "high",
+            "urgency_reason": "Overdue by 1 day",
+        },
+        {
+            "follow_up_id": str(task_uuid(2)),
+            "client_name": "Secret Client 2",
+            "reason": "Send quote",
+            "financial_planning_stage": "tax_education",
+            "priority": "medium",
+            "urgency_reason": "Due today",
+        },
+    ]
+
+
+def test_suggestions_handles_disabled_empty_and_provider_failures():
+    items = sample_suggestion_inputs()
+    assert get_suggestions(items, None) == {"status": "disabled", "suggestions": []}
+    assert get_suggestions([], FakeProvider(error=AssertionError("unused"))) == {
+        "status": "available",
+        "suggestions": [],
+    }
+    assert get_suggestions(items, FakeProvider(error=TimeoutError("timeout"))) == {
         "status": "unavailable",
         "suggestions": [],
     }
 
 
-def test_suggestions_drop_unknown_ids_and_blank_text():
+def test_suggestions_filters_hallucinated_ids_blank_text_and_strips_pii():
+    valid_id = str(task_uuid(1))
     provider = FakeProvider(
         result=[
-            {"follow_up_id": 1, "text": "  Call the client today.  "},
-            {"follow_up_id": 999, "text": "Not one of this advisor's items."},
-            {"follow_up_id": 2, "text": "   "},
+            {"follow_up_id": valid_id, "text": "  Call the client today.  "},
+            {"follow_up_id": str(task_uuid(999)), "text": "Hallucinated item"},
+            {"follow_up_id": str(task_uuid(2)), "text": "   "},
             "not a dict",
         ]
     )
 
-    result = get_suggestions(ranked_sample(), gateway_for(provider))
+    result = get_suggestions(sample_suggestion_inputs(), provider)
 
     assert result == {
         "status": "available",
-        "suggestions": [{"follow_up_id": 1, "text": "Call the client today."}],
+        "suggestions": [{"follow_up_id": valid_id, "text": "Call the client today."}],
     }
-
-
-def test_suggestions_do_not_send_client_identity_to_ai():
-    provider = FakeProvider()
-
-    get_suggestions(ranked_sample(), gateway_for(provider))
-
-    sent = provider.received[0]
-    assert "client_name" not in sent
-    assert "client_id" not in sent
-    assert set(sent) == {
+    assert provider.received is not None
+    assert set(provider.received[0]) == {
         "follow_up_id",
         "reason",
         "financial_planning_stage",
@@ -181,203 +221,207 @@ def test_suggestions_do_not_send_client_identity_to_ai():
     }
 
 
-def test_suggestions_skip_ai_when_nothing_is_urgent():
-    provider = FakeProvider(error=AssertionError("should not be called"))
-
-    assert get_suggestions([], gateway_for(provider)) == {
-        "status": "available",
-        "suggestions": [],
-    }
-
-
 # --------------------------------------------------------------------------
-# Endpoints
+# v2 Endpoints (/api/v2/priority-actions & /suggestions)
 # --------------------------------------------------------------------------
 
 
 @pytest.fixture
-def mock_db(monkeypatch):
-    conn = MagicMock()
-    cursor = MagicMock()
-    conn.__enter__.return_value = conn
-    conn.cursor.return_value.__enter__.return_value = cursor
-    monkeypatch.setattr(
-        priority_actions, "get_connection", lambda *args, **kwargs: conn
+def mock_uow() -> MagicMock:
+    uow = MagicMock()
+    uow.__aenter__ = AsyncMock(return_value=uow)
+    uow.__aexit__ = AsyncMock(return_value=None)
+    uow.set_tenant_context = AsyncMock()
+    uow.advisors = MagicMock(
+        get_by_membership_id=AsyncMock(
+            return_value=AdvisorProfile(
+                id=UUID(int=99),
+                organization_id=PRINCIPAL.organization_id,
+                membership_id=PRINCIPAL.membership_id,
+                display_name="Advisor A",
+                timezone="America/Toronto",
+            )
+        )
     )
-    monkeypatch.setattr(priority_actions, "_today", lambda: TODAY)
-    monkeypatch.setattr(priority_actions, "get_ai_gateway", lambda: None)
-    app.dependency_overrides[get_current_advisor] = lambda: {"id": 2}
-    yield cursor
-    app.dependency_overrides.pop(get_current_advisor, None)
+    uow.tasks = MagicMock(list_priority_action_candidates=AsyncMock(return_value=[]))
+    return uow
 
 
 @pytest.fixture
-def client():
-    with TestClient(app, base_url="http://testserver/api/v1") as test_client:
-        yield test_client
+def unauth_client(mock_uow: MagicMock):
+    test_app = create_application()
+    test_app.dependency_overrides[get_uow] = lambda: mock_uow
+    test_app.dependency_overrides[get_clock] = lambda: NOW
+    with TestClient(test_app, base_url="http://testserver/api/v2") as c:
+        yield c
 
 
-def test_priority_actions_requires_authentication(client):
-    response = client.get("/priority-actions")
-
-    assert response.status_code == 401
-
-
-def test_priority_actions_are_scoped_to_current_advisor(mock_db, client):
-    mock_db.fetchall.return_value = []
-
-    response = client.get("/priority-actions")
-
-    assert response.status_code == 200
-    query, params = mock_db.execute.call_args.args
-    assert "WHERE f.advisor_id = %s" in query
-    assert "c.advisor_id = f.advisor_id" in query
-    assert params[0] == 2
-    assert params[2] == TODAY + timedelta(days=7)
+@pytest.fixture
+def auth_client(mock_uow: MagicMock, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: None)
+    test_app = create_application()
+    test_app.dependency_overrides[get_uow] = lambda: mock_uow
+    test_app.dependency_overrides[get_clock] = lambda: NOW
+    test_app.dependency_overrides[get_current_principal] = lambda: PRINCIPAL
+    with TestClient(test_app, base_url="http://testserver/api/v2") as c:
+        yield c
 
 
-def test_priority_actions_returns_ranked_items_and_total(mock_db, client):
-    mock_db.fetchall.return_value = [
-        make_follow_up(1, 1),
-        make_follow_up(2, -3),
-        make_follow_up(3, 4, priority="High"),
+@pytest.mark.parametrize("path", ["/priority-actions", "/priority-actions/suggestions"])
+def test_endpoints_require_authentication(unauth_client: TestClient, path: str):
+    assert unauth_client.get(path).status_code == 401
+
+
+def test_list_priority_actions_scopes_to_advisor_and_applies_limit(
+    auth_client: TestClient, mock_uow: MagicMock
+):
+    mock_uow.tasks.list_priority_action_candidates.return_value = [
+        make_candidate(1, 1),
+        make_candidate(2, -3),
+        make_candidate(3, 4, priority=TaskPriority.HIGH),
     ]
 
-    response = client.get("/priority-actions", params={"limit": 2})
+    resp = auth_client.get("/priority-actions", params={"limit": 2})
 
-    assert response.status_code == 200
-    body = response.json()
+    assert resp.status_code == 200
+    body = resp.json()
     assert body["total"] == 3
-    assert [item["follow_up_id"] for item in body["items"]] == [2, 1]
+    assert [item["task_id"] for item in body["items"]] == [
+        str(task_uuid(2)),
+        str(task_uuid(1)),
+    ]
     assert body["items"][0]["urgency"] == "overdue"
     assert body["items"][0]["urgency_reason"] == "Overdue by 3 days"
-    assert body["items"][0]["client_name"] == "Client 2"
-
-
-@pytest.mark.parametrize("limit", [0, 51, "abc"])
-def test_priority_actions_rejects_invalid_limit(mock_db, client, limit):
-    response = client.get("/priority-actions", params={"limit": limit})
-
-    assert response.status_code == 422
-    mock_db.execute.assert_not_called()
-
-
-def test_priority_actions_database_error_returns_500(mock_db, client):
-    mock_db.execute.side_effect = OperationalError("database down")
-
-    response = client.get("/priority-actions")
-
-    assert response.status_code == 500
-    assert response.json()["detail"] == "Unable to retrieve priority actions."
-
-
-def test_suggestions_endpoint_reports_disabled(mock_db, client):
-    mock_db.fetchall.return_value = [make_follow_up(1, -1)]
-
-    response = client.get("/priority-actions/suggestions")
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "disabled", "suggestions": []}
-
-
-def test_suggestions_endpoint_survives_ai_failure(mock_db, client, monkeypatch):
-    mock_db.fetchall.return_value = [make_follow_up(1, -1)]
-    monkeypatch.setattr(
-        priority_actions,
-        "get_ai_gateway",
-        lambda: gateway_for(FakeProvider(error=RuntimeError("AI service down"))),
+    mock_uow.set_tenant_context.assert_awaited_once_with(
+        PRINCIPAL.organization_id,
+        actor_id=PRINCIPAL.membership_id,
+        actor_type="membership",
     )
 
-    response = client.get("/priority-actions/suggestions")
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "unavailable", "suggestions": []}
+@pytest.mark.parametrize(
+    "params",
+    [{"limit": 0}, {"limit": 51}, {"limit": "abc"}, {"user_timezone": "Mars/Olympus"}],
+    ids=["limit_zero", "limit_too_high", "limit_non_int", "invalid_tz"],
+)
+def test_list_priority_actions_rejects_invalid_query_params(
+    auth_client: TestClient, mock_uow: MagicMock, params: dict
+):
+    resp = auth_client.get("/priority-actions", params=params)
+    assert resp.status_code == 422
+    mock_uow.tasks.list_priority_action_candidates.assert_not_awaited()
 
 
-def test_suggestions_endpoint_returns_ai_suggestions(mock_db, client, monkeypatch):
-    mock_db.fetchall.return_value = [make_follow_up(1, -1)]
-    monkeypatch.setattr(
-        priority_actions,
-        "get_ai_gateway",
-        lambda: gateway_for(
-            FakeProvider(result=[{"follow_up_id": 1, "text": "Call today."}])
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        (None, {"status": "disabled", "suggestions": []}),
+        (
+            FakeProvider(error=RuntimeError("AI down")),
+            {"status": "unavailable", "suggestions": []},
         ),
+        (
+            FakeProvider(
+                result=[{"follow_up_id": str(task_uuid(1)), "text": "Call today."}]
+            ),
+            {
+                "status": "available",
+                "suggestions": [
+                    {"follow_up_id": str(task_uuid(1)), "text": "Call today."}
+                ],
+            },
+        ),
+    ],
+    ids=["disabled", "ai_failure", "available"],
+)
+def test_suggestions_endpoint_outcomes(
+    auth_client: TestClient,
+    mock_uow: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeProvider | None,
+    expected: dict,
+):
+    mock_uow.tasks.list_priority_action_candidates.return_value = [
+        make_candidate(1, -1)
+    ]
+    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: provider)
+
+    resp = auth_client.get("/priority-actions/suggestions")
+
+    assert resp.status_code == 200
+    assert resp.json() == expected
+
+
+def test_suggestions_drop_unknown_placeholders():
+    valid_id = str(task_uuid(1))
+    provider = FakeProvider(
+        result=[
+            {
+                "follow_up_id": valid_id,
+                "text": "Call [NAME_deadbeef12345678_99] about the account.",
+            }
+        ]
     )
-
-    response = client.get("/priority-actions/suggestions")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "available",
-        "suggestions": [{"follow_up_id": 1, "text": "Call today."}],
-    }
+    result = get_suggestions(sample_suggestion_inputs(), provider)
+    assert result == {"status": "available", "suggestions": []}
 
 
-def test_suggestions_endpoint_requires_authentication(client):
-    response = client.get("/priority-actions/suggestions")
-
-    assert response.status_code == 401
-
-
-def test_priority_actions_excludes_additional_client_pii(mock_db, client):
-    follow_up = make_follow_up(1, -1)
-    follow_up.update(
-        {
-            "client_email": "alice@example.com",
-            "client_phone_number": "514-555-1234",
-            "client_address": "123 Main Street",
-        }
+def test_priority_actions_excludes_additional_client_pii(
+    auth_client: TestClient, mock_uow: MagicMock
+):
+    candidate = make_candidate(
+        1,
+        -1,
+        client_name="Alice Smith",
+        client_email="alice@example.com",
+        client_phone_number="514-555-1234",
+        client_address="123 Main Street",
     )
+    mock_uow.tasks.list_priority_action_candidates.return_value = [candidate]
 
-    mock_db.fetchall.return_value = [follow_up]
-
-    response = client.get("/priority-actions")
-
-    assert response.status_code == 200
-
-    item = response.json()["items"][0]
-
-    for field in (
-        "client_email",
-        "client_phone_number",
-        "client_address",
+    resp = auth_client.get("/priority-actions")
+    assert resp.status_code == 200
+    item = resp.json()["items"][0]
+    for field, value in (
+        ("client_email", candidate.client_email),
+        ("client_phone_number", candidate.client_phone_number),
+        ("client_address", candidate.client_address),
     ):
         assert field not in item
-        assert follow_up[field] not in response.text
+        assert value is not None and value not in resp.text
+    assert item["client_name"] == "Alice Smith"
 
-    assert item["client_name"] == follow_up["client_name"]
 
-
-def test_suggestions_endpoint_masks_and_restores_pii(mock_db, client, monkeypatch):
-    follow_up = make_follow_up(1, -1)
-
-    follow_up.update(
-        {
-            "client_name": "Alice Smith",
-            "client_email": "alice@example.com",
-            "client_phone_number": "514-555-1234",
-            "client_address": "123 Main Street",
-            "reason": (
-                "Contact Alice Smith at alice@example.com "
-                "or 514-555-1234 at 123 Main Street."
-            ),
-        }
+def test_suggestions_endpoint_masks_and_restores_pii(
+    auth_client: TestClient,
+    mock_uow: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    raw_reason = (
+        "Contact Alice Smith at alice@example.com or 514-555-1234 at 123 Main Street."
     )
-
-    mock_db.fetchall.return_value = [follow_up]
+    candidate = make_candidate(
+        1,
+        -1,
+        client_name="Alice Smith",
+        client_email="alice@example.com",
+        client_phone_number="514-555-1234",
+        client_address="123 Main Street",
+        title=raw_reason,
+    )
+    mock_uow.tasks.list_priority_action_candidates.return_value = [candidate]
 
     class EchoProvider:
-        def suggest(self, items):
+        def suggest(self, items: list[dict]) -> list[dict]:
             payload = repr(items)
-
-            for field in (
-                "client_name",
-                "client_email",
-                "client_phone_number",
-                "client_address",
+            for secret in (
+                "Alice Smith",
+                "alice@example.com",
+                "514-555-1234",
+                "123 Main Street",
             ):
-                assert follow_up[field] not in payload
-
+                assert secret not in payload
+                assert items[0]["follow_up_id"] == str(task_uuid(1))
             return [
                 {
                     "follow_up_id": items[0]["follow_up_id"],
@@ -385,21 +429,16 @@ def test_suggestions_endpoint_masks_and_restores_pii(mock_db, client, monkeypatc
                 }
             ]
 
-    monkeypatch.setattr(
-        priority_actions,
-        "get_ai_gateway",
-        lambda: gateway_for(EchoProvider()),
-    )
+    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: EchoProvider())
 
-    response = client.get("/priority-actions/suggestions")
-
-    assert response.status_code == 200
-    assert response.json() == {
+    resp = auth_client.get("/priority-actions/suggestions")
+    assert resp.status_code == 200
+    assert resp.json() == {
         "status": "available",
         "suggestions": [
             {
-                "follow_up_id": 1,
-                "text": follow_up["reason"],
+                "follow_up_id": str(task_uuid(1)),
+                "text": raw_reason,
             }
         ],
     }
