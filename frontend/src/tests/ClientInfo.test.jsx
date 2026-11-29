@@ -196,7 +196,11 @@ describe('Client information page', () => {
 
     await screen.findByRole('heading', { name: 'Alice Smith' })
     const profileTabs = screen.getByRole('tablist', { name: 'Client profile sections' })
-    expect(within(profileTabs).getAllByRole('tab')).toHaveLength(5)
+    expect(
+      within(profileTabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Overview', 'Timeline', 'Tasks', 'Meetings', 'Documents'])
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
 
     expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
