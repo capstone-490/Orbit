@@ -5,13 +5,11 @@ from app.api.v1.routers import (
     advisors,
     clients,
     debug,
-    feature_flags,
     follow_ups,
     google_meet_integration,
     meetings,
     password_reset,
     priority_actions,
-    public_booking,
     sessions,
     tasks,
 )
@@ -21,7 +19,6 @@ router = APIRouter()
 router.include_router(advisor_registrations.router)
 router.include_router(advisors.router)
 router.include_router(clients.router)
-router.include_router(feature_flags.router)
 router.include_router(google_meet_integration.router)
 router.include_router(google_meet_integration.public_router)
 router.include_router(debug.router)
@@ -29,6 +26,5 @@ router.include_router(follow_ups.router)
 router.include_router(meetings.router)
 router.include_router(password_reset.router)
 router.include_router(priority_actions.router)
-router.include_router(public_booking.router)
 router.include_router(sessions.router)
 router.include_router(tasks.router)
