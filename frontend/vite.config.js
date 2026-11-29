@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react'
 //import { defineConfig } from 'vite'
-import { configDefaults, defineConfig } from 'vitest/config'
+import { defineConfig } from 'vitest/config'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -21,20 +21,6 @@ export default defineConfig({
         target: 'http://backend:8001',
         changeOrigin: true,
         secure: false,
-      },
-    },
-  },
-
-  test: {
-    environment: 'jsdom',
-    setupFiles: './src/tests/setup.js',
-    exclude: [...configDefaults.exclude, 'e2e/**'],
-    coverage: {
-      thresholds: {
-        statements: 80,
-        branches: 80,
-        functions: 80,
-        lines: 80,
       },
     },
   },

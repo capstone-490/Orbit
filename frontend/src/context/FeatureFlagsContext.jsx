@@ -2,8 +2,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FeatureFlagsContext } from './useFeatureFlags'
 
-const API_V2_BASE = import.meta.env.VITE_API_V2_URL || 'http://127.0.0.1:8001/api/v2'
+// Keep v1 and v2 on the exact same host so HttpOnly cookies share origin.
+const API_ORIGIN = import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:8001'
+const API_V1_BASE = import.meta.env.VITE_API_URL || `${API_ORIGIN}/api/v1`
+const API_V2_BASE = import.meta.env.VITE_API_V2_URL || `${API_ORIGIN}/api/v2`
 const DEV_STORAGE_KEY = 'orbit_dev_flag_overrides'
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function readStoredOverrides() {
   try {
@@ -26,14 +30,47 @@ function readDevOverrides() {
   return overrides
 }
 
+async function ensureSessionForVersion(targetVersion) {
+  const meUrl = targetVersion === 'v2' ? `${API_V2_BASE}/auth/me` : `${API_V1_BASE}/auth/me`
+  const bridgeUrl =
+    targetVersion === 'v2' ? `${API_V2_BASE}/auth/bridge` : `${API_V1_BASE}/auth/bridge`
+
+  try {
+    const check = await fetch(meUrl, { credentials: 'include' })
+    if (check.ok) return true
+    if (check.status !== 401) return false
+
+    const bridged = await fetch(bridgeUrl, {
+      method: 'POST',
+      credentials: 'include',
+    })
+    return bridged.ok
+  } catch {
+    return false
+  }
+}
+
+function sanitizeVersionedRoute(targetVersion) {
+  // Prevent 422/404 crashes when toggling while on a numeric v1 ID or UUID v2 ID route.
+  const match = window.location.pathname.match(/^\/clients\/([^/]+)$/)
+  if (!match) return
+  const idParam = match[1]
+  const isUuid = UUID_RE.test(idParam)
+  if ((targetVersion === 'v2' && !isUuid) || (targetVersion === 'v1' && isUuid)) {
+    window.history.replaceState(null, '', '/clients')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+}
+
 export function FeatureFlagsProvider({ children }) {
   const [serverFlags, setServerFlags] = useState({})
   const [devOverrides, setDevOverrides] = useState(readDevOverrides)
   const [loading, setLoading] = useState(true)
+  const [switching, setSwitching] = useState(false)
 
   useEffect(() => {
     let active = true
-    fetch(`${API_V2_BASE}/feature-flags`)
+    fetch(`${API_V2_BASE}/feature-flags`, { credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && data?.flags) setServerFlags(data.flags)
@@ -47,23 +84,42 @@ export function FeatureFlagsProvider({ children }) {
     }
   }, [])
 
-  const setDevOverride = useCallback((name, value) => {
-    if (!import.meta.env.DEV) return
-    setDevOverrides((prev) => {
-      const next = { ...prev }
-      if (value === null) {
-        delete next[name]
-      } else {
-        next[name] = Boolean(value)
+  const setDevOverride = useCallback(
+    async (name, value) => {
+      if (!import.meta.env.DEV) return
+
+      const nextEffective = value === null ? Boolean(serverFlags[name] ?? false) : Boolean(value)
+
+      if (name === 'use_v2_workspace') {
+        const targetVersion = nextEffective ? 'v2' : 'v1'
+        setSwitching(true)
+        try {
+          // Silently bridge HttpOnly cookies before mounting the new workspace version.
+          await ensureSessionForVersion(targetVersion)
+          sanitizeVersionedRoute(targetVersion)
+        } finally {
+          setSwitching(false)
+        }
       }
-      localStorage.setItem(DEV_STORAGE_KEY, JSON.stringify(next))
-      return next
-    })
-  }, [])
+
+      setDevOverrides((prev) => {
+        const next = { ...prev }
+        if (value === null) {
+          delete next[name]
+        } else {
+          next[name] = Boolean(value)
+        }
+        localStorage.setItem(DEV_STORAGE_KEY, JSON.stringify(next))
+        return next
+      })
+    },
+    [serverFlags],
+  )
 
   const value = useMemo(
     () => ({
       loading,
+      switching,
       serverFlags,
       devOverrides,
       setDevOverride,
@@ -74,7 +130,7 @@ export function FeatureFlagsProvider({ children }) {
         return serverFlags[name] ?? fallback
       },
     }),
-    [loading, serverFlags, devOverrides, setDevOverride],
+    [loading, switching, serverFlags, devOverrides, setDevOverride],
   )
 
   return <FeatureFlagsContext.Provider value={value}>{children}</FeatureFlagsContext.Provider>
