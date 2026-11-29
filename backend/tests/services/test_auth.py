@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID
 
@@ -34,8 +35,8 @@ PRINCIPAL = AuthPrincipal(
 )
 
 
-def make_session(**overrides) -> AdvisorSessionRecord:
-    defaults = {
+def make_session(**overrides: Any) -> AdvisorSessionRecord:
+    defaults: dict[str, Any] = {
         "identity_id": IDENTITY_ID,
         "organization_id": ORG_ID,
         "subscription_id": SUB_ID,
@@ -46,7 +47,8 @@ def make_session(**overrides) -> AdvisorSessionRecord:
         "timezone": "America/Toronto",
         "password_hash": "hashed::CorrectPassword123!",
     }
-    return AdvisorSessionRecord(**(defaults | overrides))
+    defaults.update(overrides)
+    return AdvisorSessionRecord(**defaults)
 
 
 @pytest.fixture(autouse=True)
