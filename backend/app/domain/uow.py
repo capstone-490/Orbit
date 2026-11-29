@@ -12,10 +12,17 @@ from typing import Self
 from uuid import UUID
 
 from app.domain.repositories import (
+    AbstractAdvisorRepository,
     AbstractBookingRepository,
+    AbstractCalendarConnectionRepository,
     AbstractClientRepository,
     AbstractFeatureFlagRepository,
+    AbstractIdentityRepository,
+    AbstractMeetingRepository,
+    AbstractNoteRepository,
+    AbstractOutboxRepository,
     AbstractScheduleRepository,
+    AbstractTaskRepository,
 )
 
 
@@ -24,10 +31,17 @@ class AbstractUnitOfWork(ABC):
     Coordinates repository access and transaction lifecycle.
     """
 
-    schedules: AbstractScheduleRepository
+    identities: AbstractIdentityRepository
+    advisors: AbstractAdvisorRepository
     bookings: AbstractBookingRepository
+    calendar_connections: AbstractCalendarConnectionRepository
     clients: AbstractClientRepository
     feature_flags: AbstractFeatureFlagRepository
+    meetings: AbstractMeetingRepository
+    notes: AbstractNoteRepository
+    outbox: AbstractOutboxRepository
+    schedules: AbstractScheduleRepository
+    tasks: AbstractTaskRepository
 
     async def __aenter__(self) -> Self:
         """return this object when entering the async with block"""
