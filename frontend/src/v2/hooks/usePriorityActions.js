@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getPriorityActionSuggestions, listPriorityActions, updateTask } from '../api/tasks'
-import { ONBOARDING_STAGE_LABEL, TASK_PRIORITY_LABEL, TASK_STATUS_LABEL } from '../constants/enums'
+import { ONBOARDING_STAGE_MAP, TASK_PRIORITY_LABEL, TASK_STATUS_LABEL } from '../constants/enums'
 
 function mapPriorityAction(item) {
   return {
@@ -8,8 +8,9 @@ function mapPriorityAction(item) {
     // Compatibility aliases for DashboardPriorityActions & DashboardAiCopilot
     follow_up_id: item.task_id,
     reason: item.title,
-    financial_planning_stage:
-      ONBOARDING_STAGE_LABEL[item.onboarding_stage] ?? item.onboarding_stage,
+    financial_planning_stage: item.onboarding_stage
+      ? (ONBOARDING_STAGE_MAP[item.onboarding_stage]?.label ?? item.onboarding_stage)
+      : null,
     priority: TASK_PRIORITY_LABEL[item.priority] ?? item.priority,
     status: TASK_STATUS_LABEL[item.task_status] ?? item.task_status,
   }

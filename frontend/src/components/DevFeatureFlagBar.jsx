@@ -87,7 +87,8 @@ export default function DevFeatureFlagBar() {
               {hasOverride && (
                 <button
                   type="button"
-                  onClick={() => setDevOverride(name, null)}
+                  disabled={switching}
+                  onClick={() => void setDevOverride(name, null)}
                   title="Reset to DB value"
                 >
                   ↺

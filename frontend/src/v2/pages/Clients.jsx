@@ -37,11 +37,16 @@ export default function ClientsV2() {
   useEffect(() => {
     const controller = new AbortController()
     listClients({ signal: controller.signal })
-      .then(setClients)
+      .then((data) => {
+        setClients(data)
+        setLoadError('')
+      })
       .catch((err) => {
         if (err.name !== 'AbortError') setLoadError(err.message)
       })
-      .finally(() => setLoading(false))
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
     return () => controller.abort()
   }, [])
 

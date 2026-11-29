@@ -3,12 +3,14 @@ import { useState } from 'react'
 import { FiArrowRight, FiEye, FiEyeOff, FiLock, FiMail } from 'react-icons/fi'
 import { Link, useNavigate } from 'react-router-dom'
 import orbitLogo from '../../assets/orbit-logo.png'
+import { useFeatureFlags } from '../../context/useFeatureFlags'
 import { loginAdvisor } from '../api/auth'
 import '../../styles/Login.css'
 import AnimatedOrbitBackground from '../../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
 
 function Login() {
   const navigate = useNavigate()
+  const { refreshFlags } = useFeatureFlags()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberDevice, setRememberDevice] = useState(false)
@@ -25,6 +27,7 @@ function Login() {
     try {
       const result = await loginAdvisor({ email, password })
       if (!result?.advisor) throw new Error('Unable to sign in. Please try again.')
+      await refreshFlags?.()
       navigate('/dashboard')
     } catch (loginError) {
       setError(
