@@ -1,5 +1,6 @@
 // Substantial AI assistance used; verified with frontend tests and production build.
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { API_BASE_URL, withAuthCredentials } from '../services/AuthApi'
 import '../styles/Clients.css'
 
@@ -196,7 +197,7 @@ function Clients() {
       <section className="clients-list">
         {!loading && !loadError && filteredClients.length > 0 ? (
           filteredClients.map((client) => (
-            <div className="client-row" key={client.id}>
+            <Link className="client-row" key={client.id} to={`/clients/${client.id}`}>
               <div className="client-info">
                 <div className="client-avatar">
                   {client.name
@@ -218,11 +219,10 @@ function Clients() {
                 <span>No upcoming meeting</span>
               </div>
 
-              {/* Client profile navigation will be added later */}
               <span className="client-arrow" aria-hidden="true">
                 ›
               </span>
-            </div>
+            </Link>
           ))
         ) : (
           <div className="clients-empty">
