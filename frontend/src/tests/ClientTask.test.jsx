@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import ClientProfile from '../pages/ClientProfile'
+import ClientInfo from '../pages/ClientInfo'
 import { getCurrentAdvisor } from '../services/AuthApi'
 
 vi.mock('../services/AuthApi', () => ({
@@ -77,20 +77,22 @@ function mockProfileFetch({
   return fetchMock
 }
 
-function renderProfile() {
-  return render(
+async function renderClientTasks() {
+  render(
     <MemoryRouter initialEntries={['/clients/10']}>
       <Routes>
-        <Route path="/clients/:clientId" element={<ClientProfile />} />
+        <Route path="/clients/:clientId" element={<ClientInfo />} />
       </Routes>
     </MemoryRouter>,
   )
+  await screen.findByRole('heading', { name: 'Sarah Smith' })
+  fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
 }
 
-describe('ClientProfile', () => {
+describe('Client tasks tab', () => {
   it('shows this client’s tasks and follow-ups with priority, status, and due date', async () => {
     mockProfileFetch()
-    renderProfile()
+    await renderClientTasks()
 
     expect(await screen.findByText('Prepare portfolio presentation')).toBeInTheDocument()
     expect(screen.getByText('Discuss investment options')).toBeInTheDocument()
@@ -114,7 +116,7 @@ describe('ClientProfile', () => {
 
   it('filters categories and completes a task', async () => {
     mockProfileFetch()
-    renderProfile()
+    await renderClientTasks()
 
     await screen.findByText('Prepare portfolio presentation')
     fireEvent.click(screen.getByRole('button', { name: 'Follow-ups' }))
@@ -144,7 +146,7 @@ describe('ClientProfile', () => {
 
   it('adds a task with its client prefilled and opens email addressed to the client', async () => {
     mockProfileFetch()
-    renderProfile()
+    await renderClientTasks()
 
     await screen.findByText('Prepare portfolio presentation')
     fireEvent.click(screen.getByRole('button', { name: '+ Add Task' }))
@@ -184,7 +186,6 @@ describe('ClientProfile', () => {
   })
 
   it.each([
-    ['client', { clientResponse: response({}, false) }, 'Unable to load this client profile.'],
     ['task', { taskResponse: response([], false) }, 'Unable to load this client’s tasks.'],
     [
       'follow-up',
@@ -194,25 +195,24 @@ describe('ClientProfile', () => {
     ['task payload', { taskResponse: response({}) }, 'The client’s tasks could not be loaded.'],
   ])('shows a useful error when the %s request fails', async (_label, options, message) => {
     mockProfileFetch(options)
-    renderProfile()
+    await renderClientTasks()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 
   it('handles an invalid advisor response and a rejected profile load', async () => {
     vi.mocked(getCurrentAdvisor).mockResolvedValueOnce({ id: 0 })
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    renderProfile()
+    const fetchMock = mockProfileFetch()
+    await renderClientTasks()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Unable to identify the signed-in advisor.',
     )
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/tasks?'))).toBe(false)
 
     cleanup()
     vi.mocked(getCurrentAdvisor).mockRejectedValueOnce(new Error('Session expired'))
-    renderProfile()
+    await renderClientTasks()
     expect(await screen.findByRole('alert')).toHaveTextContent('Session expired')
   })
 
@@ -223,7 +223,7 @@ describe('ClientProfile', () => {
       ]),
       followUpResponse: response([]),
     })
-    renderProfile()
+    await renderClientTasks()
     await screen.findByText('Uncategorized task')
 
     expect(
@@ -234,17 +234,13 @@ describe('ClientProfile', () => {
     expect(screen.getByText('Due No due date')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }))
-    expect(screen.getByRole('region', { name: 'Client overview' })).toHaveTextContent(
-      '416-555-0101',
-    )
-    expect(screen.getByRole('region', { name: 'Client overview' })).toHaveTextContent(
-      'sarah@example.com',
-    )
+    expect(screen.getByText('416-555-0101')).toBeInTheDocument()
+    expect(screen.getByText('sarah@example.com')).toBeInTheDocument()
   })
 
   it('completes follow-ups and displays API errors for completion and task creation', async () => {
     const fetchMock = mockProfileFetch()
-    renderProfile()
+    await renderClientTasks()
     await screen.findByText('Discuss investment options')
 
     const followUpCard = screen.getByText('Discuss investment options').closest('li')
@@ -258,7 +254,7 @@ describe('ClientProfile', () => {
 
     cleanup()
     mockProfileFetch({ patchResponse: response({}, false) })
-    renderProfile()
+    await renderClientTasks()
     await screen.findByText('Prepare portfolio presentation')
     fireEvent.click(
       within(screen.getByText('Prepare portfolio presentation').closest('li')).getByRole('button', {
@@ -271,7 +267,7 @@ describe('ClientProfile', () => {
 
     cleanup()
     mockProfileFetch({ createResponse: response({ detail: 'Task title is required.' }, false) })
-    renderProfile()
+    await renderClientTasks()
     await screen.findByText('Prepare portfolio presentation')
     fireEvent.click(screen.getByRole('button', { name: '+ Add Task' }))
     fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'New task' } })
