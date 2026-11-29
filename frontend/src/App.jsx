@@ -22,13 +22,7 @@ const LoginV2 = lazy(() => import('./v2/pages/Login'))
 const CreateAccountV2 = lazy(() => import('./v2/pages/CreateAccount'))
 const ForgotPasswordV2 = lazy(() => import('./v2/pages/ForgotPassword'))
 const ResetPasswordV2 = lazy(() => import('./v2/pages/ResetPassword'))
-const AdvisorDashboardV2 = lazy(() => import('./v2/pages/AdvisorDashboard'))
 const ClientsV2 = lazy(() => import('./v2/pages/Clients'))
-const ClientInfoV2 = lazy(() => import('./v2/pages/ClientInfo'))
-const TasksV2 = lazy(() => import('./v2/pages/Tasks'))
-const FollowUpsV2 = lazy(() => import('./v2/pages/FollowUps'))
-const CalendarV2 = lazy(() => import('./v2/pages/Calendar'))
-const BookMeetingV2 = lazy(() => import('./v2/pages/BookMeeting'))
 
 import Activity from './pages/Activity'
 import AIReview from './pages/AIReview'
@@ -41,14 +35,8 @@ function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<FlaggedView v1={LoginV1} v2={LoginV2} />} />
-          <Route
-            path="/book-meeting"
-            element={<FlaggedView v1={BookMeetingV1} v2={BookMeetingV2} />}
-          />
-          <Route
-            path="/book-meeting/:publicToken"
-            element={<FlaggedView v1={BookMeetingV1} v2={BookMeetingV2} />}
-          />
+          <Route path="/book-meeting" element={<FlaggedView v1={BookMeetingV1} />} />
+          <Route path="/book-meeting/:publicToken" element={<FlaggedView v1={BookMeetingV1} />} />
           <Route
             path="/create-account"
             element={<FlaggedView v1={CreateAccountV1} v2={CreateAccountV2} />}
@@ -64,18 +52,12 @@ function App() {
           <Route path="/" element={<Welcome />} />
 
           <Route element={<FlaggedView v1={AdvisorLayoutV1} v2={AdvisorLayoutV2} />}>
-            <Route
-              path="/dashboard"
-              element={<FlaggedView v1={AdvisorDashboardV1} v2={AdvisorDashboardV2} />}
-            />
+            <Route path="/dashboard" element={<FlaggedView v1={AdvisorDashboardV1} />} />
             <Route path="/clients" element={<FlaggedView v1={ClientsV1} v2={ClientsV2} />} />
-            <Route
-              path="/clients/:clientId"
-              element={<FlaggedView v1={ClientInfoV1} v2={ClientInfoV2} />}
-            />
-            <Route path="/tasks" element={<FlaggedView v1={TasksV1} v2={TasksV2} />} />
-            <Route path="/follow-ups" element={<FlaggedView v1={FollowUpsV1} v2={FollowUpsV2} />} />
-            <Route path="/calendar" element={<FlaggedView v1={CalendarV1} v2={CalendarV2} />} />
+            <Route path="/clients/:clientId" element={<FlaggedView v1={ClientInfoV1} />} />
+            <Route path="/tasks" element={<FlaggedView v1={TasksV1} />} />
+            <Route path="/follow-ups" element={<FlaggedView v1={FollowUpsV1} />} />
+            <Route path="/calendar" element={<FlaggedView v1={CalendarV1} />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/ai-review" element={<AIReview />} />
             <Route path="/activity" element={<Activity />} />
