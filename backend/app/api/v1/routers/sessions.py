@@ -5,9 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.v1.auth_bridge import lookup_v1_advisor_id
 from app.auth import create_access_token, get_current_advisor
+from app.core.config import settings
+from app.core.security.passwords import verify_password
+from app.dependencies.authentication import AuthPrincipal, get_current_principal
 from app.dependencies.db import get_connection
-from app.security.passwords import verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -38,7 +41,7 @@ def login(credentials: LoginRequest, response: Response):
     token = create_access_token(advisor[0])
 
     response.set_cookie(
-        key="orbit_session",
+        key=settings.V1_SESSION_COOKIE_NAME,
         value=token,
         max_age=3600,
         httponly=True,
@@ -57,7 +60,36 @@ def current_session(advisor: dict[str, int] = Depends(get_current_advisor)):
     return advisor
 
 
+@router.post("/bridge")
+async def bridge_v2_session(
+    response: Response,
+    principal: AuthPrincipal = Depends(get_current_principal),
+):
+    advisor_id = await lookup_v1_advisor_id(principal.email)
+    if advisor_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No matching v1 advisor account found.",
+        )
+
+    token = create_access_token(advisor_id)
+    response.set_cookie(
+        key=settings.V1_SESSION_COOKIE_NAME,
+        value=token,
+        max_age=3600,
+        httponly=True,
+        secure=os.environ.get("COOKIE_SECURE", "false").lower() == "true",
+        samesite="lax",
+        path="/",
+    )
+    return {
+        "expires_in": 3600,
+        "advisor": {"id": advisor_id, "email": principal.email},
+    }
+
+
 @router.post("/logout")
 def logout(response: Response):
-    response.delete_cookie("orbit_session", path="/")
+    response.delete_cookie(settings.V1_SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie(settings.V2_SESSION_COOKIE_NAME, path="/")
     return {"message": "Signed out."}
