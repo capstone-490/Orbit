@@ -1,9 +1,30 @@
 # Below 50% AI-generated code
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Literal
+from uuid import UUID
 
+from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus
 from app.domain.exceptions import InvalidTimeWindowError
+
+if TYPE_CHECKING:
+    from app.domain.entities import Meeting, Task
+
+FlagTargetType = Literal["organization", "identity"]
+
+
+@dataclass(frozen=True, slots=True)
+class AdvisorBookingLinkSummary:
+    id: UUID
+    public_token: str
+    title: str
+    meeting_type_slug: str
+    meeting_type_title: str
+    duration_minutes: int
+    expires_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,3 +131,57 @@ class DailyAvailabilitySummary:
     total_available_slots: int
     earliest_slot_start: datetime | None
     slots: tuple[BookableSlot, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MeetingListItem:
+    meeting: Meeting
+    client_display_name: str | None = None
+    client_onboarding_stage: OnboardingStage | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskListItem:
+    task: Task
+    client_display_name: str | None = None
+    client_last_contacted_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PriorityActionCandidate:
+    task_id: UUID
+    client_id: UUID
+    client_name: str
+    title: str
+    onboarding_stage: OnboardingStage | None
+    due_at: datetime
+    priority: TaskPriority
+    task_status: TaskStatus
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureFlagRecord:
+    name: str
+    enabled: bool
+    rollout_percent: int
+    salt: str = ""
+    description: str | None = None
+    updated_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureFlagOverride:
+    id: UUID
+    flag_name: str
+    target_type: FlagTargetType
+    target_id: UUID
+    enabled: bool
+    reason: str | None = None
+    updated_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FlagEvaluation:
+    name: str
+    enabled: bool  # True when caller receives treatment ("B")
+    variant: Literal["A", "B"]
