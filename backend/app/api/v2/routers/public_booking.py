@@ -1,4 +1,4 @@
-# Below 50% AI-generated code
+# 50% or more AI-generated code
 
 from __future__ import annotations
 

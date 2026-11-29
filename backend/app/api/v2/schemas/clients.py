@@ -41,6 +41,7 @@ class ClientCreateRequest(_ClientMutableFields):
 
 class ClientUpdateRequest(_ClientMutableFields):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    last_contacted_at: datetime | None = None
     status: ClientStatus | None = None
 
 
@@ -54,6 +55,7 @@ class ClientResponse(ResponseSchema):
     address: str | None
     date_of_birth: date | None
     age: int | None
+    last_contacted_at: datetime | None
     occupation: str | None
     onboarding_stage: OnboardingStage | None
     primary_advisor_membership_id: UUID | None
