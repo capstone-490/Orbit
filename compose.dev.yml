@@ -53,7 +53,8 @@ services:
         alembic -c /app/alembic.ini upgrade head &&
         python -m scripts.provision_db_credentials &&
         python -m scripts.load_feature_flags &&
-        python -m scripts.seed_db
+        python -m scripts.seed_db &&
+        python -m scripts.seed_db_v2
     restart: "no"
 
   frontend:

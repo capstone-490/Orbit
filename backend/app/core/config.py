@@ -1,3 +1,4 @@
+# Below 50% AI-generated code
 from functools import lru_cache
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -19,23 +20,23 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
+        validate_default=True,
     )
 
     TOGGLES_CONFIG_PATH: ClassVar[Path] = (
         Path(__file__).resolve().parents[2] / "config" / "feature_flags.json"
     )
 
-    CORS_ORIGINS: list[str] = [
-        "http://127.0.0.1:5173",
-    ]
+    CORS_ORIGINS: list[str] = ["http://127.0.0.1:5173"]
 
     ENVIRONMENT: Literal["local", "dev", "test", "staging", "production"] = "local"
     DEBUG: bool = False
     METRICS_ENABLED: bool = True
     ENABLE_DEBUG_ROUTES: bool = False
-    COOKIE_SECURE: bool = (
-        False  # Keep False on HTTP IP deployments; set True with HTTPS
-    )
+
+    COOKIE_SECURE: bool = False
+    V1_SESSION_COOKIE_NAME: str = "orbit_session"
+    V2_SESSION_COOKIE_NAME: str = "orbit_v2_session"
 
     SECRET_KEY: str = INSECURE_DEFAULT_SECRET
     ORBIT_AUTH_SECRET: str = ""
@@ -43,7 +44,7 @@ class Settings(BaseSettings):
 
     VITE_API_URL: str = "/api/v1"
     FRONTEND_URL: str = "http://127.0.0.1:5173"
-    BACKEND_URL: str
+    BACKEND_URL: str = "http://127.0.0.1:8001"
 
     # OAuth client downloaded from Google Cloud Console (never commit this file)
     GOOGLE_CLIENT_SECRETS_FILE: str = "credentials.json"
