@@ -5,7 +5,6 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
-import { MemoryRouter } from 'react-router-dom'
 import Clients from '../pages/Clients'
 import { API_BASE_URL } from '../services/AuthApi'
 
@@ -43,14 +42,6 @@ function renderClients() {
 function openForm() {
   fireEvent.click(screen.getByRole('button', { name: /add client/i }))
   return screen.getByRole('dialog', { name: /add new client/i })
-}
-
-function renderClients() {
-  return render(
-    <MemoryRouter>
-      <Clients />
-    </MemoryRouter>,
-  )
 }
 
 function ClientRoute() {
