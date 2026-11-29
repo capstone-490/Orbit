@@ -104,19 +104,21 @@ export default function AdvisorDashboard() {
     setSchedule(mapMeetingsToSchedule(meetingsData))
   }, [])
 
-  if (loading || !dashboardData) {
+  if (loading) {
     return <p role="status">Please wait</p>
   }
-
   if (error) {
     return <p role="alert">Could not load dashboard data: {error}</p>
+  }
+  if (!dashboardData) {
+    return <p role="alert">Could not load dashboard data.</p>
   }
 
   return (
     <main className="advisor-dashboard">
       <DashboardHeader />
       <DashboardSummary
-        dashboardSummaryData={dashboardData.dashboardSummaryData}
+        dashboardSummaryData={dashboardData.dashboardSummaryData ?? []}
         tasks={summaryTasks}
         schedule={schedule}
         clients={clients}
