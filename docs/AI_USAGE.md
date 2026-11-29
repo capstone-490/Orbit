@@ -136,10 +136,13 @@ This document specifies how AI tools, assistants, and generative models are util
 
 - Feature: stores the Google Calendar event ID and a hashed one-time manage
   token on v1 meetings, updates calendar invites when meetings move, and lets
-  clients view and reschedule through a public token link.
+  clients view and reschedule through a public token link. Booking confirmations
+  include the meeting time, Meet URL, and client manage link when an email
+  provider is configured.
 - Source files: the v1 meetings and Google Meet routers, request logging, the
   Alembic migration, `BookingApi.js`, `ManageBooking.jsx`, the booking
-  confirmation modal, and related date/time booking components.
+  confirmation modal, related date/time booking components, shared booking
+  email service, and local CORS configuration.
 - Test files: request logging, v1 meeting and Google integration tests, the
   real-database reschedule integration tests, and frontend Booking API/manage
   page tests.
@@ -150,3 +153,12 @@ This document specifies how AI tools, assistants, and generative models are util
   the compose.test PostgreSQL database. Frontend Biome checks on changed files,
   ESLint, production build, and all 370 Vitest tests passed. The repository-wide
   `pnpm check` still reports pre-existing formatting errors in unrelated files.
+- Advisor and client reschedules send the client an email after the database
+  transaction commits. Booking confirmations and reschedule notices share the
+  same sender and include the current Meet link and manage link when available.
+  When no email provider is configured, the service logs a warning without
+  logging the email body or secret manage token.
+- The shared email service is covered by added mock-based tests; delivery to an
+  actual inbox depends on valid local SMTP or Resend configuration. The local
+  CORS change was checked with a browser-origin preflight and advisor API call;
+  both returned success. Backend tests were not run in that pass.

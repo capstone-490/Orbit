@@ -7,6 +7,7 @@ from pydantic import BaseModel, field_validator
 from app.api.v1.routers.google_meet_integration import update_calendar_event_time
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
+from app.services.booking_emails import notify_client_rescheduled
 
 CONTINUING_SESSION_DURATION = timedelta(hours=1)
 
@@ -274,10 +275,10 @@ def reschedule_meeting(
         # Fetch only a meeting owned by the authenticated advisor.
         cur.execute(
             """
-            SELECT id, client_id, advisor_id, meeting_date,
-                   duration_minutes, completion_status, google_event_id
-            FROM t_meetings
-            WHERE id = %s AND advisor_id = %s
+            SELECT m.id, m.client_id, m.advisor_id, m.meeting_date,
+                   m.duration_minutes, m.completion_status, m.google_event_id
+            FROM t_meetings m
+            WHERE m.id = %s AND m.advisor_id = %s
             FOR UPDATE
             """,
             (meeting_id, advisor_id),
@@ -355,6 +356,9 @@ def reschedule_meeting(
         )
 
         updated = cur.fetchone()
+
+    # Send only after the transaction commits, so notice reflects saved state.
+    notify_client_rescheduled(meeting_id, payload.new_start, None)
 
     return {
         "id": updated[0],
