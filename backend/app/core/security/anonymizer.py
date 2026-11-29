@@ -236,7 +236,7 @@ class MaskingContext:
 
         matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
 
-        merged = []
+        merged: list[tuple[int, int, str]] = []
 
         for start, end, kind in matches:
             if merged and start < merged[-1][1]:
