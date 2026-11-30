@@ -1,94 +1,62 @@
-from unittest.mock import MagicMock, patch
+# 50% or more AI-generated code
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid7
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.deps import get_db
+from app.infrastructure.uow import SqlAlchemyUnitOfWork
 
 
-class TestGetDb:
-    @patch("app.dependencies.deps.SessionLocal")
-    def test_sets_empty_rls_context_without_header(self, mock_session_local):
-        """Missing organization header defaults to no tenant."""
-        db = MagicMock(spec=Session)
-        mock_session_local.return_value = db
+class TestSqlAlchemyUnitOfWork:
+    @pytest.mark.asyncio
+    async def test_sets_tenant_rls_context_and_closes_session(self) -> None:
+        session = MagicMock(spec=AsyncSession)
+        session.execute = AsyncMock()
+        session.rollback = AsyncMock()
+        session.close = AsyncMock()
+        session_factory = MagicMock(return_value=session)
 
-        generator = get_db()
+        org_id = uuid7()
+        mem_id = uuid7()
 
-        assert next(generator) is db
+        async with SqlAlchemyUnitOfWork(session_factory) as uow:
+            await uow.set_tenant_context(
+                org_id, actor_id=mem_id, actor_type="membership"
+            )
 
-        db.execute.assert_called_once()
+        session.execute.assert_awaited_once()
+        sql = str(session.execute.call_args.args[0])
+        assert "set_config" in sql
+        session.close.assert_awaited_once()
 
-        args, kwargs = db.execute.call_args
-
-        assert "set_config" in str(args[0])
-        assert "app.current_org_id" in str(args[0])
-        assert kwargs == {}
-
-        with pytest.raises(StopIteration):
-            next(generator)
-
-        db.close.assert_called_once()
-
-    @patch("app.dependencies.deps.SessionLocal")
-    def test_empty_organization_header_uses_default_context(self, mock_session_local):
-        """An empty organization header behaves like a missing header."""
-        db = MagicMock(spec=Session)
-        mock_session_local.return_value = db
-
-        generator = get_db(x_organization_id="")
-
-        assert next(generator) is db
-
-        args, kwargs = db.execute.call_args
-
-        assert "app.current_org_id" in str(args[0])
-        assert kwargs == {}
-
-        generator.close()
-
-        db.close.assert_called_once()
-
-    @patch("app.dependencies.deps.SessionLocal")
-    def test_session_closed_when_consumer_raises(self, mock_session_local):
-        """Session cleanup occurs when the consumer raises an exception."""
-        db = MagicMock(spec=Session)
-        mock_session_local.return_value = db
-
-        generator = get_db()
-
-        next(generator)
+    @pytest.mark.asyncio
+    async def test_session_rolls_back_and_closes_when_consumer_raises(self) -> None:
+        session = MagicMock(spec=AsyncSession)
+        session.execute = AsyncMock()
+        session.rollback = AsyncMock()
+        session.close = AsyncMock()
+        session_factory = MagicMock(return_value=session)
 
         with pytest.raises(RuntimeError, match="consumer failed"):
-            generator.throw(RuntimeError("consumer failed"))
+            async with SqlAlchemyUnitOfWork(session_factory):
+                raise RuntimeError("consumer failed")
 
-        db.close.assert_called_once()
+        session.rollback.assert_awaited_once()
+        session.close.assert_awaited_once()
 
-    @patch("app.dependencies.deps.SessionLocal")
-    def test_session_closed_when_rls_setup_fails(self, mock_session_local):
-        """Session is closed even if setting RLS context fails."""
-        db = MagicMock(spec=Session)
-        db.execute.side_effect = RuntimeError("database unavailable")
-        mock_session_local.return_value = db
-
-        generator = get_db(x_organization_id="org-123")
+    @pytest.mark.asyncio
+    async def test_session_closes_when_rls_setup_fails(self) -> None:
+        session = MagicMock(spec=AsyncSession)
+        session.execute = AsyncMock(side_effect=RuntimeError("database unavailable"))
+        session.rollback = AsyncMock()
+        session.close = AsyncMock()
+        session_factory = MagicMock(return_value=session)
 
         with pytest.raises(RuntimeError, match="database unavailable"):
-            next(generator)
+            async with SqlAlchemyUnitOfWork(session_factory) as uow:
+                await uow.set_tenant_context(uuid7())
 
-        db.close.assert_called_once()
-
-    @patch("app.dependencies.deps.SessionLocal")
-    def test_session_closed_exactly_once(self, mock_session_local):
-        """Normal generator exhaustion must not close the session twice."""
-        db = MagicMock(spec=Session)
-        mock_session_local.return_value = db
-
-        generator = get_db()
-
-        next(generator)
-
-        with pytest.raises(StopIteration):
-            next(generator)
-
-        db.close.assert_called_once()
+        session.close.assert_awaited_once()

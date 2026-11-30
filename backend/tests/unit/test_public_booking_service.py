@@ -116,6 +116,19 @@ class FakeScheduleRepository(AbstractScheduleRepository):
 
         return busy
 
+    async def ensure_advisor_defaults(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        display_name: str,
+        timezone: str,
+        now: datetime,
+        token_prefix: str | None = None,
+    ) -> list[str]:
+        return []
+
 
 class FakeBookingRepository(AbstractBookingRepository):
     def __init__(self) -> None:

@@ -1,11 +1,20 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
-from datetime import date, datetime
-from uuid import UUID
+import secrets
+from datetime import date, datetime, timedelta
+from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, or_, select, union_all
+from sqlalchemy import and_, func, insert, or_, select, union_all
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from app.domain.defaults import (
+    DEFAULT_BOOKING_LINK_TTL_DAYS,
+    DEFAULT_MEETING_TYPES,
+    DEFAULT_WORKDAYS,
+    DEFAULT_WORKING_BLOCKS,
+)
 from app.domain.entities import (
     AvailabilityOverride,
     AvailabilityRule,
@@ -261,3 +270,126 @@ class SqlAlchemyScheduleRepository(
             for row in rows
             if row["busy_range"] is not None
         ]
+
+    async def ensure_advisor_defaults(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        display_name: str,
+        timezone: str,
+        now: datetime,
+        token_prefix: str | None = None,
+    ) -> list[str]:
+        """Idempotently provision default meeting types, booking links, and weekday rules."""
+        tokens: list[str] = []
+        expires_at = now + timedelta(days=DEFAULT_BOOKING_LINK_TTL_DAYS)
+
+        # 1. Default meeting types + active public booking links
+        for spec in DEFAULT_MEETING_TYPES:
+            slug = spec["slug"]
+            stmt = (
+                pg_insert(mt)
+                .values(
+                    id=uuid7(),
+                    organization_id=organization_id,
+                    subscription_id=subscription_id,
+                    advisor_membership_id=advisor_membership_id,
+                    **spec,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        mt.c.organization_id,
+                        mt.c.advisor_membership_id,
+                        mt.c.slug,
+                    ]
+                )
+                .returning(mt.c.id)
+            )
+            mt_id = (await self._session.execute(stmt)).scalar_one_or_none()
+            if mt_id is None:
+                mt_id = (
+                    await self._session.execute(
+                        select(mt.c.id).where(
+                            mt.c.organization_id == organization_id,
+                            mt.c.advisor_membership_id == advisor_membership_id,
+                            mt.c.slug == slug,
+                        )
+                    )
+                ).scalar_one()
+
+            existing_token = (
+                await self._session.execute(
+                    select(pbl.c.public_token)
+                    .where(
+                        pbl.c.organization_id == organization_id,
+                        pbl.c.subscription_id == subscription_id,
+                        pbl.c.advisor_membership_id == advisor_membership_id,
+                        pbl.c.meeting_type_id == mt_id,
+                        pbl.c.is_active.is_(True),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+
+            if existing_token is not None:
+                tokens.append(str(existing_token))
+                continue
+
+            public_token = (
+                f"{token_prefix}-{slug}"
+                if token_prefix
+                else f"{slug}-{secrets.token_urlsafe(12)}"
+            )
+            await self._session.execute(
+                insert(pbl).values(
+                    id=uuid7(),
+                    organization_id=organization_id,
+                    subscription_id=subscription_id,
+                    organizer_membership_id=advisor_membership_id,
+                    advisor_membership_id=advisor_membership_id,
+                    meeting_type_id=mt_id,
+                    public_token=public_token,
+                    title=f"{spec['title']} — {display_name}",
+                    is_active=True,
+                    expires_at=expires_at,
+                )
+            )
+            tokens.append(public_token)
+
+        # 2. Recurring Mon-Fri working windows (09:00-12:00 & 13:00-17:00) only if none exist
+        existing_rules = (
+            await self._session.execute(
+                select(func.count())
+                .select_from(ar)
+                .where(
+                    ar.c.organization_id == organization_id,
+                    ar.c.advisor_membership_id == advisor_membership_id,
+                )
+            )
+        ).scalar_one()
+
+        if existing_rules == 0:
+            local_today = now.astimezone(ZoneInfo(timezone)).date()
+            await self._session.execute(
+                insert(ar),
+                [
+                    {
+                        "id": uuid7(),
+                        "organization_id": organization_id,
+                        "advisor_membership_id": advisor_membership_id,
+                        "day_of_week": dow,
+                        "start_time": start_t,
+                        "end_time": end_t,
+                        "timezone": timezone,
+                        "is_active": True,
+                        "valid_from": local_today,
+                        "valid_until": None,
+                    }
+                    for dow in DEFAULT_WORKDAYS
+                    for start_t, end_t in DEFAULT_WORKING_BLOCKS
+                ],
+            )
+
+        return tokens
