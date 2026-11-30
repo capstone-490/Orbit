@@ -5,8 +5,23 @@ export const BOOKING_TIME_ZONE = 'America/New_York'
 
 const mockAvailableTimes = ['09:30 AM', '10:30 AM', '11:15 AM', '01:30 PM', '02:45 PM', '04:00 PM']
 
-export const getAvailableTimes = async () => {
-  return mockAvailableTimes
+export async function getAvailableTimes(selectedDate, advisorId, duration = 45, token = null) {
+  if (!selectedDate) return mockAvailableTimes
+
+  const date = [
+    selectedDate.getFullYear(),
+    String(selectedDate.getMonth() + 1).padStart(2, '0'),
+    String(selectedDate.getDate()).padStart(2, '0'),
+  ].join('-')
+  const params = new URLSearchParams({ selected_date: date })
+  if (duration) params.set('duration_minutes', String(duration))
+  const path = token
+    ? `/google-meet-integration/manage/${encodeURIComponent(token)}/availability?${params}`
+    : `/google-meet-integration/availability/${advisorId}?${params}`
+  const response = await fetch(`${API_BASE_URL}${path}`)
+
+  if (!response.ok) throw new Error('Unable to load available times. Please try again.')
+  return response.json()
 }
 
 async function readErrorDetail(response) {
@@ -64,6 +79,37 @@ export async function bookMeeting(advisorId, booking) {
     throw error
   }
 
+  return response.json()
+}
+
+export async function getManagedBooking(token) {
+  const response = await fetch(
+    `${API_BASE_URL}/google-meet-integration/manage/${encodeURIComponent(token)}`,
+  )
+  if (!response.ok) throw new Error('This booking link is invalid or no longer available.')
+  return response.json()
+}
+
+export async function rescheduleManagedBooking(token, newStart) {
+  const response = await fetch(
+    `${API_BASE_URL}/google-meet-integration/manage/${encodeURIComponent(token)}/reschedule`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ new_start: newStart }),
+    },
+  )
+  if (!response.ok) {
+    const detail = response.status === 409 ? await readErrorDetail(response) : null
+    const error = new Error(
+      detail ??
+        (response.status === 404
+          ? 'This booking link is invalid or no longer available.'
+          : 'Unable to reschedule this meeting. Please try again.'),
+    )
+    error.status = response.status
+    throw error
+  }
   return response.json()
 }
 

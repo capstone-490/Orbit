@@ -1,3 +1,4 @@
+# Below 50% AI-generated
 """Tests for the email delivery service."""
 
 from unittest.mock import MagicMock
@@ -53,13 +54,18 @@ def test_send_email_logs_resend_success(email_settings, monkeypatch, caplog):
 
 def test_send_email_handles_resend_failure(email_settings, monkeypatch, caplog):
     monkeypatch.setattr(email_service.settings, "RESEND_API_KEY", "test-key")
-    send = MagicMock(side_effect=RuntimeError("Resend unavailable"))
+    send = MagicMock(
+        side_effect=email_service.resend.exceptions.ValidationError(
+            "Resend unavailable", "ValidationError", 400
+        )
+    )
     monkeypatch.setattr(email_service.resend.Emails, "send", send)
 
     with caplog.at_level("ERROR"):
         email_service.send_email("user@example.com", "Subject", "Body")
 
     assert "Failed to send email through Resend" in caplog.text
+    assert "Resend unavailable" not in caplog.text
 
 
 def test_send_email_uses_smtp_with_authentication(email_settings, monkeypatch):
@@ -107,7 +113,7 @@ def test_send_email_handles_smtp_failure(email_settings, monkeypatch, caplog):
     monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
 
     smtp = MagicMock()
-    smtp.__enter__.side_effect = RuntimeError("SMTP unavailable")
+    smtp.__enter__.side_effect = email_service.smtplib.SMTPException("SMTP unavailable")
 
     monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp))
 
@@ -115,16 +121,24 @@ def test_send_email_handles_smtp_failure(email_settings, monkeypatch, caplog):
         email_service.send_email("user@example.com", "Subject", "Body")
 
     assert "Failed to send email through SMTP" in caplog.text
+    assert "SMTP unavailable" not in caplog.text
 
 
-def test_send_email_uses_local_fallback(email_settings, caplog):
+def test_send_email_local_fallback_does_not_log_message_contents(
+    email_settings, caplog
+):
+    recipient = "client@example.com\r\nERROR forged log entry"
+    subject = "Sensitive subject"
+    body = "Secret manage token: do-not-log-this"
+
     with caplog.at_level("WARNING"):
-        email_service.send_email("user@example.com", "Subject", "Body")
+        email_service.send_email(recipient, subject, body)
 
     assert "No email provider configured" in caplog.text
-    assert "user@example.com" in caplog.text
-    assert "Subject" in caplog.text
-    assert "Body" in caplog.text
+    assert recipient not in caplog.text
+    assert "forged log entry" not in caplog.text
+    assert subject not in caplog.text
+    assert "do-not-log-this" not in caplog.text
 
 
 def test_send_email_prefers_resend_over_smtp(email_settings, monkeypatch):
@@ -141,3 +155,33 @@ def test_send_email_prefers_resend_over_smtp(email_settings, monkeypatch):
 
     resend_send.assert_called_once()
     smtp_constructor.assert_not_called()
+
+
+def test_send_email_falls_back_to_smtp_after_resend_failure(
+    email_settings, monkeypatch, caplog
+):
+    monkeypatch.setattr(email_service.settings, "RESEND_API_KEY", "test-key")
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(email_service.settings, "SMTP_USERNAME", "test-user")
+    monkeypatch.setattr(email_service.settings, "SMTP_PASSWORD", "test-password")
+    monkeypatch.setattr(
+        email_service.resend.Emails,
+        "send",
+        MagicMock(
+            side_effect=email_service.resend.exceptions.ValidationError(
+                "Resend rejected sender", "ValidationError", 400
+            )
+        ),
+    )
+
+    smtp = MagicMock()
+    smtp_context = MagicMock()
+    smtp.__enter__.return_value = smtp_context
+    monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp))
+
+    with caplog.at_level("WARNING"):
+        email_service.send_email("user@example.com", "Subject", "Body")
+
+    smtp_context.login.assert_called_once_with("test-user", "test-password")
+    smtp_context.send_message.assert_called_once()
+    assert "Trying configured SMTP fallback" in caplog.text

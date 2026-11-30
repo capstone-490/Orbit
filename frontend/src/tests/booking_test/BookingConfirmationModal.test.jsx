@@ -6,7 +6,7 @@ import BookingConfirmationModal from '../../components/booking/BookingConfirmati
 afterEach(cleanup)
 
 describe('BookingConfirmationModal', () => {
-  const renderModal = (onDone = vi.fn()) => {
+  const renderModal = (onDone = vi.fn(), rescheduleToken = null) => {
     render(
       <BookingConfirmationModal
         meetingName="Tax Education"
@@ -15,6 +15,7 @@ describe('BookingConfirmationModal', () => {
         selectedTime="10:30 AM"
         advisorName="Nayiri Saba"
         email="daniel@example.com"
+        rescheduleToken={rescheduleToken}
         onDone={onDone}
       />,
     )
@@ -44,5 +45,14 @@ describe('BookingConfirmationModal', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
 
     expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the client the private manage booking link', () => {
+    renderModal(vi.fn(), 'one-time-secret')
+
+    expect(screen.getByRole('link', { name: 'Manage this booking' })).toHaveAttribute(
+      'href',
+      '/manage-booking/one-time-secret',
+    )
   })
 })

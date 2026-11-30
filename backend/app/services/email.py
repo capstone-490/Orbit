@@ -1,3 +1,4 @@
+# Below 50% AI-generated
 import logging
 import smtplib
 from email.message import EmailMessage
@@ -7,14 +8,15 @@ import resend
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+_SMTP_DELIVERY_ERRORS = (smtplib.SMTPException, OSError, ValueError)
 
 
 def send_email(to: str, subject: str, body: str) -> None:
     """Send an email using Resend or SMTP.
 
     Resend is preferred when RESEND_API_KEY is configured.
-    SMTP is used as a fallback when Resend is not configured.
-    If neither is configured, log the message for local development.
+    SMTP is used as a fallback when Resend is unavailable or rejects a message.
+    If neither is configured, log a warning without recording message contents.
     """
     # Prefer Resend when an API key is available.
     if settings.RESEND_API_KEY:
@@ -29,13 +31,15 @@ def send_email(to: str, subject: str, body: str) -> None:
                     "text": body,
                 }
             )
-            logger.info("Email accepted by Resend. Recipient: %s", to)
-        except Exception:
-            logger.exception("Failed to send email through Resend to %s", to)
+            logger.info("Email accepted by Resend.")
+            return
+        except resend.exceptions.ResendError:
+            logger.error("Failed to send email through Resend.")
+            if not settings.SMTP_HOST:
+                return
+            logger.warning("Trying configured SMTP fallback after Resend failed.")
 
-        return
-
-    # Use SMTP if Resend is not configured.
+    # Use SMTP when Resend is unavailable or not configured.
     if settings.SMTP_HOST:
         message = EmailMessage()
         message["From"] = settings.SMTP_FROM
@@ -51,17 +55,14 @@ def send_email(to: str, subject: str, body: str) -> None:
             ) as smtp:
                 smtp.starttls()
                 if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
-                    smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                    smtp_password = "".join(settings.SMTP_PASSWORD.split())
+                    smtp.login(settings.SMTP_USERNAME, smtp_password)
                 smtp.send_message(message)
-        except Exception:
-            logger.exception("Failed to send email through SMTP to %s", to)
+            logger.info("Email accepted by SMTP.")
+        except _SMTP_DELIVERY_ERRORS:
+            logger.error("Failed to send email through SMTP.")
 
         return
 
-    # Local development fallback.
-    logger.warning(
-        "No email provider configured. Email to %s:\n%s\n%s",
-        to,
-        subject,
-        body,
-    )
+    # Never write HTTP-controlled email data or secret links into application logs.
+    logger.warning("No email provider configured; email was not sent.")

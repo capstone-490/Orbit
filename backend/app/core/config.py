@@ -1,6 +1,7 @@
+# Below 50% AI-generated
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import PostgresDsn, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,8 +22,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    TOGGLES_CONFIG_PATH: ClassVar[Path] = (
+        Path(__file__).resolve().parents[2] / "config" / "feature_flags.json"
+    )
+
     CORS_ORIGINS: list[str] = [
         "http://127.0.0.1:5173",
+        "http://localhost:5173",
     ]
 
     ENVIRONMENT: Literal["local", "dev", "test", "staging", "production"] = "local"
