@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.routers import (
     advisor_registrations,
     advisors,
+    client_presentations,
     clients,
     debug,
     feature_flags,
@@ -21,6 +22,7 @@ router = APIRouter()
 router.include_router(advisor_registrations.router)
 router.include_router(advisors.router)
 router.include_router(clients.router)
+router.include_router(client_presentations.router)
 router.include_router(feature_flags.router)
 router.include_router(google_meet_integration.router)
 router.include_router(google_meet_integration.public_router)
