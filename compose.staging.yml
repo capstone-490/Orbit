@@ -1,0 +1,25 @@
+
+# Staging configuration: runs database migrations and provisions the database
+# before loading deterministic synthetic data.
+#
+# Usage:
+#   docker compose -f compose.yml -f compose.staging.yml up -d --build
+#
+# Requirements:
+#   - Set ENVIRONMENT=staging in the .env file.
+#   - Production environments are not permitted to run synthetic seeding.
+services:
+  migration:
+    build:
+      target: dev # Faker is a dev dependency; the runtime image lacks it
+    command:
+      - sh
+      - -c
+      - >-
+        if [ "$${ENVIRONMENT:-}" != "staging" ]; then
+        echo "compose.staging.yml requires ENVIRONMENT=staging (got '$${ENVIRONMENT:-unset}')" >&2;
+        exit 1; fi &&
+        alembic -c /app/alembic.ini upgrade head &&
+        python -m scripts.provision_db_credentials &&
+        python -m scripts.load_feature_flags &&
+        python -m scripts.seed_db --synthetic --allow-staging --skip-if-present

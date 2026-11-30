@@ -1,11 +1,20 @@
+import argparse
+import asyncio
 import logging
 import sys
+from collections.abc import Sequence
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.dependencies.db import SessionLocal
+from scripts.synthetic.writer import (
+    SeedingNotAllowedError,
+    SyntheticDataAlreadyPresentError,
+    SyntheticSeedFailedError,
+    seed_synthetic_database,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -468,10 +477,129 @@ def seed_data(db: Session) -> None:
     )
 
 
-def main() -> None:
+def positive_int(value: str) -> int:
+    """argparse type: an integer >= 1."""
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
+    return number
+
+
+def non_negative_int(value: str) -> int:
+    """argparse type: an integer >= 0."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"cannot be negative, got {number}")
+    return number
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m scripts.seed_db",
+        description=(
+            "Seed the database with fictional data. Without --synthetic, adds "
+            "the legacy demo clients for the single existing advisor."
+        ),
+    )
+    parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="Generate deterministic synthetic data in the multi-tenant schema.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed; the same seed always produces the same data (default: 42).",
+    )
+    parser.add_argument(
+        "--organizations",
+        type=positive_int,
+        default=2,
+        help="Number of organizations (default: 2).",
+    )
+    parser.add_argument(
+        "--advisors-per-org",
+        type=positive_int,
+        default=3,
+        help="Advisors in each organization (default: 3).",
+    )
+    parser.add_argument(
+        "--clients-per-advisor",
+        type=non_negative_int,
+        default=5,
+        help="Clients assigned to each advisor (default: 5).",
+    )
+    parser.add_argument(
+        "--allow-staging",
+        action="store_true",
+        help="Permit synthetic seeding when ENVIRONMENT=staging.",
+    )
+    parser.add_argument(
+        "--skip-if-present",
+        action="store_true",
+        help="Exit 0 instead of 1 if synthetic data is already seeded "
+        "(for deploys that run the seed on every start).",
+    )
+    return parser
+
+
+def run_synthetic_seed(args: argparse.Namespace) -> int:
+    """Seed synthetic data and return the process exit code."""
+    try:
+        counts = asyncio.run(
+            seed_synthetic_database(
+                allow_staging=args.allow_staging,
+                seed=args.seed,
+                organizations=args.organizations,
+                advisors_per_org=args.advisors_per_org,
+                clients_per_advisor=args.clients_per_advisor,
+            )
+        )
+    except SeedingNotAllowedError as exc:
+        # Same behaviour as the production skip: not an error for Compose.
+        logger.warning("Skipping synthetic seed: %s", exc)
+        return 0
+    except SyntheticDataAlreadyPresentError as exc:
+        if args.skip_if_present:
+            logger.info("Synthetic data already present; skipping seed.")
+            return 0
+        logger.error("%s", exc)
+        return 1
+    except SyntheticSeedFailedError as exc:
+        logger.error("%s", exc)
+        return 1
+    except ValueError as exc:
+        # Generator limits (e.g. MAX_GENERATED_CLIENTS) that argparse
+        # cannot check per-flag, since they depend on combined options.
+        logger.error("Invalid synthetic seed options: %s", exc)
+        return 1
+
+    logger.info("Seeded synthetic data (seed=%d): %s", args.seed, counts)
+    return 0
+
+
+def main(argv: Sequence[str] = ()) -> None:
+    """Entry point.
+
+    argv defaults to no arguments (legacy demo seed), so calling main()
+    from tests never parses pytest's sys.argv. The __main__ block passes
+    the real command-line arguments.
+    """
     if settings.ENVIRONMENT == "production":
         logger.warning("Skipping seed_db: refusing to seed in production environment.")
         sys.exit(0)
+
+    args = build_parser().parse_args(argv)
+
+    if args.synthetic:
+        logger.info(
+            "Seeding synthetic data for environment '%s'...", settings.ENVIRONMENT
+        )
+        exit_code = run_synthetic_seed(args)
+        if exit_code != 0:
+            sys.exit(exit_code)
+        return
 
     logger.info("Seeding database for environment '%s'...", settings.ENVIRONMENT)
 
@@ -481,4 +609,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
