@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL, withAuthCredentials } from '../../services/AuthApi'
 
 const emptyExpense = () => ({
@@ -47,6 +47,47 @@ function ClientSnapshot({ client }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const nextTemporaryId = useRef(0)
+
+  const applySnapshot = useCallback((snapshot) => {
+    setExpenses(
+      snapshot.expenses.map(({ id, description, amount, frequency }) => ({
+        id,
+        description,
+        amount: String(amount),
+        frequency,
+      })),
+    )
+    setIncome(
+      snapshot.income.map(({ id, description, amount, frequency }) => ({
+        id,
+        description,
+        amount: String(amount),
+        frequency,
+      })),
+    )
+    setAssets(
+      snapshot.assets.map(({ id, description, value }) => ({
+        id,
+        description,
+        value: String(value),
+      })),
+    )
+    setDebts(
+      snapshot.debts.map(({ id, description, balance, interest_rate }) => ({
+        id,
+        description,
+        balance: String(balance),
+        interest_rate: String(interest_rate),
+      })),
+    )
+    setTotals(snapshot.totals)
+  }, [])
+
+  const addEntry = (setEntries, createEntry) => {
+    const id = `new-${nextTemporaryId.current++}`
+    setEntries((current) => [...current, { ...createEntry(), id }])
+  }
 
   useEffect(() => {
     let active = true
@@ -60,45 +101,7 @@ function ClientSnapshot({ client }) {
         if (!response.ok) throw new Error('Unable to load the financial snapshot.')
         const snapshot = await response.json()
         if (!active) return
-        setExpenses(
-          snapshot.expenses.map(({ id, description, amount, frequency }) => ({
-            id,
-            description,
-            amount: String(amount),
-            frequency,
-          })),
-        )
-        setIncome(
-          snapshot.income.map(({ id, description, amount, frequency }) => ({
-            id,
-            description,
-            amount: String(amount),
-            frequency,
-          })),
-        )
-        setAssets(
-          snapshot.assets.map(({ id, description, value }) => ({
-            id,
-            description,
-            value: String(value),
-          })),
-        )
-        setDebts(
-          snapshot.debts.map(({ id, description, balance, interest_rate }) => ({
-            id,
-            description,
-            balance: String(balance),
-            interest_rate: String(interest_rate),
-          })),
-        )
-        setTotals({
-          expenses: snapshot.totals.expenses,
-          income: snapshot.totals.income,
-          revenue: snapshot.totals.revenue,
-          assets: snapshot.totals.assets,
-          debts: snapshot.totals.debts,
-          net_worth: snapshot.totals.net_worth,
-        })
+        applySnapshot(snapshot)
       } catch (fetchError) {
         if (active) setError(fetchError.message)
       } finally {
@@ -110,7 +113,7 @@ function ClientSnapshot({ client }) {
     return () => {
       active = false
     }
-  }, [client.id])
+  }, [client.id, applySnapshot])
 
   const updateExpense = (id, field, value) => {
     setExpenses((current) =>
@@ -235,45 +238,7 @@ function ClientSnapshot({ client }) {
       }
 
       const snapshot = await response.json()
-      setExpenses(
-        snapshot.expenses.map(({ id, description, amount, frequency }) => ({
-          id,
-          description,
-          amount: String(amount),
-          frequency,
-        })),
-      )
-      setIncome(
-        snapshot.income.map(({ id, description, amount, frequency }) => ({
-          id,
-          description,
-          amount: String(amount),
-          frequency,
-        })),
-      )
-      setAssets(
-        snapshot.assets.map(({ id, description, value }) => ({
-          id,
-          description,
-          value: String(value),
-        })),
-      )
-      setDebts(
-        snapshot.debts.map(({ id, description, balance, interest_rate }) => ({
-          id,
-          description,
-          balance: String(balance),
-          interest_rate: String(interest_rate),
-        })),
-      )
-      setTotals({
-        expenses: snapshot.totals.expenses,
-        income: snapshot.totals.income,
-        revenue: snapshot.totals.revenue,
-        assets: snapshot.totals.assets,
-        debts: snapshot.totals.debts,
-        net_worth: snapshot.totals.net_worth,
-      })
+      applySnapshot(snapshot)
       setSuccess('Financial snapshot saved.')
     } catch (saveError) {
       setError(saveError.message)
@@ -318,7 +283,7 @@ function ClientSnapshot({ client }) {
           <button
             type="button"
             className="client-save-button"
-            onClick={() => setIncome((current) => [...current, emptyIncome()])}
+            onClick={() => addEntry(setIncome, emptyIncome)}
           >
             Add income
           </button>
@@ -397,7 +362,7 @@ function ClientSnapshot({ client }) {
           <button
             type="button"
             className="client-save-button"
-            onClick={() => setExpenses((current) => [...current, emptyExpense()])}
+            onClick={() => addEntry(setExpenses, emptyExpense)}
           >
             Add expense
           </button>
@@ -472,7 +437,7 @@ function ClientSnapshot({ client }) {
           <button
             type="button"
             className="client-save-button"
-            onClick={() => setAssets((current) => [...current, emptyAsset()])}
+            onClick={() => addEntry(setAssets, emptyAsset)}
           >
             Add asset
           </button>
@@ -531,7 +496,7 @@ function ClientSnapshot({ client }) {
           <button
             type="button"
             className="client-save-button"
-            onClick={() => setDebts((current) => [...current, emptyDebt()])}
+            onClick={() => addEntry(setDebts, emptyDebt)}
           >
             Add debt
           </button>

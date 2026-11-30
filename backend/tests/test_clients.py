@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -177,6 +178,89 @@ def test_snapshot_expense_validation_and_period_totals():
         "debts": {"total": Decimal("0.00")},
         "net_worth": Decimal("0.00"),
     }
+
+
+@pytest.mark.parametrize(
+    "model,fields",
+    [
+        (clients.ClientIncomeInput, {"amount": 10, "frequency": "weekly"}),
+        (clients.ClientAssetInput, {"value": 10}),
+        (clients.ClientDebtInput, {"balance": 10, "interest_rate": 0}),
+    ],
+)
+def test_snapshot_item_descriptions_are_trimmed_and_not_blank(model, fields):
+    assert model(description="  Item  ", **fields).description == "Item"
+    with pytest.raises(ValueError):
+        model(description="  ", **fields)
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_financial_snapshot_reads_all_categories(mock_db, replace):
+    rows = {
+        "t_client_expenses": (
+            ("id", "description", "amount", "frequency"),
+            (1, "Rent", Decimal(10), "monthly"),
+        ),
+        "t_client_income": (
+            ("id", "description", "amount", "frequency"),
+            (2, "Salary", Decimal(100), "weekly"),
+        ),
+        "t_client_assets": (("id", "description", "value"), (3, "House", Decimal(500))),
+        "t_client_debts": (
+            ("id", "description", "balance", "interest_rate"),
+            (4, "Loan", Decimal(50), Decimal(2)),
+        ),
+    }
+
+    def execute(query, params):
+        if query.lstrip().startswith("SELECT id, description"):
+            for table, (columns, row) in rows.items():
+                if f"FROM {table} " in " ".join(query.split()):
+                    mock_db.description = [
+                        SimpleNamespace(name=name) for name in columns
+                    ]
+                    mock_db.fetchall.return_value = [row]
+                    break
+
+    mock_db.execute.side_effect = execute
+    mock_db.fetchone.return_value = (1,)
+    advisor = {"id": 2}
+    if replace:
+        snapshot = clients.ClientFinancialSnapshotInput(
+            expenses=[{"description": "Rent", "amount": 10, "frequency": "monthly"}],
+            income=[{"description": "Salary", "amount": 100, "frequency": "weekly"}],
+            assets=[{"description": "House", "value": 500}],
+            debts=[{"description": "Loan", "balance": 50, "interest_rate": 2}],
+        )
+        result = clients.replace_client_financial_snapshot(1, snapshot, advisor)
+        statements = [call.args[0] for call in mock_db.execute.call_args_list]
+        for table in rows:
+            assert any(f"DELETE FROM {table}" in statement for statement in statements)
+            assert any(f"INSERT INTO {table}" in statement for statement in statements)
+    else:
+        result = clients.get_client_financial_snapshot(1, advisor)
+
+    assert result["expenses"][0]["description"] == "Rent"
+    assert result["income"][0]["description"] == "Salary"
+    assert result["assets"][0]["value"] == Decimal(500)
+    assert result["debts"][0]["interest_rate"] == Decimal(2)
+    assert result["totals"]["net_worth"] == Decimal("450.00")
+    assert result["totals"]["income"]["annual_total"] == Decimal("5200.00")
+    assert result["totals"]["revenue"]["annual_total"] == Decimal("5080.00")
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_financial_snapshot_rejects_missing_client(mock_db, replace):
+    mock_db.fetchone.return_value = None
+    with pytest.raises(clients.HTTPException) as error:
+        if replace:
+            clients.replace_client_financial_snapshot(
+                999, clients.ClientFinancialSnapshotInput(), {"id": 2}
+            )
+        else:
+            clients.get_client_financial_snapshot(999, {"id": 2})
+    assert error.value.status_code == 404
+    mock_db.execute.assert_called_once()
 
 
 def test_replace_client_financial_snapshot(client, mock_db):
