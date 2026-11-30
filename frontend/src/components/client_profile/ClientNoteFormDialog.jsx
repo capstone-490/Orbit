@@ -57,7 +57,7 @@ function ClientNoteFormDialog({
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
           placeholder="e.g. Meeting preparation"
-          maxLength={150}
+          maxLength={200}
           disabled={saving}
         />
 

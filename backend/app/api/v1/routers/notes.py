@@ -195,7 +195,9 @@ def update_client_note(
 
         version_number = cur.fetchone()[0]
 
-        # Archive the previous version.
+        # edited_by identifies the advisor whose edit caused
+        # this previous version to be archived, not the
+        # original author of the archived version.
         cur.execute(
             """
             INSERT INTO t_note_history (
@@ -203,7 +205,7 @@ def update_client_note(
                 title,
                 content,
                 version_number,
-                edited_by,
+                edited_by, 
                 version_updated_at
             )
             VALUES (
