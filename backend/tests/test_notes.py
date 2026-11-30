@@ -1,4 +1,7 @@
-# AI assistance used; tests require local validation.
+# Substantial AI assistance used.
+# AI was used to assist with unit test development, test scenarios,
+# database assertions, authorization checks, and error handling.
+# The test cases were reviewed and adapted by me.
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock

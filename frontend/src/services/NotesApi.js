@@ -1,3 +1,8 @@
+// Substantial AI assistance used.
+// AI was used to assist with API service development, authenticated HTTP
+// requests, note editing, version history retrieval, deletion,
+// and response error handling.
+// The implementation was reviewed and adapted by me.
 import { API_BASE_URL, withAuthCredentials } from './AuthApi'
 
 export async function getClientNotes(clientId) {

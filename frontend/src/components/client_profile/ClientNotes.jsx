@@ -1,3 +1,9 @@
+// Substantial AI assistance used.
+// AI was used to assist with React component development, state management,
+// note editing, version history, deletion confirmation dialogs,
+// API integration, accessibility, and error handling.
+// The implementation was reviewed, adapted, and manually tested by me.
+
 import { useEffect, useRef, useState } from 'react'
 import {
   createClientNote,

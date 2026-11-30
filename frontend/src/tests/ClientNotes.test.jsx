@@ -1,3 +1,8 @@
+// Substantial AI assistance used.
+// AI was used to assist with React component testing, API mocking,
+// user interaction scenarios, asynchronous state management,
+// and error handling tests.
+// The test cases were reviewed and adapted by me.
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

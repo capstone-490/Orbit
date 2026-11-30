@@ -1,4 +1,7 @@
-# AI assistance used; implementation requires backend test validation.
+# Substantial AI assistance used.
+# AI was used to assist with API endpoint development, SQL queries,
+# note editing, version history, deletion, validation, and error handling.
+# The implementation was reviewed, adapted, and manually tested by me.
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
