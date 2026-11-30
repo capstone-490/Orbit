@@ -76,6 +76,12 @@ def upgrade() -> None:
             name="ck_t_note_history_version",
         ),
     )
+
+    # These roles correspond to the application runtime
+    # and automated test environments.
+    # Restrict their permissions to preserve append-only
+    # note history.
+
     # Preserve historical versions by restricting application roles.
     for role in ("orbit_app", "orbit_test"):
         op.execute(f"""
