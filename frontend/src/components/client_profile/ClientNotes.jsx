@@ -489,8 +489,8 @@ function ClientNotesContent({ client, clientId }) {
         </div>
 
         <p>
-          Are you sure you want to delete "{noteToDelete?.title}"? This note and its version history will be permanently deleted.
-  This action cannot be undone.
+          Are you sure you want to delete "{noteToDelete?.title}"? This note and its version history
+          will be permanently deleted. This action cannot be undone.
         </p>
 
         {deleteError && (
