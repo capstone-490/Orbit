@@ -6,6 +6,9 @@ import { useFeatureFlag } from '../context/useFeatureFlags'
 
 vi.mock('../context/useFeatureFlags', () => ({
   useFeatureFlag: vi.fn(),
+  useFeatureFlags: vi.fn(() => ({
+    switching: false,
+  })),
 }))
 
 const V1 = () => <div>Workspace V1</div>
