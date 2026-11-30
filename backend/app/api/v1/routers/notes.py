@@ -1,5 +1,5 @@
 # AI assistance used; implementation requires backend test validation.
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.auth import get_current_advisor
@@ -305,3 +305,39 @@ def get_client_note_history(
         rows = cur.fetchall()
 
     return [dict(zip(columns, row)) for row in rows]
+
+
+@router.delete("/{client_id}/notes/{note_id}", status_code=204)
+def delete_client_note(
+    client_id: int,
+    note_id: int,
+    advisor: dict[str, int] = Depends(get_current_advisor),
+):
+    """Delete a client note and its associated version history."""
+
+    with (
+        get_connection(str(advisor["id"]), "Advisor") as conn,
+        conn.cursor() as cur,
+    ):
+        verify_client_access(cur, client_id, advisor["id"])
+
+        cur.execute(
+            """
+            DELETE FROM t_notes
+            WHERE id = %(note_id)s
+              AND client_id = %(client_id)s
+            RETURNING id
+            """,
+            {
+                "note_id": note_id,
+                "client_id": client_id,
+            },
+        )
+
+        if cur.fetchone() is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Note not found.",
+            )
+
+    return Response(status_code=204)
