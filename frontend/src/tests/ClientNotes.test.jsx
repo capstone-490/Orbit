@@ -10,6 +10,7 @@ import '@testing-library/jest-dom/vitest'
 import ClientNotes from '../components/client_profile/ClientNotes'
 import {
   createClientNote,
+  deleteClientNote,
   getClientNoteHistory,
   getClientNotes,
   updateClientNote,
@@ -20,6 +21,7 @@ vi.mock('../services/NotesApi', () => ({
   createClientNote: vi.fn(),
   updateClientNote: vi.fn(),
   getClientNoteHistory: vi.fn(),
+  deleteClientNote: vi.fn(),
 }))
 
 const client = {
@@ -81,6 +83,18 @@ async function openEditNoteDialog(note = existingNote) {
   })
 }
 
+async function openDeleteNoteDialog(note = existingNote) {
+  const button = await screen.findByRole('button', {
+    name: `Delete ${note.title}`,
+  })
+
+  fireEvent.click(button)
+
+  return screen.getByRole('dialog', {
+    name: 'Delete Note',
+  })
+}
+
 async function openNoteHistoryDialog(note = editedNote) {
   const button = await screen.findByRole('button', {
     name: `View History for ${note.title}`,
@@ -108,6 +122,7 @@ beforeEach(() => {
   createClientNote.mockResolvedValue(newNote)
   updateClientNote.mockResolvedValue(editedNote)
   getClientNoteHistory.mockResolvedValue([firstVersion])
+  deleteClientNote.mockResolvedValue(undefined)
 
   Object.defineProperty(dialogPrototype, 'showModal', {
     configurable: true,
@@ -1344,5 +1359,150 @@ describe('US 40 - Dialog cancellation', () => {
     expect(within(reopenedDialog).getByText(secondVersion.content)).toBeInTheDocument()
 
     expect(within(reopenedDialog).queryByText(firstVersion.content)).not.toBeInTheDocument()
+  })
+})
+describe('US 40 - Deleting client notes', () => {
+  it('opens the deletion confirmation dialog', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    expect(dialog).toHaveAttribute('open')
+    expect(dialog).toHaveTextContent(existingNote.title)
+    expect(dialog).toHaveTextContent('permanently deleted')
+    expect(deleteClientNote).not.toHaveBeenCalled()
+  })
+
+  it('cancels deletion without removing the note', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Cancel',
+      }),
+    )
+
+    expect(dialog).not.toHaveAttribute('open')
+    expect(deleteClientNote).not.toHaveBeenCalled()
+    expect(screen.getByText(existingNote.title)).toBeInTheDocument()
+  })
+
+  it('deletes a note after confirmation', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Delete Note',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(deleteClientNote).toHaveBeenCalledWith(1, existingNote.id)
+      expect(dialog).not.toHaveAttribute('open')
+    })
+
+    expect(screen.queryByText(existingNote.title)).not.toBeInTheDocument()
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
+  })
+})
+
+describe('US 40 - Note deletion behavior', () => {
+  it('removes only the selected note', async () => {
+    getClientNotes.mockResolvedValue([newNote, existingNote])
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog(existingNote)
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Delete Note',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByText(existingNote.title)).not.toBeInTheDocument()
+    })
+
+    expect(screen.getByText(newNote.title)).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('1 note · Newest first')).toBeInTheDocument()
+  })
+
+  it('displays an error when deletion fails', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    deleteClientNote.mockRejectedValue(new Error('Unable to delete client note.'))
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Delete Note',
+      }),
+    )
+
+    expect(await within(dialog).findByText('Unable to delete client note.')).toBeInTheDocument()
+
+    expect(dialog).toHaveAttribute('open')
+
+    expect(
+      screen.getByRole('heading', {
+        name: existingNote.title,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('disables controls while deleting a note', async () => {
+    let resolveDelete
+
+    getClientNotes.mockResolvedValue([existingNote])
+
+    deleteClientNote.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveDelete = resolve
+      }),
+    )
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Delete Note',
+      }),
+    )
+
+    expect(
+      within(dialog).getByRole('button', {
+        name: 'Deleting...',
+      }),
+    ).toBeDisabled()
+
+    expect(
+      within(dialog).getByRole('button', {
+        name: 'Cancel',
+      }),
+    ).toBeDisabled()
+
+    await act(async () => {
+      resolveDelete()
+    })
+
+    expect(dialog).not.toHaveAttribute('open')
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
   })
 })

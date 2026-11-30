@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE_URL } from '../services/AuthApi'
 import {
   createClientNote,
+  deleteClientNote,
   getClientNoteHistory,
   getClientNotes,
   updateClientNote,
@@ -238,5 +239,39 @@ describe('getClientNoteHistory', () => {
     fetch.mockRejectedValue(new TypeError('Network unavailable'))
 
     await expect(getClientNoteHistory(1, 1)).rejects.toThrow('Network unavailable')
+  })
+})
+
+describe('deleteClientNote', () => {
+  it('sends a DELETE request with credentials', async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      status: 204,
+    })
+
+    await expect(deleteClientNote(1, 1)).resolves.toBeUndefined()
+
+    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes/1`, {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+  })
+
+  it.each([401, 403, 404, 500])(
+    'throws when deleting a note fails with status %s',
+    async (status) => {
+      fetch.mockResolvedValue({
+        ok: false,
+        status,
+      })
+
+      await expect(deleteClientNote(1, 1)).rejects.toThrow('Unable to delete client note.')
+    },
+  )
+
+  it('propagates network failures', async () => {
+    fetch.mockRejectedValue(new TypeError('Network unavailable'))
+
+    await expect(deleteClientNote(1, 1)).rejects.toThrow('Network unavailable')
   })
 })
