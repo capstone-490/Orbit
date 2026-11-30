@@ -60,3 +60,16 @@ export async function getClientNoteHistory(clientId, noteId) {
 
   return response.json()
 }
+
+export async function deleteClientNote(clientId, noteId) {
+  const response = await fetch(
+    `${API_BASE_URL}/clients/${clientId}/notes/${noteId}`,
+    withAuthCredentials({
+      method: 'DELETE',
+    }),
+  )
+
+  if (!response.ok) {
+    throw new Error('Unable to delete client note.')
+  }
+}

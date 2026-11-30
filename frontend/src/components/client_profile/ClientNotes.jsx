@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   createClientNote,
+  deleteClientNote,
   getClientNoteHistory,
   getClientNotes,
   updateClientNote,
@@ -28,6 +29,10 @@ function ClientNotesContent({ client, clientId }) {
   const requestGenerationRef = useRef(0)
   const historyDialogRef = useRef(null)
   const historyRequestRef = useRef(0)
+  const [noteToDelete, setNoteToDelete] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const deleteDialogRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -160,6 +165,48 @@ function ClientNotesContent({ client, clientId }) {
     historyDialogRef.current?.close()
   }
 
+  const openDeleteDialog = (note) => {
+    setNoteToDelete(note)
+    setDeleteError('')
+    deleteDialogRef.current?.showModal()
+  }
+
+  const closeDeleteDialog = () => {
+    deleteDialogRef.current?.close()
+    setNoteToDelete(null)
+    setDeleteError('')
+  }
+
+  const handleDeleteNote = async () => {
+    if (!noteToDelete || deleting) return
+
+    const requestGeneration = requestGenerationRef.current
+    const noteId = noteToDelete.id
+
+    setDeleting(true)
+    setDeleteError('')
+
+    try {
+      await deleteClientNote(clientId, noteId)
+
+      if (requestGeneration !== requestGenerationRef.current) {
+        return
+      }
+
+      setNotes((previousNotes) => previousNotes.filter((note) => note.id !== noteId))
+
+      closeDeleteDialog()
+    } catch (deleteRequestError) {
+      if (requestGeneration === requestGenerationRef.current) {
+        setDeleteError(deleteRequestError.message)
+      }
+    } finally {
+      if (requestGeneration === requestGenerationRef.current) {
+        setDeleting(false)
+      }
+    }
+  }
+
   const isEdited = (note) =>
     new Date(note.updated_at).getTime() > new Date(note.created_at).getTime()
 
@@ -212,14 +259,25 @@ function ClientNotesContent({ client, clientId }) {
                   {isEdited(note) && <span className="client-note-edited">Edited</span>}
                 </div>
 
-                <button
-                  type="button"
-                  className="client-note-action-button"
-                  onClick={() => openEditDialog(note)}
-                  aria-label={`Edit ${note.title}`}
-                >
-                  Edit
-                </button>
+                <div className="client-note-actions">
+                  <button
+                    type="button"
+                    className="client-note-action-button"
+                    onClick={() => openEditDialog(note)}
+                    aria-label={`Edit ${note.title}`}
+                  >
+                    Edit
+                  </button>
+
+                  <button
+                    type="button"
+                    className="client-note-action-button client-note-delete-button"
+                    onClick={() => openDeleteDialog(note)}
+                    aria-label={`Delete ${note.title}`}
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
 
               <div className="client-note-dates">
@@ -403,6 +461,61 @@ function ClientNotesContent({ client, clientId }) {
         <div className="client-notes-modal-actions">
           <button type="button" className="client-notes-cancel-button" onClick={closeHistoryDialog}>
             Close
+          </button>
+        </div>
+      </dialog>
+      <dialog
+        ref={deleteDialogRef}
+        className="client-notes-modal"
+        aria-labelledby="delete-note-heading"
+        onCancel={(event) => {
+          event.preventDefault()
+
+          if (!deleting) closeDeleteDialog()
+        }}
+      >
+        <div className="client-notes-modal-header">
+          <h2 id="delete-note-heading">Delete Note</h2>
+
+          <button
+            type="button"
+            className="client-notes-close"
+            aria-label="Close delete dialog"
+            onClick={closeDeleteDialog}
+            disabled={deleting}
+          >
+            ×
+          </button>
+        </div>
+
+        <p>
+          Are you sure you want to delete "{noteToDelete?.title}"? This note and its version history will be permanently deleted.
+  This action cannot be undone.
+        </p>
+
+        {deleteError && (
+          <p className="clients-error" role="alert">
+            {deleteError}
+          </p>
+        )}
+
+        <div className="client-notes-modal-actions">
+          <button
+            type="button"
+            className="client-notes-cancel-button"
+            onClick={closeDeleteDialog}
+            disabled={deleting}
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            className="client-notes-confirm-delete"
+            onClick={handleDeleteNote}
+            disabled={deleting}
+          >
+            {deleting ? 'Deleting...' : 'Delete Note'}
           </button>
         </div>
       </dialog>
