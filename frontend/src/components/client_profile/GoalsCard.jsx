@@ -1,4 +1,4 @@
-
+// Substantial AI assistance used; verified with frontend tests.
 import { useState } from 'react'
 import {
   FiClock,
