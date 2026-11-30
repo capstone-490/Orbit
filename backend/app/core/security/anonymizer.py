@@ -145,6 +145,12 @@ def mask_for_ai(
         str(client_id),
         lambda token: f"Synthetic Occupation {token[:12]}",
     )
+    # New-schema rows use display_name and phone instead of the v1 names.
+    # Reuse the v1 tokens so both row shapes give the AI the same values.
+    if "display_name" in client:
+        result["display_name"] = result["name"]
+    if "phone" in client:
+        result["phone"] = result["phone_number"]
 
     return result
 

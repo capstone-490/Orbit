@@ -33,7 +33,7 @@ export default defineConfig({
   ],
 
   webServer: {
-    command: 'pnpm exec vite --host localhost --port 5173 --strictPort',
+    command: 'pnpm exec vite --host 127.0.0.1 --port 5173 --strictPort',
     url: FRONTEND_URL,
     env: { VITE_API_URL: API_URL },
     // Don't reuse an existing server: it might not have VITE_API_URL set
