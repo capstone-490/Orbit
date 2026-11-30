@@ -11,6 +11,7 @@ from uuid import uuid7
 import pytest
 
 from app.dependencies.authentication import AuthPrincipal
+from app.domain.defaults import DEFAULT_MEETING_TYPES
 from app.domain.exceptions import DuplicateEmailError
 from scripts import seed_db_v2
 
@@ -42,7 +43,7 @@ def test_seed_specs_define_isolated_orgs_and_unique_defaults() -> None:
     assert len({a.email.lower() for a in advisors}) == len(advisors)
     assert len({a.token_prefix for a in advisors}) == len(advisors)
 
-    slugs = [str(mt["slug"]) for mt in seed_db_v2.DEFAULT_MEETING_TYPES]
+    slugs = [str(mt["slug"]) for mt in DEFAULT_MEETING_TYPES]
     assert len(slugs) == 6
     assert len(set(slugs)) == 6
 
@@ -186,9 +187,7 @@ async def test_seed_advisor_workspace_creates_starter_records_when_empty() -> No
 
 
 @pytest.mark.asyncio
-async def test_ensure_advisor_schedule_defaults_backfills_links_rules_and_lunch() -> (
-    None
-):
+async def test_ensure_advisor_schedule_defaults_delegates_to_schedule_repo() -> None:
     advisor_row = {
         "organization_id": uuid7(),
         "subscription_id": uuid7(),
@@ -197,42 +196,57 @@ async def test_ensure_advisor_schedule_defaults_backfills_links_rules_and_lunch(
         "display_name": "Alex Tremblay",
         "timezone": "America/Toronto",
     }
-
-    executed_sql: list[str] = []
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+    expected_tokens = [f"demo-{mt['slug']}" for mt in DEFAULT_MEETING_TYPES]
 
     async def _fake_execute(stmt: Any, *args: Any, **kwargs: Any) -> MagicMock:
-        sql = str(stmt)
-        executed_sql.append(sql)
         res = MagicMock()
-        if "FROM memberships" in sql:
+        if "FROM memberships" in str(stmt):
             res.mappings.return_value.all.return_value = [advisor_row]
-        elif "FROM meeting_types" in sql or "FROM public_booking_links" in sql:
-            res.scalar_one_or_none.return_value = None
-        elif "FROM availability_rules" in sql:
-            res.scalar_one.return_value = 0
-        elif "FROM availability_overrides" in sql:
-            res.scalars.return_value.all.return_value = []
         return res
+
+    begin_ctx = MagicMock()
+    begin_ctx.__aenter__ = AsyncMock(return_value=None)
+    begin_ctx.__aexit__ = AsyncMock(return_value=None)
 
     session = MagicMock()
     session.execute = AsyncMock(side_effect=_fake_execute)
-    session.commit = AsyncMock()
+    session.begin = MagicMock(return_value=begin_ctx)
 
-    ctx = MagicMock()
-    ctx.__aenter__ = AsyncMock(return_value=session)
-    ctx.__aexit__ = AsyncMock(return_value=None)
-    session_factory = MagicMock(return_value=ctx)
+    session_ctx = MagicMock()
+    session_ctx.__aenter__ = AsyncMock(return_value=session)
+    session_ctx.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_ctx)
 
-    tokens = await seed_db_v2._ensure_advisor_schedule_defaults(
-        session_factory,
-        token_prefix_by_email={"advisor@orbit.local": "demo"},
-        now=datetime(2026, 11, 29, 12, 0, tzinfo=UTC),
+    tenant_uow = MagicMock()
+    tenant_uow.__aenter__ = AsyncMock(return_value=tenant_uow)
+    tenant_uow.__aexit__ = AsyncMock(return_value=None)
+    tenant_uow.set_tenant_context = AsyncMock()
+    tenant_uow.commit = AsyncMock()
+    tenant_uow.schedules = MagicMock(
+        ensure_advisor_defaults=AsyncMock(return_value=expected_tokens)
     )
 
-    assert len(tokens["advisor@orbit.local"]) == len(seed_db_v2.DEFAULT_MEETING_TYPES)
-    assert all(t.startswith("demo-") for t in tokens["advisor@orbit.local"])
-    assert any("INSERT INTO meeting_types" in s for s in executed_sql)
-    assert any("INSERT INTO public_booking_links" in s for s in executed_sql)
-    assert any("INSERT INTO availability_rules" in s for s in executed_sql)
-    assert any("INSERT INTO availability_overrides" in s for s in executed_sql)
-    session.commit.assert_awaited_once()
+    with patch("scripts.seed_db_v2.SqlAlchemyUnitOfWork", return_value=tenant_uow):
+        tokens = await seed_db_v2._ensure_advisor_schedule_defaults(
+            session_factory,
+            token_prefix_by_email={"advisor@orbit.local": "demo"},
+            now=now,
+        )
+
+    assert tokens == {"advisor@orbit.local": expected_tokens}
+    tenant_uow.set_tenant_context.assert_awaited_once_with(
+        advisor_row["organization_id"],
+        actor_id=advisor_row["membership_id"],
+        actor_type="membership",
+    )
+    tenant_uow.schedules.ensure_advisor_defaults.assert_awaited_once_with(
+        organization_id=advisor_row["organization_id"],
+        subscription_id=advisor_row["subscription_id"],
+        advisor_membership_id=advisor_row["membership_id"],
+        display_name=advisor_row["display_name"],
+        timezone=advisor_row["timezone"],
+        now=now,
+        token_prefix="demo",
+    )
+    tenant_uow.commit.assert_awaited_once()

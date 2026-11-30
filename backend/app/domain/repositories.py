@@ -184,6 +184,20 @@ class AbstractScheduleRepository(ABC):
         """Fetch anonymous busy intervals from active bookings and meetings."""
         raise NotImplementedError
 
+    @abstractmethod
+    async def ensure_advisor_defaults(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        display_name: str,
+        timezone: str,
+        now: datetime,
+        token_prefix: str | None = None,
+    ) -> list[str]:
+        raise NotImplementedError
+
 
 class AbstractBookingRepository(ABC):
     @abstractmethod
