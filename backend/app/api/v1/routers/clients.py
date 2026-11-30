@@ -177,13 +177,13 @@ CLIENT_SELECT = """
 
 def _snapshot_totals(
     expenses: list[dict], income: list[dict], assets: list[dict], debts: list[dict]
-) -> dict[str, Decimal]:
+) -> dict[str, dict[str, Decimal] | Decimal]:
     weekly_to_monthly = Decimal(52) / Decimal(12)
 
     # Calculate expense totals
-    expense_weekly = Decimal("0")
-    expense_monthly = Decimal("0")
-    expense_annual = Decimal("0")
+    expense_weekly = Decimal(0)
+    expense_monthly = Decimal(0)
+    expense_annual = Decimal(0)
     for expense in expenses:
         amount = Decimal(expense["amount"])
         if expense["frequency"] == "weekly":
@@ -200,9 +200,9 @@ def _snapshot_totals(
             expense_annual += amount
 
     # Calculate income totals
-    income_weekly = Decimal("0")
-    income_monthly = Decimal("0")
-    income_annual = Decimal("0")
+    income_weekly = Decimal(0)
+    income_monthly = Decimal(0)
+    income_annual = Decimal(0)
     for inc in income:
         amount = Decimal(inc["amount"])
         if inc["frequency"] == "weekly":
@@ -219,12 +219,8 @@ def _snapshot_totals(
             income_annual += amount
 
     # Calculate asset and debt totals (one-time values)
-    total_assets = sum(
-        (Decimal(asset["value"]) for asset in assets), Decimal("0")
-    )
-    total_debts = sum(
-        (Decimal(debt["balance"]) for debt in debts), Decimal("0")
-    )
+    total_assets = sum((Decimal(asset["value"]) for asset in assets), Decimal(0))
+    total_debts = sum((Decimal(debt["balance"]) for debt in debts), Decimal(0))
     net_worth = total_assets - total_debts
 
     # Calculate revenue (income - expenses)
@@ -256,7 +252,6 @@ def _snapshot_totals(
         },
         "net_worth": net_worth.quantize(Decimal("0.01")),
     }
-
 
 
 @router.get("")
@@ -413,9 +408,7 @@ def update_client(
             key: value for key, value in updates.items() if key in client_fields
         }
         if client_updates:
-            set_clause = ", ".join(
-                f"{field} = %({field})s" for field in client_updates
-            )
+            set_clause = ", ".join(f"{field} = %({field})s" for field in client_updates)
             cur.execute(
                 f"""
                 UPDATE t_clients
@@ -538,6 +531,8 @@ def get_client_financial_snapshot(
         "debts": debts,
         "totals": _snapshot_totals(expenses, income, assets, debts),
     }
+
+
 @router.put("/{client_id}/financial-snapshot")
 def replace_client_financial_snapshot(
     client_id: int,
