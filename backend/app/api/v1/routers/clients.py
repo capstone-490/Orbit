@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from psycopg import Cursor
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -456,6 +457,40 @@ def update_client(
     return result
 
 
+def _read_financial_snapshot(cur: Cursor, client_id: int) -> dict:
+    queries = {
+        "expenses": """
+            SELECT id, description, amount, frequency
+            FROM t_client_expenses WHERE client_id = %(client_id)s ORDER BY id
+        """,
+        "income": """
+            SELECT id, description, amount, frequency
+            FROM t_client_income WHERE client_id = %(client_id)s ORDER BY id
+        """,
+        "assets": """
+            SELECT id, description, value
+            FROM t_client_assets WHERE client_id = %(client_id)s ORDER BY id
+        """,
+        "debts": """
+            SELECT id, description, balance, interest_rate
+            FROM t_client_debts WHERE client_id = %(client_id)s ORDER BY id
+        """,
+    }
+    data: dict[str, list[dict]] = {}
+    for name, query in queries.items():
+        cur.execute(query, {"client_id": client_id})
+        assert cur.description is not None
+        columns = [column.name for column in cur.description]
+        data[name] = [dict(zip(columns, row)) for row in cur.fetchall()]
+
+    return {
+        **data,
+        "totals": _snapshot_totals(
+            data["expenses"], data["income"], data["assets"], data["debts"]
+        ),
+    }
+
+
 @router.get("/{client_id}/financial-snapshot")
 def get_client_financial_snapshot(
     client_id: int,
@@ -472,65 +507,7 @@ def get_client_financial_snapshot(
         if cur.fetchone() is None:
             raise HTTPException(status_code=404, detail="Client not found")
 
-        # Fetch expenses
-        cur.execute(
-            """
-            SELECT id, description, amount, frequency
-            FROM t_client_expenses
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        expenses = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-        # Fetch income
-        cur.execute(
-            """
-            SELECT id, description, amount, frequency
-            FROM t_client_income
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        income = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-        # Fetch assets
-        cur.execute(
-            """
-            SELECT id, description, value
-            FROM t_client_assets
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        assets = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-        # Fetch debts
-        cur.execute(
-            """
-            SELECT id, description, balance, interest_rate
-            FROM t_client_debts
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        debts = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-    return {
-        "expenses": expenses,
-        "income": income,
-        "assets": assets,
-        "debts": debts,
-        "totals": _snapshot_totals(expenses, income, assets, debts),
-    }
+        return _read_financial_snapshot(cur, client_id)
 
 
 @router.put("/{client_id}/financial-snapshot")
@@ -625,59 +602,4 @@ def replace_client_financial_snapshot(
                 {"client_id": client_id, **debt.model_dump()},
             )
 
-        # Fetch all data to return
-        cur.execute(
-            """
-            SELECT id, description, amount, frequency
-            FROM t_client_expenses
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        expenses = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-        cur.execute(
-            """
-            SELECT id, description, amount, frequency
-            FROM t_client_income
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        income = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-        cur.execute(
-            """
-            SELECT id, description, value
-            FROM t_client_assets
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        assets = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-        cur.execute(
-            """
-            SELECT id, description, balance, interest_rate
-            FROM t_client_debts
-            WHERE client_id = %(client_id)s
-            ORDER BY id
-            """,
-            {"client_id": client_id},
-        )
-        columns = [column.name for column in cur.description]
-        debts = [dict(zip(columns, row)) for row in cur.fetchall()]
-
-    return {
-        "expenses": expenses,
-        "income": income,
-        "assets": assets,
-        "debts": debts,
-        "totals": _snapshot_totals(expenses, income, assets, debts),
-    }
+        return _read_financial_snapshot(cur, client_id)
