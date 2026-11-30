@@ -1,3 +1,7 @@
+// Substantial AI assistance used.
+// AI was used to assist with API unit testing, fetch mocking,
+// HTTP request validation, response assertions, and error scenarios.
+// The test cases were reviewed and adapted by me.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE_URL } from '../services/AuthApi'
 import {

@@ -1,3 +1,8 @@
+# Substantial AI assistance used.
+# AI was used to assist with database schema design, Alembic migration
+# development, foreign key constraints, and database permissions.
+# The migration was reviewed, adapted, and validated locally by me.
+
 """add client note history
 
 Revision ID: 3dd67c53b52a

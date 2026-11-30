@@ -1,3 +1,8 @@
+# AI assistance used.
+# AI was used to assist with identifying conflicting Alembic migration
+# heads and resolving the migration dependency conflict.
+# The merge migration was generated using Alembic and validated locally.
+
 """merge notes history and meeting calendar migrations
 
 Revision ID: e7b0a9f442e9
