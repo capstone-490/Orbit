@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { API_BASE_URL, withAuthCredentials } from '../../services/AuthApi'
 
@@ -120,9 +119,7 @@ function ClientSnapshot({ client }) {
   }
 
   const updateIncome = (id, field, value) => {
-    setIncome((current) =>
-      current.map((inc) => (inc.id === id ? { ...inc, [field]: value } : inc)),
-    )
+    setIncome((current) => current.map((inc) => (inc.id === id ? { ...inc, [field]: value } : inc)))
   }
 
   const updateAsset = (id, field, value) => {
@@ -289,9 +286,16 @@ function ClientSnapshot({ client }) {
 
   return (
     <section className="client-snapshot" aria-labelledby="client-snapshot-title">
-
-      {error && <p className="clients-error" role="alert">{error}</p>}
-      {success && <p className="client-profile-success" role="status">{success}</p>}
+      {error && (
+        <p className="clients-error" role="alert">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p className="client-profile-success" role="status">
+          {success}
+        </p>
+      )}
 
       <form onSubmit={handleSave}>
         {/* Income Section */}
@@ -331,9 +335,7 @@ function ClientSnapshot({ client }) {
                       aria-label="Income description"
                       maxLength="120"
                       value={inc.description}
-                      onChange={(event) =>
-                        updateIncome(inc.id, 'description', event.target.value)
-                      }
+                      onChange={(event) => updateIncome(inc.id, 'description', event.target.value)}
                     />
                   </label>
                   <label>
@@ -352,9 +354,7 @@ function ClientSnapshot({ client }) {
                     <select
                       aria-label="Income frequency"
                       value={inc.frequency}
-                      onChange={(event) =>
-                        updateIncome(inc.id, 'frequency', event.target.value)
-                      }
+                      onChange={(event) => updateIncome(inc.id, 'frequency', event.target.value)}
                     >
                       <option value="weekly">Weekly</option>
                       <option value="monthly">Monthly</option>
@@ -365,7 +365,9 @@ function ClientSnapshot({ client }) {
                     type="button"
                     className="client-snapshot-remove"
                     aria-label={`Remove ${inc.description || 'income'}`}
-                    onClick={() => setIncome((current) => current.filter((item) => item.id !== inc.id))}
+                    onClick={() =>
+                      setIncome((current) => current.filter((item) => item.id !== inc.id))
+                    }
                   >
                     Remove
                   </button>
@@ -425,9 +427,7 @@ function ClientSnapshot({ client }) {
                       min="0.01"
                       step="0.01"
                       value={expense.amount}
-                      onChange={(event) =>
-                        updateExpense(expense.id, 'amount', event.target.value)
-                      }
+                      onChange={(event) => updateExpense(expense.id, 'amount', event.target.value)}
                     />
                   </label>
                   <label>
@@ -460,7 +460,6 @@ function ClientSnapshot({ client }) {
           )}
         </fieldset>
 
-
         {/* Assets Section */}
         <fieldset className="client-snapshot-section client-snapshot-assets">
           <legend>Assets</legend>
@@ -490,9 +489,7 @@ function ClientSnapshot({ client }) {
                       aria-label="Asset description"
                       maxLength="120"
                       value={asset.description}
-                      onChange={(event) =>
-                        updateAsset(asset.id, 'description', event.target.value)
-                      }
+                      onChange={(event) => updateAsset(asset.id, 'description', event.target.value)}
                     />
                   </label>
                   <label>
@@ -551,9 +548,7 @@ function ClientSnapshot({ client }) {
                       aria-label="Debt description"
                       maxLength="120"
                       value={debt.description}
-                      onChange={(event) =>
-                        updateDebt(debt.id, 'description', event.target.value)
-                      }
+                      onChange={(event) => updateDebt(debt.id, 'description', event.target.value)}
                     />
                   </label>
                   <label>
@@ -575,9 +570,7 @@ function ClientSnapshot({ client }) {
                       min="0"
                       step="0.01"
                       value={debt.interest_rate}
-                      onChange={(event) =>
-                        updateDebt(debt.id, 'interest_rate', event.target.value)
-                      }
+                      onChange={(event) => updateDebt(debt.id, 'interest_rate', event.target.value)}
                     />
                   </label>
                   <button
