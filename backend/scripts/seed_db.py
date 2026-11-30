@@ -9,12 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.dependencies.db import SessionLocal
-from scripts.synthetic.writer import (
-    SeedingNotAllowedError,
-    SyntheticDataAlreadyPresentError,
-    SyntheticSeedFailedError,
-    seed_synthetic_database,
-)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -546,6 +540,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run_synthetic_seed(args: argparse.Namespace) -> int:
     """Seed synthetic data and return the process exit code."""
+    # Imported here, not at module level, because the synthetic generator needs Faker,
+    # a dev-only dependency. The legacy demo seed must keep working in the
+    # runtime image, which is built with --no-dev.
+    try:
+        from scripts.synthetic.writer import (
+            SeedingNotAllowedError,
+            SyntheticDataAlreadyPresentError,
+            SyntheticSeedFailedError,
+            seed_synthetic_database,
+        )
+    except ModuleNotFoundError as exc:
+        logger.error(
+            "Synthetic seeding needs dev dependencies (%s). "
+            "Use the 'dev' image target or run 'uv sync --dev'.",
+            exc.name,
+        )
+        return 1
     try:
         counts = asyncio.run(
             seed_synthetic_database(
