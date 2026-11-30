@@ -289,19 +289,13 @@ function ClientSnapshot({ client }) {
 
   return (
     <section className="client-snapshot" aria-labelledby="client-snapshot-title">
-      <div className="client-snapshot-heading">
-        <div>
-          <h2 id="client-snapshot-title">Financial snapshot</h2>
-          <p>Add optional income, expense, asset and debt items from the client's financial statements.</p>
-        </div>
-      </div>
 
       {error && <p className="clients-error" role="alert">{error}</p>}
       {success && <p className="client-profile-success" role="status">{success}</p>}
 
       <form onSubmit={handleSave}>
         {/* Income Section */}
-        <fieldset className="client-snapshot-section">
+        <fieldset className="client-snapshot-section client-snapshot-income">
           <legend>Income</legend>
           <div className="client-snapshot-totals">
             <div>
@@ -382,7 +376,7 @@ function ClientSnapshot({ client }) {
         </fieldset>
 
         {/* Expenses Section */}
-        <fieldset className="client-snapshot-section">
+        <fieldset className="client-snapshot-section client-snapshot-expenses">
           <legend>Expenses</legend>
           <div className="client-snapshot-totals">
             <div>
@@ -466,28 +460,9 @@ function ClientSnapshot({ client }) {
           )}
         </fieldset>
 
-        {/* Revenue Section */}
-        <fieldset className="client-snapshot-section">
-          <legend>Revenue</legend>
-          <p className="client-snapshot-info">Income minus expenses</p>
-          <div className="client-snapshot-totals">
-            <div>
-              <span>Weekly</span>
-              <strong>{formatAmount(totals.revenue.weekly_total)}</strong>
-            </div>
-            <div>
-              <span>Monthly</span>
-              <strong>{formatAmount(totals.revenue.monthly_total)}</strong>
-            </div>
-            <div>
-              <span>Annual</span>
-              <strong>{formatAmount(totals.revenue.annual_total)}</strong>
-            </div>
-          </div>
-        </fieldset>
 
         {/* Assets Section */}
-        <fieldset className="client-snapshot-section">
+        <fieldset className="client-snapshot-section client-snapshot-assets">
           <legend>Assets</legend>
           <div className="client-snapshot-totals">
             <div>
@@ -548,7 +523,7 @@ function ClientSnapshot({ client }) {
         </fieldset>
 
         {/* Debts Section */}
-        <fieldset className="client-snapshot-section">
+        <fieldset className="client-snapshot-section client-snapshot-debts">
           <legend>Debts</legend>
           <div className="client-snapshot-totals">
             <div>
@@ -619,6 +594,23 @@ function ClientSnapshot({ client }) {
               ))}
             </div>
           )}
+        </fieldset>
+
+        {/* Revenue Section */}
+        <fieldset className="client-snapshot-revenue">
+          <legend className="client-snapshot-visually-hidden">Revenue calculation</legend>
+          <div>
+            <span>Weekly Revenue</span>
+            <strong>{formatAmount(totals.revenue.weekly_total)}</strong>
+          </div>
+          <div>
+            <span>Monthly Revenue</span>
+            <strong>{formatAmount(totals.revenue.monthly_total)}</strong>
+          </div>
+          <div>
+            <span>Annual Revenue</span>
+            <strong>{formatAmount(totals.revenue.annual_total)}</strong>
+          </div>
         </fieldset>
 
         {/* Net Worth Summary */}

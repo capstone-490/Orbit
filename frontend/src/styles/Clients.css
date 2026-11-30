@@ -536,6 +536,105 @@
   padding: 0;
 }
 
+/* Income Section - Green theme */
+.client-snapshot-income {
+  --section-bg: #f0fdf4;
+  --section-border: #dcfce7;
+  --section-accent: #22c55e;
+}
+
+.client-snapshot-income .client-snapshot-totals > div {
+  background: var(--section-bg);
+  border-color: var(--section-border);
+}
+
+.client-snapshot-income .client-snapshot-totals span {
+  color: var(--section-accent);
+  font-weight: 700;
+}
+
+/* Expenses Section - Red theme */
+.client-snapshot-expenses {
+  --section-bg: #fef2f2;
+  --section-border: #fee2e2;
+  --section-accent: #ef4444;
+}
+
+.client-snapshot-expenses .client-snapshot-totals > div {
+  background: var(--section-bg);
+  border-color: var(--section-border);
+}
+
+.client-snapshot-expenses .client-snapshot-totals span {
+  color: var(--section-accent);
+  font-weight: 700;
+}
+
+/* Assets Section - Blue theme */
+.client-snapshot-assets {
+  --section-bg: #eff6ff;
+  --section-border: #dbeafe;
+  --section-accent: #3b82f6;
+}
+
+.client-snapshot-assets .client-snapshot-totals > div {
+  background: var(--section-bg);
+  border-color: var(--section-border);
+}
+
+.client-snapshot-assets .client-snapshot-totals span {
+  color: var(--section-accent);
+  font-weight: 700;
+}
+
+/* Debts Section - Orange theme */
+.client-snapshot-debts {
+  --section-bg: #fff7ed;
+  --section-border: #fed7aa;
+  --section-accent: #f97316;
+}
+
+.client-snapshot-debts .client-snapshot-totals > div {
+  background: var(--section-bg);
+  border-color: var(--section-border);
+}
+
+.client-snapshot-debts .client-snapshot-totals span {
+  color: var(--section-accent);
+  font-weight: 700;
+}
+
+/* Revenue Section - Purple theme */
+.client-snapshot-revenue {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border: 2px solid #e9d5ff;
+  border-radius: 8px;
+  background: #faf5ff;
+  margin-top: 24px;
+  margin-bottom: 20px;
+}
+
+.client-snapshot-revenue > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.client-snapshot-revenue span {
+  color: #a855f7;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.client-snapshot-revenue strong {
+  color: #152238;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
 .client-snapshot-net-worth {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -728,6 +827,8 @@
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
+  margin-bottom: 10px;
+  margin-top: -10px;
 }
 
 .client-cancel-button {
