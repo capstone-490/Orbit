@@ -27,11 +27,7 @@ function getGoalKey(goal) {
   return `${goal.duration}:${goal.type}`
 }
 
-function GoalsForm({
-  goals = [],
-  onClose,
-  onSave,
-}) {
+function GoalsForm({ goals = [], onClose, onSave }) {
   const [goalTypes, setGoalTypes] = useState([])
   const [selectedGoals, setSelectedGoals] = useState([])
   const [customGoals, setCustomGoals] = useState([])
@@ -49,11 +45,7 @@ function GoalsForm({
         if (!active) return
 
         setGoalTypes(data)
-        setSelectedGoals(
-          goals
-            .filter((goal) => goal.type !== 'other')
-            .map(getGoalKey),
-        )
+        setSelectedGoals(goals.filter((goal) => goal.type !== 'other').map(getGoalKey))
 
         // Restore previously saved custom goals.
         setCustomGoals(
@@ -87,9 +79,7 @@ function GoalsForm({
     const key = getGoalKey(goal)
 
     setSelectedGoals((previous) =>
-      previous.includes(key)
-        ? previous.filter((item) => item !== key)
-        : [...previous, key],
+      previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key],
     )
   }
 
@@ -106,43 +96,31 @@ function GoalsForm({
 
   const updateCustomGoal = (id, field, value) => {
     setCustomGoals((previous) =>
-      previous.map((goal) =>
-        goal.id === id
-          ? { ...goal, [field]: value }
-          : goal,
-      ),
+      previous.map((goal) => (goal.id === id ? { ...goal, [field]: value } : goal)),
     )
   }
 
   const removeCustomGoal = (id) => {
-    setCustomGoals((previous) =>
-      previous.filter((goal) => goal.id !== id),
-    )
+    setCustomGoals((previous) => previous.filter((goal) => goal.id !== id))
   }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     setError('')
 
-    const incompleteCustomGoal = customGoals.some(
-      (goal) => !goal.name.trim() || !goal.duration,
-    )
+    const incompleteCustomGoal = customGoals.some((goal) => !goal.name.trim() || !goal.duration)
 
     if (incompleteCustomGoal) {
-      setError(
-        'Please enter a description and timeframe for every custom goal.',
-      )
+      setError('Please enter a description and timeframe for every custom goal.')
       return
     }
 
     const selectedPredefinedGoals = goalTypes
-    .filter((goal) =>
-        selectedGoals.includes(`${goal.duration}:${goal.code}`),
-    )
-    .map((goal) => ({
+      .filter((goal) => selectedGoals.includes(`${goal.duration}:${goal.code}`))
+      .map((goal) => ({
         duration: goal.duration,
         type: goal.code,
-    }))
+      }))
 
     const selectedCustomGoals = customGoals.map((goal) => ({
       duration: goal.duration,
@@ -150,10 +128,7 @@ function GoalsForm({
       name: goal.name.trim(),
     }))
 
-    const payload = [
-      ...selectedPredefinedGoals,
-      ...selectedCustomGoals,
-    ]
+    const payload = [...selectedPredefinedGoals, ...selectedCustomGoals]
     console.log('Selected goals:', selectedGoals)
     console.log('Custom goals:', customGoals)
     console.log('Final payload:', payload)
@@ -179,10 +154,7 @@ function GoalsForm({
         <div className="goals-modal-header">
           <div>
             <h2 id="goals-form-title">Add Financial Goals</h2>
-            <p>
-              Select any goals that apply to your client.
-              This section is optional.
-            </p>
+            <p>Select any goals that apply to your client. This section is optional.</p>
           </div>
 
           <button
@@ -204,15 +176,10 @@ function GoalsForm({
           <form onSubmit={handleSubmit}>
             <div className="goals-modal-body">
               {HORIZONS.map((horizon) => {
-                const options = goalTypes.filter(
-                  (goal) => goal.duration === horizon.duration,
-                )
+                const options = goalTypes.filter((goal) => goal.duration === horizon.duration)
 
                 return (
-                  <section
-                    className="goals-form-horizon"
-                    key={horizon.duration}
-                  >
+                  <section className="goals-form-horizon" key={horizon.duration}>
                     <div className="goals-form-horizon-header">
                       <h3>{horizon.title}</h3>
                       <span>{horizon.years}</span>
@@ -223,10 +190,7 @@ function GoalsForm({
                     ) : (
                       <div className="goals-options-list">
                         {options.map((goal) => (
-                          <label
-                            className="goals-option"
-                            key={goal.code}
-                          >
+                          <label className="goals-option" key={goal.code}>
                             <input
                               type="checkbox"
                               checked={selectedGoals.includes(
@@ -235,10 +199,12 @@ function GoalsForm({
                                   type: goal.code,
                                 }),
                               )}
-                              onChange={() => toggleGoal({
-                                duration: goal.duration,
-                                type: goal.code,
-                              })}
+                              onChange={() =>
+                                toggleGoal({
+                                  duration: goal.duration,
+                                  type: goal.code,
+                                })
+                              }
                             />
                             <span>{goal.name}</span>
                           </label>
@@ -255,9 +221,7 @@ function GoalsForm({
                   <span>Optional</span>
                 </div>
 
-                <p>
-                  Add a goal that isn't included in the predefined list.
-                </p>
+                <p>Add a goal that isn't included in the predefined list.</p>
 
                 {customGoals.map((goal) => (
                   <div className="custom-goal-fields" key={goal.id}>
@@ -266,13 +230,7 @@ function GoalsForm({
                       <input
                         type="text"
                         value={goal.name}
-                        onChange={(event) =>
-                          updateCustomGoal(
-                            goal.id,
-                            'name',
-                            event.target.value,
-                          )
-                        }
+                        onChange={(event) => updateCustomGoal(goal.id, 'name', event.target.value)}
                         placeholder="e.g. Start my own business"
                         maxLength={255}
                       />
@@ -283,19 +241,12 @@ function GoalsForm({
                       <select
                         value={goal.duration}
                         onChange={(event) =>
-                          updateCustomGoal(
-                            goal.id,
-                            'duration',
-                            event.target.value,
-                          )
+                          updateCustomGoal(goal.id, 'duration', event.target.value)
                         }
                       >
                         <option value="">Select timeframe</option>
                         {HORIZONS.map((horizon) => (
-                          <option
-                            key={horizon.duration}
-                            value={horizon.duration}
-                          >
+                          <option key={horizon.duration} value={horizon.duration}>
                             {horizon.title} ({horizon.years})
                           </option>
                         ))}
@@ -314,11 +265,7 @@ function GoalsForm({
                   </div>
                 ))}
 
-                <button
-                  type="button"
-                  className="add-custom-goal-button"
-                  onClick={addCustomGoal}
-                >
+                <button type="button" className="add-custom-goal-button" onClick={addCustomGoal}>
                   <FiPlus />
                   Add custom goal
                 </button>
@@ -341,11 +288,7 @@ function GoalsForm({
                 Cancel
               </button>
 
-              <button
-                type="submit"
-                className="goals-save-button"
-                disabled={saving || loading}
-              >
+              <button type="submit" className="goals-save-button" disabled={saving || loading}>
                 {saving ? 'Saving...' : 'Save goals'}
               </button>
             </div>

@@ -1,7 +1,7 @@
 // AI assistance used; to identify frontend test scenarios, develop test assertions, tests were reviewed and validated locally
 // Below 50% AI-generated
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import GoalsCard from '../components/client_profile/GoalsCard'
 
 const GOALS = [
@@ -32,37 +32,23 @@ describe('GoalsCard', () => {
   it('displays an empty state when no goals exist', () => {
     render(<GoalsCard goals={[]} />)
 
-    expect(
-      screen.getByText('No financial goals added yet'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('No financial goals added yet')).toBeInTheDocument()
   })
 
   it('groups financial goals by duration', () => {
     render(<GoalsCard goals={GOALS} />)
 
-    const shortTerm = screen
-      .getByText('SHORT-TERM')
-      .closest('section')
+    const shortTerm = screen.getByText('SHORT-TERM').closest('section')
 
-    const mediumTerm = screen
-      .getByText('MID-RANGE')
-      .closest('section')
+    const mediumTerm = screen.getByText('MID-RANGE').closest('section')
 
-    const longTerm = screen
-      .getByText('LONG-TERM')
-      .closest('section')
+    const longTerm = screen.getByText('LONG-TERM').closest('section')
 
-    expect(
-      within(shortTerm).getByText('Emergency Fund'),
-    ).toBeInTheDocument()
+    expect(within(shortTerm).getByText('Emergency Fund')).toBeInTheDocument()
 
-    expect(
-      within(mediumTerm).getByText('Buy a Home'),
-    ).toBeInTheDocument()
+    expect(within(mediumTerm).getByText('Buy a Home')).toBeInTheDocument()
 
-    expect(
-      within(longTerm).getByText('Retirement'),
-    ).toBeInTheDocument()
+    expect(within(longTerm).getByText('Retirement')).toBeInTheDocument()
   })
 
   it('displays goal category tags', () => {
@@ -76,16 +62,9 @@ describe('GoalsCard', () => {
   it('calls onAddDetails when Add goals is clicked', () => {
     const onAddDetails = vi.fn()
 
-    render(
-      <GoalsCard
-        goals={[]}
-        onAddDetails={onAddDetails}
-      />,
-    )
+    render(<GoalsCard goals={[]} onAddDetails={onAddDetails} />)
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Add goals' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add goals' }))
 
     expect(onAddDetails).toHaveBeenCalledTimes(1)
   })
@@ -93,12 +72,7 @@ describe('GoalsCard', () => {
   it('deletes the selected goal after confirmation', async () => {
     const onDelete = vi.fn().mockResolvedValue(undefined)
 
-    render(
-      <GoalsCard
-        goals={GOALS}
-        onDelete={onDelete}
-      />,
-    )
+    render(<GoalsCard goals={GOALS} onDelete={onDelete} />)
 
     fireEvent.click(
       screen.getByRole('button', {
@@ -106,32 +80,21 @@ describe('GoalsCard', () => {
       }),
     )
 
-    expect(
-      screen.getByRole('alertdialog'),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Delete goal' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
 
     await waitFor(() => {
       expect(onDelete).toHaveBeenCalledWith(1)
 
-      expect(
-        screen.queryByRole('alertdialog'),
-      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
   })
 
   it('does not delete a goal when deletion is cancelled', () => {
     const onDelete = vi.fn()
 
-    render(
-      <GoalsCard
-        goals={GOALS}
-        onDelete={onDelete}
-      />,
-    )
+    render(<GoalsCard goals={GOALS} onDelete={onDelete} />)
 
     fireEvent.click(
       screen.getByRole('button', {
@@ -139,14 +102,10 @@ describe('GoalsCard', () => {
       }),
     )
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cancel' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
     expect(onDelete).not.toHaveBeenCalled()
 
-    expect(
-      screen.queryByRole('alertdialog'),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 })

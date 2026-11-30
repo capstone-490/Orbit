@@ -1,4 +1,3 @@
-
 import { API_BASE_URL, withAuthCredentials } from './AuthApi'
 
 async function handleResponse(response, defaultMessage) {
@@ -13,7 +12,9 @@ async function handleResponse(response, defaultMessage) {
       } else if (typeof data.message === 'string') {
         message = data.message
       }
-    } catch {}
+    } catch {
+      // Use the fallback error message if the response cannot be parsed
+    }
 
     throw new Error(message)
   }
@@ -23,20 +24,14 @@ async function handleResponse(response, defaultMessage) {
 
 // Retrieve predefined financial goal options
 export async function getGoalTypes() {
-  const response = await fetch(
-    `${API_BASE_URL}/goals/types`,
-    withAuthCredentials(),
-  )
+  const response = await fetch(`${API_BASE_URL}/goals/types`, withAuthCredentials())
 
   return handleResponse(response, 'Unable to load financial goal options.')
 }
 
 // Retrieve saved financial goals for a client
 export async function getClientGoals(clientId) {
-  const response = await fetch(
-    `${API_BASE_URL}/clients/${clientId}/goals`,
-    withAuthCredentials(),
-  )
+  const response = await fetch(`${API_BASE_URL}/clients/${clientId}/goals`, withAuthCredentials())
 
   return handleResponse(response, 'Unable to load client goals.')
 }
@@ -66,9 +61,5 @@ export async function deleteClientGoal(clientId, goalId) {
     }),
   )
 
-  return handleResponse(
-    response,
-    'Unable to delete financial goal.',
-  )
+  return handleResponse(response, 'Unable to delete financial goal.')
 }
-

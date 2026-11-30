@@ -2,13 +2,13 @@
 // Below 50% AI-generated
 import { useState } from 'react'
 import {
-  FiClock,
-  FiRefreshCw,
-  FiTrendingUp,
-  FiPlus,
-  FiTarget,
   FiCheckCircle,
+  FiClock,
+  FiPlus,
+  FiRefreshCw,
+  FiTarget,
   FiTrash2,
+  FiTrendingUp,
   FiX,
 } from 'react-icons/fi'
 import '../../styles/GoalsCard.css'
@@ -32,18 +32,12 @@ const HORIZONS = [
     duration: 'Long-term',
     title: 'LONG-TERM',
     years: '7+ years',
-    icon:   FiTrendingUp,
+    icon: FiTrendingUp,
     color: 'long',
   },
 ]
 
-function GoalsCard({
-  goals = [],
-  loading = false,
-  error = '',
-  onAddDetails,
-  onDelete,
-}) {
+function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDelete }) {
   const [deletingId, setDeletingId] = useState(null)
   const [goalToDelete, setGoalToDelete] = useState(null)
   const [deleteError, setDeleteError] = useState('')
@@ -98,30 +92,24 @@ function GoalsCard({
       {loading ? (
         <p className="goals-loading">Loading financial goals...</p>
       ) : error ? (
-        <p className="goals-error" role="alert">{error}</p>
+        <p className="goals-error" role="alert">
+          {error}
+        </p>
       ) : goals.length === 0 ? (
         <div className="goals-empty-state">
           <FiTarget className="goals-empty-icon" />
           <h4>No financial goals added yet</h4>
-          <p>
-            Add financial goals to better understand your client's
-            priorities and future plans.
-          </p>
+          <p>Add financial goals to better understand your client's priorities and future plans.</p>
         </div>
       ) : (
         <div className="goals-horizons">
           {HORIZONS.map((horizon) => {
             const Icon = horizon.icon
 
-            const horizonGoals = goals.filter(
-              (goal) => goal.duration === horizon.duration,
-            )
+            const horizonGoals = goals.filter((goal) => goal.duration === horizon.duration)
 
             return (
-              <section
-                className={`goals-horizon-panel ${horizon.color}`}
-                key={horizon.duration}
-              >
+              <section className={`goals-horizon-panel ${horizon.color}`} key={horizon.duration}>
                 <div className="goals-horizon-heading">
                   <div className="goals-horizon-label">
                     <Icon />
@@ -131,23 +119,17 @@ function GoalsCard({
                 </div>
 
                 {horizonGoals.length === 0 ? (
-                  <p className="goals-horizon-empty">
-                    No goals added
-                  </p>
+                  <p className="goals-horizon-empty">No goals added</p>
                 ) : (
                   <div className="goals-list">
                     {horizonGoals.map((goal) => (
                       <div className="goals-goal-row" key={goal.id}>
                         <IconCheck className="goals-goal-check" />
 
-                        <span className="goals-goal-name">
-                          {goal.name}
-                        </span>
+                        <span className="goals-goal-name">{goal.name}</span>
 
                         {goal.category && (
-                          <span className="goals-goal-category">
-                            {goal.category}
-                          </span>
+                          <span className="goals-goal-category">{goal.category}</span>
                         )}
                         <button
                           type="button"
@@ -169,70 +151,67 @@ function GoalsCard({
         </div>
       )}
       {goalToDelete && (
-      <div className="goal-delete-overlay">
-        <div
-          className="goal-delete-modal"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="goal-delete-title"
-          aria-describedby="goal-delete-description"
-        >
-          <div className="goal-delete-header">
-            <div className="goal-delete-icon">
-              <FiTrash2 />
+        <div className="goal-delete-overlay">
+          <div
+            className="goal-delete-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="goal-delete-title"
+            aria-describedby="goal-delete-description"
+          >
+            <div className="goal-delete-header">
+              <div className="goal-delete-icon">
+                <FiTrash2 />
+              </div>
+
+              <button
+                type="button"
+                className="goal-delete-close"
+                onClick={closeDeleteModal}
+                disabled={deletingId !== null}
+                aria-label="Close confirmation"
+              >
+                <FiX />
+              </button>
             </div>
 
-            <button
-              type="button"
-              className="goal-delete-close"
-              onClick={closeDeleteModal}
-              disabled={deletingId !== null}
-              aria-label="Close confirmation"
-            >
-              <FiX />
-            </button>
-          </div>
+            <h3 id="goal-delete-title">Delete financial goal?</h3>
 
-          <h3 id="goal-delete-title">Delete financial goal?</h3>
-
-          <p id="goal-delete-description">
-            Are you sure you want to delete{' '}
-            <strong>{goalToDelete.name}</strong> from this
-            client's financial goals?
-          </p>
-
-          <p className="goal-delete-warning">
-            This action cannot be undone.
-          </p>
-
-          {deleteError && (
-            <p className="goal-delete-error" role="alert">
-              {deleteError}
+            <p id="goal-delete-description">
+              Are you sure you want to delete <strong>{goalToDelete.name}</strong> from this
+              client's financial goals?
             </p>
-          )}
 
-          <div className="goal-delete-actions">
-            <button
-              type="button"
-              className="goal-delete-cancel"
-              onClick={closeDeleteModal}
-              disabled={deletingId !== null}
-            >
-              Cancel
-            </button>
+            <p className="goal-delete-warning">This action cannot be undone.</p>
 
-            <button
-              type="button"
-              className="goal-delete-confirm"
-              onClick={handleDelete}
-              disabled={deletingId !== null}
-            >
-              {deletingId !== null ? 'Deleting...' : 'Delete goal'}
-            </button>
+            {deleteError && (
+              <p className="goal-delete-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="goal-delete-actions">
+              <button
+                type="button"
+                className="goal-delete-cancel"
+                onClick={closeDeleteModal}
+                disabled={deletingId !== null}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                className="goal-delete-confirm"
+                onClick={handleDelete}
+                disabled={deletingId !== null}
+              >
+                {deletingId !== null ? 'Deleting...' : 'Delete goal'}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    )}
+      )}
     </section>
   )
 }
@@ -242,4 +221,3 @@ function IconCheck({ className }) {
 }
 
 export default GoalsCard
-
