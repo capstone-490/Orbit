@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
 
-
 router = APIRouter(
     tags=["Goals"],
     dependencies=[Depends(get_current_advisor)],
@@ -59,7 +58,6 @@ def get_client_goals(
     advisor: dict[str, int] = Depends(get_current_advisor),
 ):
     with get_connection(str(advisor["id"]), "Advisor") as conn, conn.cursor() as cur:
-
         # Verify that the client belongs to the advisor
         cur.execute(
             """
@@ -112,7 +110,6 @@ def create_client_goals(
     saved_goals = []
 
     with get_connection(str(advisor["id"]), "Advisor") as conn, conn.cursor() as cur:
-
         # Verify client ownership and lock during the transaction
         cur.execute(
             """
@@ -135,7 +132,6 @@ def create_client_goals(
             )
 
         for goal in payload.goals:
-
             # Handle custom goals
             if goal.type == "other":
                 name = (goal.name or "").strip()
@@ -210,7 +206,8 @@ def create_client_goals(
         "message": "Financial goals saved successfully",
         "goals": saved_goals,
     }
-    
+
+
 # Delete an individual financial goal
 @router.delete("/clients/{client_id}/goals/{goal_id}")
 def delete_client_goal(
@@ -219,7 +216,6 @@ def delete_client_goal(
     advisor: dict[str, int] = Depends(get_current_advisor),
 ):
     with get_connection(str(advisor["id"]), "Advisor") as conn, conn.cursor() as cur:
-
         # Verify that the client belongs to the advisor
         cur.execute(
             """
@@ -260,7 +256,4 @@ def delete_client_goal(
                 detail="Financial goal not found",
             )
 
-    return {
-        "message": "Financial goal deleted successfully"
-    }
-
+    return {"message": "Financial goal deleted successfully"}

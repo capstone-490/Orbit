@@ -11,7 +11,6 @@ from app.api.v1.routers import goals
 from app.auth import create_access_token
 from app.main import app
 
-
 GOALS_URL = "/api/v1/clients/1/goals"
 GOAL_TYPES_URL = "/api/v1/goals/types"
 
@@ -65,9 +64,7 @@ def mock_db(monkeypatch):
     conn.__enter__.return_value = conn
     conn.cursor.return_value.__enter__.return_value = cursor
 
-    cursor.description = [
-        SimpleNamespace(name=name) for name in COLUMNS
-    ]
+    cursor.description = [SimpleNamespace(name=name) for name in COLUMNS]
 
     monkeypatch.setattr(
         goals,
@@ -80,8 +77,7 @@ def mock_db(monkeypatch):
 
 def test_list_goal_types(goals_client, mock_db):
     mock_db.description = [
-        SimpleNamespace(name=name)
-        for name in ["code", "name", "duration", "category"]
+        SimpleNamespace(name=name) for name in ["code", "name", "duration", "category"]
     ]
 
     mock_db.fetchall.return_value = [
@@ -249,9 +245,7 @@ def test_create_custom_goal_without_name(goals_client, mock_db):
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"] == (
-        "A description is required for Other goals"
-    )
+    assert response.json()["detail"] == ("A description is required for Other goals")
 
     mock_db.execute.assert_called_once()
 
@@ -287,9 +281,7 @@ def test_create_invalid_goal(
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"] == (
-        "Invalid goal type for the selected duration"
-    )
+    assert response.json()["detail"] == ("Invalid goal type for the selected duration")
 
     assert mock_db.execute.call_count == 2
 
@@ -298,6 +290,7 @@ def test_create_invalid_goal(
     assert "FROM public.goal_types" in query
     assert params["code"] == goal_type
     assert params["duration"] == duration
+
 
 def test_delete_goal(goals_client, mock_db):
     mock_db.fetchone.side_effect = [
@@ -308,9 +301,7 @@ def test_delete_goal(goals_client, mock_db):
     response = goals_client.delete(f"{GOALS_URL}/1")
 
     assert response.status_code == 200
-    assert response.json()["message"] == (
-        "Financial goal deleted successfully"
-    )
+    assert response.json()["message"] == ("Financial goal deleted successfully")
 
     assert mock_db.execute.call_count == 2
 
