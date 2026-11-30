@@ -1,8 +1,11 @@
+// Substantial AI assistance used; verified with frontend tests.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   bookMeeting,
   getAvailableTimes,
   getBookableAdvisors,
+  getManagedBooking,
+  rescheduleManagedBooking,
   toBookingStart,
 } from '../services/BookingApi'
 
@@ -17,6 +20,89 @@ describe('BookingApi', () => {
 
   it('returns the available times', async () => {
     await expect(getAvailableTimes()).resolves.toContain('09:30 AM')
+  })
+
+  it('loads advisor availability for the selected date and duration', async () => {
+    fetch.mockResolvedValue({ ok: true, json: async () => ['10:30 AM'] })
+    const date = new Date(2026, 10, 19)
+
+    await expect(getAvailableTimes(date, 7, 30)).resolves.toEqual(['10:30 AM'])
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/availability\/7\?selected_date=2026-11-19&duration_minutes=30$/),
+    )
+  })
+
+  it('loads a booking through its public manage token', async () => {
+    const booking = { advisor_name: 'Advisor One', duration_minutes: 30 }
+    fetch.mockResolvedValue({ ok: true, json: async () => booking })
+
+    await expect(getManagedBooking('secret-token')).resolves.toEqual(booking)
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/manage\/secret-token$/))
+  })
+
+  it('posts a new time through the public manage token', async () => {
+    const result = { notification_status: 'calendar_updated' }
+    fetch.mockResolvedValue({ ok: true, json: async () => result })
+
+    await expect(
+      rescheduleManagedBooking('secret-token', '2030-06-01T09:30:00-04:00'),
+    ).resolves.toEqual(result)
+    const [url, options] = fetch.mock.calls[0]
+    expect(url).toMatch(/\/manage\/secret-token\/reschedule$/)
+    expect(options.method).toBe('POST')
+    expect(JSON.parse(options.body)).toEqual({ new_start: '2030-06-01T09:30:00-04:00' })
+  })
+
+  it('shows a friendly message when a public token is invalid', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 404 })
+    await expect(getManagedBooking('bad-token')).rejects.toThrow(
+      'This booking link is invalid or no longer available.',
+    )
+  })
+
+  it('loads availability through the manage token without a duration', async () => {
+    fetch.mockResolvedValue({ ok: true, json: async () => ['09:30 AM'] })
+
+    await expect(getAvailableTimes(new Date(2026, 0, 5), 7, 0, 'a/b')).resolves.toEqual([
+      '09:30 AM',
+    ])
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/manage\/a%2Fb\/availability\?selected_date=2026-01-05$/),
+    )
+  })
+
+  it('throws when availability cannot be loaded', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 500 })
+
+    await expect(getAvailableTimes(new Date(2026, 0, 5), 7)).rejects.toThrow(
+      'Unable to load available times. Please try again.',
+    )
+  })
+
+  describe('rescheduleManagedBooking errors', () => {
+    it('shows the API message for conflicts', async () => {
+      fetch.mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({ detail: 'That time is no longer available.' }),
+      })
+
+      await expect(
+        rescheduleManagedBooking('t', '2030-06-01T09:30:00-04:00'),
+      ).rejects.toMatchObject({ message: 'That time is no longer available.', status: 409 })
+    })
+
+    it.each([
+      [404, 'This booking link is invalid or no longer available.'],
+      [500, 'Unable to reschedule this meeting. Please try again.'],
+      [409, 'Unable to reschedule this meeting. Please try again.'],
+    ])('uses a friendly message for status %s', async (status, message) => {
+      fetch.mockResolvedValue({ ok: false, status, json: async () => ({}) })
+
+      await expect(
+        rescheduleManagedBooking('t', '2030-06-01T09:30:00-04:00'),
+      ).rejects.toMatchObject({ message, status })
+    })
   })
 
   describe('getBookableAdvisors', () => {

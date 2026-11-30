@@ -18,6 +18,12 @@ function DateTimeStep({
   meetingName = 'Introduction Meeting',
   duration = 45,
   backLabel = 'Back to Session Type',
+  advisorId,
+  manageToken,
+  manageMode = false,
+  hideBack = false,
+  continueLabel = 'Continue to Details',
+  continueDisabled = false,
 }) {
   const [availableTimes, setAvailableTimes] = useState([])
   const [loadingTimes, setLoadingTimes] = useState(false)
@@ -32,7 +38,7 @@ function DateTimeStep({
       setSelectedTime(null)
 
       try {
-        const times = await getAvailableTimes(selectedDate)
+        const times = await getAvailableTimes(selectedDate, advisorId, duration, manageToken)
         setAvailableTimes(times)
       } catch (error) {
         console.error('Failed to load available times:', error)
@@ -43,7 +49,7 @@ function DateTimeStep({
     }
 
     void loadAvailableTimes()
-  }, [selectedDate, setSelectedTime])
+  }, [selectedDate, setSelectedTime, advisorId, duration, manageToken])
 
   return (
     <div className="date-time-content">
@@ -117,7 +123,11 @@ function DateTimeStep({
               <div className="booking-notice">
                 <FiZap />
 
-                <span>Calendar invite will be sent after booking confirmation.</span>
+                <span>
+                  {manageMode
+                    ? 'Your updated time will be sent to everyone on the calendar invite.'
+                    : 'Calendar invite will be sent after booking confirmation.'}
+                </span>
               </div>
             </>
           )}
@@ -125,18 +135,20 @@ function DateTimeStep({
       </div>
 
       <div className="date-time-actions">
-        <button type="button" className="back-button" onClick={onBack}>
-          <FiArrowLeft />
-          {backLabel}
-        </button>
+        {!hideBack && (
+          <button type="button" className="back-button" onClick={onBack}>
+            <FiArrowLeft />
+            {backLabel}
+          </button>
+        )}
 
         <button
           type="button"
           className="continue-button"
-          disabled={!selectedDate || !selectedTime}
+          disabled={!selectedDate || !selectedTime || continueDisabled}
           onClick={onContinue}
         >
-          Continue to Details
+          {continueLabel}
           <FiArrowRight />
         </button>
       </div>

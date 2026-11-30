@@ -4,8 +4,10 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
+from app.api.v1.routers.google_meet_integration import update_calendar_event_time
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
+from app.services.booking_emails import notify_client_rescheduled
 
 CONTINUING_SESSION_DURATION = timedelta(hours=1)
 
@@ -273,10 +275,10 @@ def reschedule_meeting(
         # Fetch only a meeting owned by the authenticated advisor.
         cur.execute(
             """
-            SELECT id, client_id, advisor_id, meeting_date,
-                   duration_minutes, completion_status
-            FROM t_meetings
-            WHERE id = %s AND advisor_id = %s
+            SELECT m.id, m.client_id, m.advisor_id, m.meeting_date,
+                   m.duration_minutes, m.completion_status, m.google_event_id
+            FROM t_meetings m
+            WHERE m.id = %s AND m.advisor_id = %s
             FOR UPDATE
             """,
             (meeting_id, advisor_id),
@@ -297,6 +299,7 @@ def reschedule_meeting(
             _old_start,
             duration_minutes,
             status,
+            google_event_id,
         ) = meeting
 
         if str(status) != "Scheduled":
@@ -334,6 +337,12 @@ def reschedule_meeting(
                 detail="The requested time conflicts with another meeting.",
             )
 
+        calendar_updated = False
+        if google_event_id:
+            calendar_updated = update_calendar_event_time(
+                advisor_id, google_event_id, payload.new_start, duration_minutes
+            )
+
         cur.execute(
             """
             UPDATE t_meetings
@@ -348,6 +357,9 @@ def reschedule_meeting(
 
         updated = cur.fetchone()
 
+    # Send only after the transaction commits, so notice reflects saved state.
+    notify_client_rescheduled(meeting_id, payload.new_start, None)
+
     return {
         "id": updated[0],
         "client_id": updated[1],
@@ -355,7 +367,9 @@ def reschedule_meeting(
         "meeting_date": updated[3],
         "duration_minutes": updated[4],
         "completion_status": str(updated[5]),
-        "notification_status": "not_implemented",
+        "notification_status": "calendar_updated"
+        if calendar_updated
+        else "no_calendar_event",
     }
 
 

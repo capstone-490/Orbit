@@ -1,3 +1,4 @@
+/* Below 50% AI-generated */
 .book-meeting-page {
   min-height: 100vh;
   height: auto;
@@ -1392,4 +1393,36 @@
 .confirm-booking-button:disabled {
   cursor: not-allowed;
   opacity: 0.7;
+}
+.confirmation-manage-link,
+.manage-booking-current {
+  margin: 16px 0;
+  color: #414755;
+  font-size: 14px;
+}
+
+.confirmation-manage-link a {
+  color: #4f68e8;
+  font-weight: 600;
+}
+
+.manage-booking-success {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+  color: #414755;
+}
+
+.manage-booking-success h2,
+.manage-booking-success p {
+  margin: 0;
+}
+
+.manage-booking-success a {
+  color: #4f68e8;
+  font-weight: 600;
+}
+
+.manage-booking-success .continue-button {
+  justify-self: start;
 }
