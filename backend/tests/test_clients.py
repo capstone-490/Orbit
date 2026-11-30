@@ -148,9 +148,9 @@ def test_snapshot_expense_validation_and_period_totals():
 
     totals = _snapshot_totals(
         [
-            {"amount": Decimal("10"), "frequency": "weekly"},
-            {"amount": Decimal("100"), "frequency": "monthly"},
-            {"amount": Decimal("520"), "frequency": "annually"},
+            {"amount": Decimal(10), "frequency": "weekly"},
+            {"amount": Decimal(100), "frequency": "monthly"},
+            {"amount": Decimal(520), "frequency": "annually"},
         ],
         [],
         [],
@@ -181,7 +181,7 @@ def test_snapshot_expense_validation_and_period_totals():
 
 def test_replace_client_financial_snapshot(client, mock_db):
     mock_db.fetchone.return_value = (1,)
-    
+
     # Use side_effect to return different data for each fetchall call
     # Order: expenses, income, assets, debts
     mock_db.fetchall.side_effect = [
@@ -190,9 +190,11 @@ def test_replace_client_financial_snapshot(client, mock_db):
         [],  # assets
         [],  # debts
     ]
-    
+
     # Set description for expenses columns
-    expense_columns = [MagicMock(name=name) for name in ("id", "description", "amount", "frequency")]
+    expense_columns = [
+        MagicMock(name=name) for name in ("id", "description", "amount", "frequency")
+    ]
     for col, name in zip(expense_columns, ("id", "description", "amount", "frequency")):
         col.name = name
     mock_db.description = expense_columns
@@ -220,9 +222,15 @@ def test_replace_client_financial_snapshot(client, mock_db):
     assert response_data["assets"] == []
     assert response_data["debts"] == []
     # Check the totals
-    assert float(response_data["totals"]["expenses"]["weekly_total"]) == pytest.approx(276.92, abs=0.01)
-    assert float(response_data["totals"]["expenses"]["monthly_total"]) == pytest.approx(1200.0, abs=0.01)
-    assert float(response_data["totals"]["expenses"]["annual_total"]) == pytest.approx(14400.0, abs=0.01)
+    assert float(response_data["totals"]["expenses"]["weekly_total"]) == pytest.approx(
+        276.92, abs=0.01
+    )
+    assert float(response_data["totals"]["expenses"]["monthly_total"]) == pytest.approx(
+        1200.0, abs=0.01
+    )
+    assert float(response_data["totals"]["expenses"]["annual_total"]) == pytest.approx(
+        14400.0, abs=0.01
+    )
     assert float(response_data["totals"]["net_worth"]) == pytest.approx(0.0, abs=0.01)
 
 
@@ -269,7 +277,7 @@ def test_create_client_persists_financial_summary(mock_db):
     assert "INSERT INTO t_client_financial_summaries" in summary_query
     assert summary_params == {
         "client_id": 3,
-        "annual_income": Decimal("95000"),
+        "annual_income": Decimal(95000),
         "risk_tolerance": "Moderate",
         "target_retirement_age": 65,
     }
@@ -437,7 +445,7 @@ def test_update_client_persists_financial_summary(client, mock_db):
     assert "ON CONFLICT (client_id) DO UPDATE" in summary_query
     assert summary_params == {
         "client_id": 1,
-        "annual_income": Decimal("95000"),
+        "annual_income": Decimal(95000),
         "risk_tolerance": "Moderate",
         "target_retirement_age": 65,
     }
