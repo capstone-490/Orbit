@@ -1,7 +1,6 @@
-
 import { useEffect, useState } from 'react'
 import { FiCreditCard, FiUser } from 'react-icons/fi'
-import { getClientGoals, createClientGoals, deleteClientGoal, } from '../../services/GoalsApi'
+import { createClientGoals, deleteClientGoal, getClientGoals } from '../../services/GoalsApi'
 import GoalsCard from './GoalsCard'
 import GoalsForm from './GoalsForm'
 import '../../styles/Clients.css'
@@ -46,7 +45,7 @@ function ClientOverview({ client }) {
     }
   }, [clientId])
 
-   // Save selected financial goals
+  // Save selected financial goals
   const handleSaveGoals = async (selectedGoals) => {
     await createClientGoals(clientId, selectedGoals)
 
@@ -56,13 +55,13 @@ function ClientOverview({ client }) {
     setGoals(updatedGoals)
     setIsGoalsFormOpen(false)
   }
-  
-  const handleDeleteGoal = async (goalId) => {
-  await deleteClientGoal(clientId, goalId)
 
-  const updatedGoals = await getClientGoals(clientId)
-  setGoals(updatedGoals)
-}
+  const handleDeleteGoal = async (goalId) => {
+    await deleteClientGoal(clientId, goalId)
+
+    const updatedGoals = await getClientGoals(clientId)
+    setGoals(updatedGoals)
+  }
 
   const details = [
     ['Email', client.email],
@@ -110,13 +109,12 @@ function ClientOverview({ client }) {
       </div>
       {isGoalsFormOpen && (
         <GoalsForm
-           goals={goals}
-           onClose={() => setIsGoalsFormOpen(false)}
-           onSave={handleSaveGoals}
+          goals={goals}
+          onClose={() => setIsGoalsFormOpen(false)}
+          onSave={handleSaveGoals}
         />
       )}
     </div>
   )
 }
 export default ClientOverview
-

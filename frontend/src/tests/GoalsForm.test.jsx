@@ -1,7 +1,7 @@
 // AI assistance used; to identify frontend test scenarios, develop test assertions, tests were reviewed and validated locally
 // Below 50% AI-generated
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GoalsForm from '../components/client_profile/GoalsForm'
 import { getGoalTypes } from '../services/GoalsApi'
 
@@ -37,17 +37,9 @@ describe('GoalsForm', () => {
   })
 
   it('loads and displays predefined goal options', async () => {
-    render(
-      <GoalsForm
-        goals={[]}
-        onClose={vi.fn()}
-        onSave={vi.fn()}
-      />,
-    )
+    render(<GoalsForm goals={[]} onClose={vi.fn()} onSave={vi.fn()} />)
 
-    expect(
-      await screen.findByText('Emergency Fund'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Emergency Fund')).toBeInTheDocument()
 
     expect(screen.getByText('Buy a Home')).toBeInTheDocument()
     expect(screen.getByText('Retirement')).toBeInTheDocument()
@@ -55,17 +47,10 @@ describe('GoalsForm', () => {
     expect(getGoalTypes).toHaveBeenCalled()
   })
 
- 
   it('submits selected predefined goals', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined)
 
-    render(
-      <GoalsForm
-        goals={[]}
-        onClose={vi.fn()}
-        onSave={onSave}
-      />,
-    )
+    render(<GoalsForm goals={[]} onClose={vi.fn()} onSave={onSave} />)
 
     fireEvent.click(
       await screen.findByRole('checkbox', {
@@ -79,9 +64,7 @@ describe('GoalsForm', () => {
       }),
     )
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Save goals' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save goals' }))
 
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith([
@@ -100,13 +83,7 @@ describe('GoalsForm', () => {
   it('submits a custom financial goal', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined)
 
-    render(
-      <GoalsForm
-        goals={[]}
-        onClose={vi.fn()}
-        onSave={onSave}
-      />,
-    )
+    render(<GoalsForm goals={[]} onClose={vi.fn()} onSave={onSave} />)
 
     fireEvent.click(
       await screen.findByRole('button', {
@@ -114,23 +91,15 @@ describe('GoalsForm', () => {
       }),
     )
 
-    fireEvent.change(
-      screen.getByLabelText('Goal description'),
-      {
-        target: { value: 'Start a business' },
-      },
-    )
+    fireEvent.change(screen.getByLabelText('Goal description'), {
+      target: { value: 'Start a business' },
+    })
 
-    fireEvent.change(
-      screen.getByLabelText('Timeframe'),
-      {
-        target: { value: 'Long-term' },
-      },
-    )
+    fireEvent.change(screen.getByLabelText('Timeframe'), {
+      target: { value: 'Long-term' },
+    })
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Save goals' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save goals' }))
 
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith([
@@ -146,13 +115,7 @@ describe('GoalsForm', () => {
   it('prevents saving incomplete custom goals', async () => {
     const onSave = vi.fn()
 
-    render(
-      <GoalsForm
-        goals={[]}
-        onClose={vi.fn()}
-        onSave={onSave}
-      />,
-    )
+    render(<GoalsForm goals={[]} onClose={vi.fn()} onSave={onSave} />)
 
     fireEvent.click(
       await screen.findByRole('button', {
@@ -160,9 +123,7 @@ describe('GoalsForm', () => {
       }),
     )
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Save goals' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save goals' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Please enter a description and timeframe for every custom goal.',
@@ -198,13 +159,7 @@ describe('GoalsForm', () => {
     const onClose = vi.fn()
     const onSave = vi.fn()
 
-    render(
-      <GoalsForm
-        goals={[]}
-        onClose={onClose}
-        onSave={onSave}
-      />,
-    )
+    render(<GoalsForm goals={[]} onClose={onClose} onSave={onSave} />)
 
     fireEvent.click(
       await screen.findByRole('button', {
