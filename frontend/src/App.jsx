@@ -1,4 +1,4 @@
-// 50% or more Ai-generated code 
+// 50% or more Ai-generated code
 // import { lazy } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import DevFeatureFlagBar from './components/DevFeatureFlagBar'
