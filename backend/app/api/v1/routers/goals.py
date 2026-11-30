@@ -1,4 +1,9 @@
-# Substantial AI assistance used; verified with frontend tests and production build.
+# Substantial AI assistance used
+# 50% or more AI-generated
+# AI was used to assist with API endpoint development, SQL queries,
+# validation, and error handling. The business logic was designed and
+# implemented by me with AI assistance. All AI-generated code was
+# manually reviewed, adapted, and tested to ensure correctness.
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException

@@ -1,4 +1,5 @@
-// Substantial AI assistance used; verified with frontend tests.
+// Substantial AI assistance used; to improve component structure, goal grouping, and UI styling; implementation was manually reviewed and adapted
+// Below 50% AI-generated
 import { useEffect, useState } from 'react'
 import { FiPlus, FiX } from 'react-icons/fi'
 import { getGoalTypes } from '../../services/GoalsApi'
@@ -48,8 +49,6 @@ function GoalsForm({
         if (!active) return
 
         setGoalTypes(data)
-
-        // Restore previously selected predefined goals.
         setSelectedGoals(
           goals
             .filter((goal) => goal.type !== 'other')

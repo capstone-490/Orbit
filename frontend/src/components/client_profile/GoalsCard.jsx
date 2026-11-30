@@ -1,4 +1,5 @@
-// Substantial AI assistance used; verified with frontend tests.
+// Substantial AI assistance used; to improve component structure, goal grouping, and UI styling; implementation was manually reviewed and adapted
+// Below 50% AI-generated
 import { useState } from 'react'
 import {
   FiClock,

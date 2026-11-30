@@ -1,4 +1,5 @@
-# AI assistance used; tests require local validation
+# AI assistance used; to identify test cases and develop test assertions; tests were reviewed and validated locally
+# 50% or more AI-generated
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -298,8 +299,6 @@ def test_create_invalid_goal(
     assert params["code"] == goal_type
     assert params["duration"] == duration
 
-
-# DELETE: Delete an existing financial goal
 def test_delete_goal(goals_client, mock_db):
     mock_db.fetchone.side_effect = [
         (1,),
