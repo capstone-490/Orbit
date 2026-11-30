@@ -14,7 +14,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import get_current_advisor
-from app.dependencies.deps import get_db
 from app.dependencies.uow import get_uow
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.main import create_application
@@ -89,13 +88,9 @@ def app(db_session):
     application = create_application()
     original_overrides = application.dependency_overrides.copy()
 
-    def override_get_db():
-        yield db_session
-
     def override_get_current_advisor():
         return {"id": 2}
 
-    application.dependency_overrides[get_db] = override_get_db
     application.dependency_overrides[get_current_advisor] = override_get_current_advisor
     yield application
 

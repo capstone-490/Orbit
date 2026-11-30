@@ -117,6 +117,7 @@ class AvailabilityDomainService:
 
             current_date += timedelta(days=1)
 
+        working_windows.sort(key=lambda w: (w.start_at, w.end_at))
         return working_windows
 
     @classmethod
@@ -179,7 +180,7 @@ class AvailabilityDomainService:
                             )
                         )
                 cursor += step_delta
-
+        slots.sort(key=lambda s: s.start_at)
         return slots
 
     @classmethod

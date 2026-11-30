@@ -3,13 +3,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import secrets
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
-from uuid import uuid7
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, insert, select
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.dependencies.authentication import AuthPrincipal
@@ -24,15 +22,10 @@ from app.domain.enums import (
 from app.domain.exceptions import DuplicateEmailError
 from app.domain.structs import TimeWindow
 from app.infrastructure.database import build_async_engine, build_session_factory
-from app.infrastructure.repositories.helpers import _to_pg_tstzrange
 from app.infrastructure.tables import advisor_profiles_table as ap
-from app.infrastructure.tables import availability_overrides_table as ao
-from app.infrastructure.tables import availability_rules_table as ar
 from app.infrastructure.tables import identities_table as i
-from app.infrastructure.tables import meeting_types_table as mt
 from app.infrastructure.tables import memberships_table as m
 from app.infrastructure.tables import organizations_table as o
-from app.infrastructure.tables import public_booking_links_table as pbl
 from app.infrastructure.tables import subscriptions_table as s
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.auth import AuthService
@@ -144,316 +137,84 @@ SEED_ADVISORS: tuple[SeedAdvisorSpec, ...] = (
     ),
 )
 
-DEFAULT_MEETING_TYPES: tuple[dict[str, object], ...] = (
-    {
-        "slug": "corporate_introduction",
-        "title": "Corporate Introduction",
-        "description": "Introduction to the advisor, services, partner companies, and approach.",
-        "duration_minutes": 30,
-        "slot_interval_minutes": 30,
-        "buffer_before_minutes": 5,
-        "buffer_after_minutes": 10,
-        "minimum_notice_minutes": 60,
-        "max_days_in_advance": 60,
-        "meeting_mode": MeetingMode.VIDEO.value,
-    },
-    {
-        "slug": "investment_education",
-        "title": "Investment Education",
-        "description": "Overview of investment vehicles, asset allocation, and risk tolerance.",
-        "duration_minutes": 30,
-        "slot_interval_minutes": 30,
-        "buffer_before_minutes": 5,
-        "buffer_after_minutes": 10,
-        "minimum_notice_minutes": 60,
-        "max_days_in_advance": 60,
-        "meeting_mode": MeetingMode.VIDEO.value,
-    },
-    {
-        "slug": "tax_education",
-        "title": "Tax Education",
-        "description": "Strategies for tax-efficient saving, registered accounts, and deductions.",
-        "duration_minutes": 30,
-        "slot_interval_minutes": 30,
-        "buffer_before_minutes": 5,
-        "buffer_after_minutes": 10,
-        "minimum_notice_minutes": 60,
-        "max_days_in_advance": 60,
-        "meeting_mode": MeetingMode.VIDEO.value,
-    },
-    {
-        "slug": "insurance_education",
-        "title": "Insurance Education",
-        "description": "Review of life, disability, and critical illness protection options.",
-        "duration_minutes": 30,
-        "slot_interval_minutes": 30,
-        "buffer_before_minutes": 5,
-        "buffer_after_minutes": 10,
-        "minimum_notice_minutes": 60,
-        "max_days_in_advance": 60,
-        "meeting_mode": MeetingMode.VIDEO.value,
-    },
-    {
-        "slug": "financial_needs_analysis",
-        "title": "Financial Needs Analysis",
-        "description": "Deep-dive assessment of cash flow, net worth, liabilities, and goals.",
-        "duration_minutes": 30,
-        "slot_interval_minutes": 30,
-        "buffer_before_minutes": 5,
-        "buffer_after_minutes": 10,
-        "minimum_notice_minutes": 60,
-        "max_days_in_advance": 60,
-        "meeting_mode": MeetingMode.VIDEO.value,
-    },
-    {
-        "slug": "financial_plan",
-        "title": "Financial Plan",
-        "description": "Walkthrough and implementation of your personalized financial plan.",
-        "duration_minutes": 30,
-        "slot_interval_minutes": 30,
-        "buffer_before_minutes": 5,
-        "buffer_after_minutes": 10,
-        "minimum_notice_minutes": 60,
-        "max_days_in_advance": 60,
-        "meeting_mode": MeetingMode.VIDEO.value,
-    },
-)
-
 
 async def _ensure_advisor_schedule_defaults(
-    session_factory,
+    session_factory: async_sessionmaker[AsyncSession],
     *,
     token_prefix_by_email: dict[str, str],
     now: datetime,
 ) -> dict[str, list[str]]:
-    """
-    Ensures every active v2 advisor has:
-    - All 6 default meeting_types (30m, 5m before, 10m after)
-    - An active public_booking_link per meeting type
-    - Mon-Fri 09:00-17:00 availability_rules
-    - Mon-Fri 12:00-13:00 lunch blackout availability_overrides for the next 60 days
-    """
     tokens_by_email: dict[str, list[str]] = {}
+    normalized_prefixes = {
+        email.lower(): prefix for email, prefix in token_prefix_by_email.items()
+    }
 
-    async with session_factory() as session:
-        await session.execute(select(func.set_config("app.bypass_rls", "on", True)))
-        advisors_stmt = (
+    advisors_stmt = (
+        select(
+            m.c.organization_id,
+            s.c.id.label("subscription_id"),
+            m.c.id.label("membership_id"),
+            func.lower(i.c.email).label("email"),
+            ap.c.display_name,
+            ap.c.timezone,
+        )
+        .select_from(m)
+        .join(
+            i,
+            and_(
+                i.c.id == m.c.identity_id,
+                i.c.status == "active",
+                i.c.deleted_at.is_(None),
+            ),
+        )
+        .join(o, and_(o.c.id == m.c.organization_id, o.c.status == "active"))
+        .join(
+            s,
+            and_(
+                s.c.organization_id == m.c.organization_id,
+                s.c.is_default.is_(True),
+                s.c.status == "active",
+            ),
+        )
+        .join(
+            ap,
+            and_(
+                ap.c.organization_id == m.c.organization_id,
+                ap.c.membership_id == m.c.id,
+            ),
+        )
+        .where(m.c.status == "active")
+    )
+
+    async with session_factory() as session, session.begin():
+        await session.execute(
             select(
-                m.c.organization_id,
-                s.c.id.label("subscription_id"),
-                m.c.id.label("membership_id"),
-                func.lower(i.c.email).label("email"),
-                ap.c.display_name,
-                ap.c.timezone,
+                func.set_config("app.current_org_id", "", True),
+                func.set_config("app.bypass_rls", "on", True),
             )
-            .join(
-                i,
-                and_(
-                    i.c.id == m.c.identity_id,
-                    i.c.status == "active",
-                    i.c.deleted_at.is_(None),
-                ),
-            )
-            .join(o, and_(o.c.id == m.c.organization_id, o.c.status == "active"))
-            .join(
-                s,
-                and_(
-                    s.c.organization_id == m.c.organization_id,
-                    s.c.is_default.is_(True),
-                    s.c.status == "active",
-                ),
-            )
-            .join(
-                ap,
-                and_(
-                    ap.c.organization_id == m.c.organization_id,
-                    ap.c.membership_id == m.c.id,
-                ),
-            )
-            .where(m.c.status == "active")
         )
         advisors = (await session.execute(advisors_stmt)).mappings().all()
 
-        for adv in advisors:
-            org_id = adv["organization_id"]
-            sub_id = adv["subscription_id"]
-            mem_id = adv["membership_id"]
-            email = str(adv["email"])
-            display_name = str(adv["display_name"])
-            tz_name = str(adv["timezone"] or "America/Toronto")
-            token_prefix = token_prefix_by_email.get(email)
-
-            # Lock RLS to this tenant for scoped reads & writes
-            await session.execute(
-                select(
-                    func.set_config("app.current_org_id", str(org_id), True),
-                    func.set_config("app.bypass_rls", "off", True),
-                )
+    for adv in advisors:
+        email: str | None = adv["email"]
+        async with SqlAlchemyUnitOfWork(session_factory) as tenant_uow:
+            await tenant_uow.set_tenant_context(
+                adv["organization_id"],
+                actor_id=adv["membership_id"],
+                actor_type="membership",
             )
-
-            # 1. Seed all 6 meeting types + active booking link per type
-            for mt_spec in DEFAULT_MEETING_TYPES:
-                slug = str(mt_spec["slug"])
-                title = str(mt_spec["title"])
-
-                mt_id = (
-                    await session.execute(
-                        select(mt.c.id)
-                        .where(
-                            mt.c.organization_id == org_id,
-                            mt.c.advisor_membership_id == mem_id,
-                            mt.c.slug == slug,
-                        )
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
-
-                if mt_id is None:
-                    mt_id = uuid7()
-                    await session.execute(
-                        insert(mt).values(
-                            id=mt_id,
-                            organization_id=org_id,
-                            subscription_id=sub_id,
-                            advisor_membership_id=mem_id,
-                            is_active=True,
-                            **mt_spec,
-                        )
-                    )
-                    logger.info("Seeded meeting_type '%s' for %s", slug, email)
-
-                existing_token = (
-                    await session.execute(
-                        select(pbl.c.public_token)
-                        .where(
-                            pbl.c.organization_id == org_id,
-                            pbl.c.advisor_membership_id == mem_id,
-                            pbl.c.meeting_type_id == mt_id,
-                            pbl.c.is_active.is_(True),
-                            pbl.c.expires_at > now,
-                        )
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
-
-                if existing_token is None:
-                    token = (
-                        f"{token_prefix}-{slug.replace('_', '-')}"
-                        if token_prefix
-                        else secrets.token_urlsafe(16)
-                    )
-                    await session.execute(
-                        insert(pbl).values(
-                            id=uuid7(),
-                            organization_id=org_id,
-                            subscription_id=sub_id,
-                            organizer_membership_id=mem_id,
-                            advisor_membership_id=mem_id,
-                            meeting_type_id=mt_id,
-                            public_token=token,
-                            title=f"{title} — {display_name}",
-                            is_active=True,
-                            hold_ttl_seconds=300,
-                            expires_at=now + timedelta(days=365),
-                        )
-                    )
-                    existing_token = token
-                    logger.info(
-                        "Seeded public_booking_link (%s) for %s [%s]",
-                        token,
-                        email,
-                        slug,
-                    )
-
-                if token_prefix:
-                    tokens_by_email.setdefault(email, []).append(str(existing_token))
-
-            # 2. Mon-Fri 09:00-17:00 weekly availability rules
-            today = date.today()
-            rule_count = (
-                await session.execute(
-                    select(func.count())
-                    .select_from(ar)
-                    .where(
-                        ar.c.organization_id == org_id,
-                        ar.c.advisor_membership_id == mem_id,
-                        ar.c.is_active.is_(True),
-                    )
-                )
-            ).scalar_one()
-
-            if rule_count == 0:
-                await session.execute(
-                    insert(ar).values(
-                        [
-                            {
-                                "id": uuid7(),
-                                "organization_id": org_id,
-                                "advisor_membership_id": mem_id,
-                                "day_of_week": dow,
-                                "start_time": time(9, 0),
-                                "end_time": time(17, 0),
-                                "timezone": tz_name,
-                                "is_active": True,
-                                "valid_from": today,
-                            }
-                            for dow in range(1, 6)
-                        ]
-                    )
-                )
-                logger.info(
-                    "Seeded Mon-Fri 09:00-17:00 availability_rules for %s", email
-                )
-
-            # 3. Mon-Fri 12:00-13:00 lunch blackout overrides for the next 60 days
-            existing_lunch_dates = set(
-                (
-                    await session.execute(
-                        select(ao.c.override_date).where(
-                            ao.c.organization_id == org_id,
-                            ao.c.advisor_membership_id == mem_id,
-                            ao.c.is_available.is_(False),
-                            ao.c.reason == LUNCH_OVERRIDE_REASON,
-                            ao.c.override_date >= today,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            tokens = await tenant_uow.schedules.ensure_advisor_defaults(
+                organization_id=adv["organization_id"],
+                subscription_id=adv["subscription_id"],
+                advisor_membership_id=adv["membership_id"],
+                display_name=adv["display_name"],
+                timezone=adv["timezone"],
+                now=now,
+                token_prefix=normalized_prefixes.get(email) if email else None,
             )
-
-            tz = ZoneInfo(tz_name)
-            lunch_rows = []
-            for offset in range(LUNCH_HORIZON_DAYS + 1):
-                day = today + timedelta(days=offset)
-                if day.weekday() >= 5 or day in existing_lunch_dates:
-                    continue
-                lunch_window = TimeWindow(
-                    datetime.combine(day, time(12, 0), tzinfo=tz),
-                    datetime.combine(day, time(13, 0), tzinfo=tz),
-                )
-                lunch_rows.append(
-                    {
-                        "id": uuid7(),
-                        "organization_id": org_id,
-                        "advisor_membership_id": mem_id,
-                        "override_date": day,
-                        "is_available": False,
-                        "custom_window": _to_pg_tstzrange(lunch_window),
-                        "reason": LUNCH_OVERRIDE_REASON,
-                    }
-                )
-
-            if lunch_rows:
-                await session.execute(insert(ao).values(lunch_rows))
-                logger.info(
-                    "Seeded %d lunch overrides (12:00-13:00 %s) for %s",
-                    len(lunch_rows),
-                    tz_name,
-                    email,
-                )
-
-        await session.commit()
+            await tenant_uow.commit()
+            if email:
+                tokens_by_email[email] = tokens
 
     return tokens_by_email
 
@@ -576,6 +337,7 @@ async def seed() -> None:
                     password=spec.password,
                     organization_name=spec.organization_name,
                     timezone=spec.timezone,
+                    booking_token_prefix=spec.token_prefix,
                 )
                 logger.info(
                     "Created advisor %s in org '%s' (%s)",

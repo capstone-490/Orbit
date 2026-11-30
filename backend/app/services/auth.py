@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
 from app.core.config import settings
@@ -50,6 +50,8 @@ class AuthService:
         password: str,
         organization_name: str | None = None,
         timezone: str = "America/Toronto",
+        now: datetime | None = None,
+        booking_token_prefix: str | None = None,
     ) -> AdvisorSessionRecord:
         password_hash = await hash_password_async(password)
         identity_id = uuid7()
@@ -58,6 +60,7 @@ class AuthService:
         mem_id = uuid7()
         profile_id = uuid7()
         org_name = (organization_name or f"{display_name.strip()}'s Practice").strip()
+        effective_now = now or datetime.now(UTC)
 
         async with self._uow as uow:
             # Global identity + organization bootstrap requires bypass until org_id exists.
@@ -75,6 +78,21 @@ class AuthService:
                 organization_name=org_name,
                 timezone=timezone,
                 password_hash=password_hash,
+            )
+
+            # Scope remaining tenant writes and audit_events to the newly created org.
+            await uow.set_tenant_context(
+                org_id, actor_id=mem_id, actor_type="membership"
+            )
+
+            await uow.schedules.ensure_advisor_defaults(
+                organization_id=org_id,
+                subscription_id=sub_id,
+                advisor_membership_id=mem_id,
+                display_name=record.display_name,
+                timezone=timezone,
+                now=effective_now,
+                token_prefix=booking_token_prefix,
             )
 
             # enqueue OpenFGA tuples

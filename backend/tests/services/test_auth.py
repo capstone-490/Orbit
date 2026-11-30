@@ -87,6 +87,7 @@ def mock_uow() -> MagicMock:
         is_reset_token_valid=AsyncMock(return_value=True),
         consume_reset_token_and_update_password=AsyncMock(return_value=IDENTITY_ID),
     )
+    uow.schedules = MagicMock(ensure_advisor_defaults=AsyncMock(return_value=[]))
     uow.outbox = MagicMock(enqueue_tuple_upserts=AsyncMock())
     return uow
 
