@@ -12,7 +12,12 @@ import {
   getClientNotes,
   updateClientNote,
 } from '../../services/NotesApi'
+
 import '../../styles/ClientNotes.css'
+import ClientNoteCard from './ClientNoteCard'
+import ClientNoteDeleteDialog from './ClientNoteDeleteDialog'
+import ClientNoteFormDialog from './ClientNoteFormDialog'
+import ClientNoteHistoryDialog from './ClientNoteHistoryDialog'
 
 function ClientNotes(props) {
   return <ClientNotesContent key={props.clientId} {...props} />
@@ -213,9 +218,6 @@ function ClientNotesContent({ client, clientId }) {
     }
   }
 
-  const isEdited = (note) =>
-    new Date(note.updated_at).getTime() > new Date(note.created_at).getTime()
-
   return (
     <section className="client-notes" aria-labelledby="client-notes-heading">
       <div className="client-notes-header">
@@ -257,274 +259,48 @@ function ClientNotesContent({ client, clientId }) {
           </p>
 
           {notes.map((note) => (
-            <article className="client-note-card" key={note.id}>
-              <div className="client-note-header">
-                <div className="client-note-title-group">
-                  <h3>{note.title}</h3>
-
-                  {isEdited(note) && <span className="client-note-edited">Edited</span>}
-                </div>
-
-                <div className="client-note-actions">
-                  <button
-                    type="button"
-                    className="client-note-action-button"
-                    onClick={() => openEditDialog(note)}
-                    aria-label={`Edit ${note.title}`}
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    type="button"
-                    className="client-note-action-button client-note-delete-button"
-                    onClick={() => openDeleteDialog(note)}
-                    aria-label={`Delete ${note.title}`}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-
-              <div className="client-note-dates">
-                <span>
-                  Created:{' '}
-                  <time dateTime={note.created_at}>
-                    {new Date(note.created_at).toLocaleDateString()}
-                  </time>
-                </span>
-
-                {isEdited(note) && (
-                  <span>
-                    Last edited:{' '}
-                    <time dateTime={note.updated_at}>
-                      {new Date(note.updated_at).toLocaleString()}
-                    </time>
-                  </span>
-                )}
-              </div>
-
-              <p className="client-note-content">{note.content}</p>
-
-              <div className="client-note-footer">
-                <span className="client-note-author">
-                  {note.author_type === 'Agent' ? 'AI-generated note' : 'Advisor note'}
-                </span>
-
-                {isEdited(note) && (
-                  <button
-                    type="button"
-                    className="client-note-action-button"
-                    onClick={() => openHistoryDialog(note)}
-                    aria-label={`View History for ${note.title}`}
-                  >
-                    View History
-                  </button>
-                )}
-              </div>
-            </article>
+            <ClientNoteCard
+              key={note.id}
+              note={note}
+              onEdit={openEditDialog}
+              onDelete={openDeleteDialog}
+              onViewHistory={openHistoryDialog}
+            />
           ))}
         </div>
       )}
 
-      <dialog
-        ref={dialogRef}
-        className="client-notes-modal"
-        aria-labelledby="add-note-heading"
-        onCancel={(event) => {
-          if (saving) event.preventDefault()
-        }}
-      >
-        <form onSubmit={handleSaveNote}>
-          <div className="client-notes-modal-header">
-            <h2 id="add-note-heading">{editingNote ? 'Edit Note' : 'Add Note'}</h2>
-            <button
-              type="button"
-              className="client-notes-close"
-              aria-label="Close dialog"
-              onClick={closeDialog}
-              disabled={saving}
-            >
-              ×
-            </button>
-          </div>
+      <ClientNoteFormDialog
+        dialogRef={dialogRef}
+        client={client}
+        editingNote={editingNote}
+        title={title}
+        content={content}
+        saving={saving}
+        formError={formError}
+        onTitleChange={setTitle}
+        onContentChange={setContent}
+        onClose={closeDialog}
+        onSave={handleSaveNote}
+      />
 
-          <p>
-            {editingNote
-              ? `Edit an existing note for ${client.name}.`
-              : `Add an advisor note for ${client.name}.`}
-          </p>
+      <ClientNoteHistoryDialog
+        dialogRef={historyDialogRef}
+        selectedNote={selectedNote}
+        history={history}
+        historyLoading={historyLoading}
+        historyError={historyError}
+        onClose={closeHistoryDialog}
+      />
 
-          {formError && (
-            <p className="clients-error" role="alert">
-              {formError}
-            </p>
-          )}
-
-          <label htmlFor="note-title">Title (optional)</label>
-
-          <input
-            id="note-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="e.g. Meeting preparation"
-            maxLength={150}
-            disabled={saving}
-          />
-
-          <label htmlFor="note-content">Note content *</label>
-
-          <textarea
-            id="note-content"
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            placeholder="Write your note here..."
-            rows={6}
-            maxLength={5000}
-            required
-            disabled={saving}
-          />
-
-          <span className="client-notes-character-count">{content.length}/5000</span>
-
-          <div className="client-notes-modal-actions">
-            <button
-              type="button"
-              className="client-notes-cancel-button"
-              onClick={closeDialog}
-              disabled={saving}
-            >
-              Cancel
-            </button>
-
-            <button
-              type="submit"
-              className="client-notes-add-button"
-              disabled={!content.trim() || saving}
-            >
-              {saving ? 'Saving...' : 'Save Note'}
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      <dialog
-        ref={historyDialogRef}
-        className="client-notes-modal client-note-history-modal"
-        aria-labelledby="note-history-heading"
-        onCancel={(event) => {
-          event.preventDefault()
-          closeHistoryDialog()
-        }}
-      >
-        <div className="client-notes-modal-header">
-          <h2 id="note-history-heading">Note History</h2>
-
-          <button
-            type="button"
-            className="client-notes-close"
-            aria-label="Close history dialog"
-            onClick={closeHistoryDialog}
-          >
-            ×
-          </button>
-        </div>
-
-        <p>Previous versions of {selectedNote?.title}.</p>
-
-        {historyLoading ? (
-          <p role="status">Loading note history...</p>
-        ) : historyError ? (
-          <p className="clients-error" role="alert">
-            {historyError}
-          </p>
-        ) : history.length === 0 ? (
-          <p>No previous versions available.</p>
-        ) : (
-          <div className="client-note-history-list">
-            {history.map((version) => (
-              <article className="client-note-history-card" key={version.id}>
-                <div className="client-note-history-header">
-                  <h3>Version {version.version_number}</h3>
-
-                  <time dateTime={version.version_updated_at}>
-                    {new Date(version.version_updated_at).toLocaleString()}
-                  </time>
-                </div>
-
-                <h4>{version.title}</h4>
-
-                <p className="client-note-content">{version.content}</p>
-
-                <span className="client-note-author">
-                  Archived: {new Date(version.archived_at).toLocaleString()}
-                </span>
-              </article>
-            ))}
-          </div>
-        )}
-
-        <div className="client-notes-modal-actions">
-          <button type="button" className="client-notes-cancel-button" onClick={closeHistoryDialog}>
-            Close
-          </button>
-        </div>
-      </dialog>
-      <dialog
-        ref={deleteDialogRef}
-        className="client-notes-modal"
-        aria-labelledby="delete-note-heading"
-        onCancel={(event) => {
-          event.preventDefault()
-
-          if (!deleting) closeDeleteDialog()
-        }}
-      >
-        <div className="client-notes-modal-header">
-          <h2 id="delete-note-heading">Delete Note</h2>
-
-          <button
-            type="button"
-            className="client-notes-close"
-            aria-label="Close delete dialog"
-            onClick={closeDeleteDialog}
-            disabled={deleting}
-          >
-            ×
-          </button>
-        </div>
-
-        <p>
-          Are you sure you want to delete "{noteToDelete?.title}"? This note and its version history
-          will be permanently deleted. This action cannot be undone.
-        </p>
-
-        {deleteError && (
-          <p className="clients-error" role="alert">
-            {deleteError}
-          </p>
-        )}
-
-        <div className="client-notes-modal-actions">
-          <button
-            type="button"
-            className="client-notes-cancel-button"
-            onClick={closeDeleteDialog}
-            disabled={deleting}
-          >
-            Cancel
-          </button>
-
-          <button
-            type="button"
-            className="client-notes-confirm-delete"
-            onClick={handleDeleteNote}
-            disabled={deleting}
-          >
-            {deleting ? 'Deleting...' : 'Delete Note'}
-          </button>
-        </div>
-      </dialog>
+      <ClientNoteDeleteDialog
+        dialogRef={deleteDialogRef}
+        noteToDelete={noteToDelete}
+        deleting={deleting}
+        deleteError={deleteError}
+        onClose={closeDeleteDialog}
+        onDelete={handleDeleteNote}
+      />
     </section>
   )
 }

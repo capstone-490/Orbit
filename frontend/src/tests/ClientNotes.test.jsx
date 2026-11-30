@@ -1506,3 +1506,64 @@ describe('US 40 - Note deletion behavior', () => {
     expect(screen.getByText('No notes yet')).toBeInTheDocument()
   })
 })
+
+describe('US 40 - Delete dialog cancellation', () => {
+  it('closes the delete dialog when Escape is pressed', async () => {
+    getClientNotes.mockResolvedValue([existingNote])
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    const cancelEvent = new Event('cancel', {
+      bubbles: true,
+      cancelable: true,
+    })
+
+    fireEvent(dialog, cancelEvent)
+
+    expect(cancelEvent.defaultPrevented).toBe(true)
+    expect(dialog).not.toHaveAttribute('open')
+    expect(deleteClientNote).not.toHaveBeenCalled()
+    expect(screen.getByText(existingNote.title)).toBeInTheDocument()
+  })
+
+  it('prevents Escape cancellation while deleting', async () => {
+    let resolveDelete
+
+    getClientNotes.mockResolvedValue([existingNote])
+
+    deleteClientNote.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveDelete = resolve
+      }),
+    )
+
+    renderNotes()
+
+    const dialog = await openDeleteNoteDialog()
+
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Delete Note',
+      }),
+    )
+
+    const cancelEvent = new Event('cancel', {
+      bubbles: true,
+      cancelable: true,
+    })
+
+    fireEvent(dialog, cancelEvent)
+
+    expect(cancelEvent.defaultPrevented).toBe(true)
+    expect(dialog).toHaveAttribute('open')
+
+    await act(async () => {
+      resolveDelete()
+    })
+
+    expect(dialog).not.toHaveAttribute('open')
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
+  })
+})
