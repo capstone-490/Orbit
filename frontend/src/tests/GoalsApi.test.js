@@ -1,3 +1,5 @@
+// AI assistance used; to identify frontend test scenarios, develop test assertions, tests were reviewed and validated locally
+// 50% or more AI-generated
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   getGoalTypes,

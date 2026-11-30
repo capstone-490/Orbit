@@ -1,3 +1,5 @@
+// AI assistance used; to identify frontend test scenarios, develop test assertions, tests were reviewed and validated locally
+// Below 50% AI-generated
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import GoalsCard from '../components/client_profile/GoalsCard'
