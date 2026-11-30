@@ -6,6 +6,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ClientInfo from '../pages/ClientInfo'
 import { API_BASE_URL } from '../services/AuthApi'
 
+vi.mock('../services/GoalsApi', () => ({
+  getClientGoals: vi.fn().mockResolvedValue([]),
+  getGoalTypes: vi.fn().mockResolvedValue([]),
+}))
+
 const client = {
   id: 1,
   name: 'Alice Smith',
