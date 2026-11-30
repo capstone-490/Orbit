@@ -1,4 +1,4 @@
-
+// Substantial AI assistance used; verified with frontend tests.
 import { useEffect, useState } from 'react'
 import { FiPlus, FiX } from 'react-icons/fi'
 import { getGoalTypes } from '../../services/GoalsApi'
