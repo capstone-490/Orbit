@@ -68,7 +68,7 @@ function GoalsForm({ goals = [], onClose, onSave }) {
       }
     }
 
-    loadGoalTypes()
+    void loadGoalTypes()
 
     return () => {
       active = false
@@ -129,9 +129,6 @@ function GoalsForm({ goals = [], onClose, onSave }) {
     }))
 
     const payload = [...selectedPredefinedGoals, ...selectedCustomGoals]
-    console.log('Selected goals:', selectedGoals)
-    console.log('Custom goals:', customGoals)
-    console.log('Final payload:', payload)
 
     try {
       setSaving(true)

@@ -38,7 +38,7 @@ function ClientOverview({ client }) {
       }
     }
 
-    loadGoals()
+    void loadGoals()
 
     return () => {
       active = false
