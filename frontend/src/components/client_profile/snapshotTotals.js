@@ -30,6 +30,12 @@ function periodTotals(annual) {
   }
 }
 
+/**
+ * @param {{ amount: string, frequency: string }[]} expenses
+ * @param {{ amount: string, frequency: string }[]} income
+ * @param {{ value: string }[]} assets
+ * @param {{ balance: string }[]} debts
+ */
 export function calculateSnapshotTotals(expenses, income, assets, debts) {
   const annualExpenses = annualCents(expenses)
   const annualIncome = annualCents(income)
