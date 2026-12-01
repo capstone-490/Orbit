@@ -33,6 +33,23 @@ client = TestClient(
 )
 
 
+# The real slot logic, kept before the autouse fixture below replaces it
+REAL_BOOKABLE_SLOT_LABELS = gmi._bookable_slot_labels
+EVERY_FIVE_MINUTES = [
+    f"{hour % 12 or 12:02d}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+    for hour in range(24)
+    for minute in range(0, 60, 5)
+]
+
+
+@pytest.fixture(autouse=True)
+def any_time_is_bookable(monkeypatch):
+    """Route tests book any time unless they patch the slots themselves."""
+    monkeypatch.setattr(
+        gmi, "_bookable_slot_labels", lambda *_args: list(EVERY_FIVE_MINUTES)
+    )
+
+
 @pytest.fixture(autouse=True)
 def sent_emails(monkeypatch):
     """Capture client emails in route tests."""
@@ -159,6 +176,7 @@ def test_create_space_meet_api_error_returns_502(mock_db, stored_creds, mock_mee
 
 
 CLIENT_ROW = (1,)
+NO_OVERLAP = (False,)
 MEETING_ROW = (42,)
 
 EVENT = {
@@ -209,7 +227,13 @@ def test_create_meeting_schedules_calendar_event_with_meet(
     mock_db, stored_creds, mock_calendar
 ):
     # Credentials, client check, the advisor's Orbit calendar, inserted meeting id
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings",
@@ -251,7 +275,13 @@ def test_create_meeting_schedules_calendar_event_with_meet(
 
 
 def test_create_meeting_saves_orbit_meeting(mock_db, stored_creds, mock_calendar):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings",
@@ -286,7 +316,13 @@ def test_create_meeting_saves_orbit_meeting(mock_db, stored_creds, mock_calendar
 
 
 def test_create_meeting_uses_defaults(mock_db, stored_creds, mock_calendar):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings", json={"client_id": 7, "start": "2026-11-10T19:00:00Z"}
@@ -314,7 +350,13 @@ def test_create_meeting_for_unknown_client_returns_404(
 
 
 def test_first_meeting_creates_orbit_calendar(mock_db, stored_creds, mock_calendar):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, (None,), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        (None,),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings", json={"client_id": 7, "start": "2026-11-10T19:00:00Z"}
@@ -333,6 +375,7 @@ def test_deleted_orbit_calendar_is_recreated(mock_db, stored_creds, mock_calenda
     mock_db.fetchone.side_effect = [
         CREDS_ROW,
         CLIENT_ROW,
+        NO_OVERLAP,
         ("deleted-cal",),
         MEETING_ROW,
     ]
@@ -395,7 +438,7 @@ def test_create_meeting_without_connection_returns_409(mock_db, mock_calendar):
 def test_create_meeting_calendar_api_error_returns_502(
     mock_db, stored_creds, mock_calendar
 ):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",)]
+    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, NO_OVERLAP, ("cal-1",)]
     mock_calendar.events.return_value.insert.return_value.execute.side_effect = (
         _http_error(403)
     )
@@ -457,6 +500,27 @@ def test_public_availability_rejects_out_of_bounds_duration(mock_db, duration):
     mock_db.execute.assert_not_called()
 
 
+def test_book_meeting_rejects_an_overlapping_time(mock_db, stored_creds, mock_calendar):
+    # Credentials, existing client, client check, then the overlap check finds
+    # a scheduled meeting at that time
+    mock_db.fetchone.side_effect = [CREDS_ROW, (7, 1), CLIENT_ROW, (True,)]
+
+    response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Time slot is unavailable."}
+    # Bookings for the advisor are serialised before the check
+    [(_, lock_params)] = _executed(mock_db, "pg_advisory_xact_lock")
+    assert lock_params == (26, 1)
+    [(query, params)] = _executed(mock_db, "SELECT EXISTS")
+    assert "completion_status = 'Scheduled'" in query
+    assert params[0] == 1
+    # No Google event and no meeting are created
+    mock_calendar.events.assert_not_called()
+    assert _insert_calls(mock_db) == []
+    mock_db.connection.commit.assert_not_called()
+
+
 def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
     # Credentials, existing client of advisor 1, then _schedule_calendar_event's
     # client check, Orbit calendar and inserted meeting id
@@ -464,6 +528,7 @@ def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -515,6 +580,7 @@ def test_book_meeting_creates_new_client(mock_db, stored_creds, mock_calendar):
         None,  # no client with this email
         (8,),  # new client id
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -533,6 +599,7 @@ def test_book_meeting_uses_title_and_duration(mock_db, stored_creds, mock_calend
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -557,6 +624,7 @@ def test_book_meeting_puts_notes_in_the_event(mock_db, stored_creds, mock_calend
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -692,7 +760,7 @@ def test_public_token_reschedules_only_its_meeting(mock_db, monkeypatch):
         _reschedule_row(),
     ]
     available = MagicMock(return_value=["09:30 AM"])
-    monkeypatch.setattr(gmi, "_available_slot_labels", available)
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", available)
     token = "one-meeting-secret"
 
     response = public_client.post(
@@ -716,7 +784,7 @@ def test_public_token_rejects_a_taken_slot(mock_db, monkeypatch):
         (1,),
         _reschedule_row(),
     ]
-    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: [])
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", lambda *_args: [])
 
     response = public_client.post(
         f"{PREFIX}/manage/a-secret/reschedule",
@@ -734,7 +802,7 @@ def test_public_token_still_reschedules_when_google_event_is_gone(mock_db, monke
         (1,),
         _reschedule_row(event_id="deleted-event"),
     ]
-    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: ["09:30 AM"])
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", lambda *_args: ["09:30 AM"])
     patch_event = MagicMock(return_value=False)
     monkeypatch.setattr(gmi, "update_calendar_event_time", patch_event)
     monkeypatch.setattr(gmi, "_get_calendar_event_meeting_uri", lambda *_args: None)
@@ -775,7 +843,7 @@ def test_public_token_rejects_meeting_that_already_started(mock_db, monkeypatch)
         _reschedule_row(start=gmi.datetime(2020, 5, 30, 10, tzinfo=gmi.UTC)),
     ]
     available = MagicMock(return_value=["09:30 AM"])
-    monkeypatch.setattr(gmi, "_available_slot_labels", available)
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", available)
 
     response = public_client.post(
         f"{PREFIX}/manage/old-link/reschedule",
@@ -865,6 +933,7 @@ def test_booking_emails_client_meet_and_manage_links(
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -885,7 +954,7 @@ def test_booking_emails_client_meet_and_manage_links(
 
 def test_public_reschedule_emails_client(mock_db, monkeypatch, sent_emails):
     mock_db.fetchone.side_effect = [(1,), _reschedule_row(meeting_uri="https://meet/x")]
-    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: ["09:30 AM"])
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", lambda *_args: ["09:30 AM"])
 
     response = public_client.post(
         f"{PREFIX}/manage/a-secret/reschedule",
@@ -907,7 +976,7 @@ def test_public_reschedule_emails_client(mock_db, monkeypatch, sent_emails):
 
 def test_rejected_public_reschedule_sends_no_email(mock_db, monkeypatch, sent_emails):
     mock_db.fetchone.side_effect = [(1,), _reschedule_row()]
-    monkeypatch.setattr(gmi, "_available_slot_labels", lambda *_args: [])
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", lambda *_args: [])
 
     response = public_client.post(
         f"{PREFIX}/manage/a-secret/reschedule",
@@ -934,6 +1003,7 @@ def test_book_meeting_looks_up_and_saves_late_meet_link(
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -965,6 +1035,7 @@ def test_book_meeting_without_meet_link_skips_update(
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -975,3 +1046,117 @@ def test_book_meeting_without_meet_link_skips_update(
     assert response.json()["meeting_uri"] is None
     assert _executed(mock_db, "UPDATE t_meetings SET meeting_uri") == []
     assert sent_emails.confirmation.call_args.args[3] is None
+
+
+# ------------------------------------------- slots from the advisor's hours
+
+MEMBERSHIP_ROW = (gmi.uuid.uuid4(), gmi.uuid.uuid4())
+WEEKDAY_9_TO_5 = [
+    (dow, gmi.time(9), gmi.time(17), "America/New_York", gmi.date(1970, 1, 1), None)
+    for dow in range(1, 6)
+]
+
+
+def _slots(mock_db, monkeypatch, *, membership, rules=(), overrides=(), busy=()):
+    """Run the real slot logic for Wednesday June 5 2030 at 30 minutes."""
+    mock_db.fetchone.return_value = membership
+    mock_db.fetchall.side_effect = (
+        [list(rules), list(overrides), list(busy)] if membership else [list(busy)]
+    )
+    return REAL_BOOKABLE_SLOT_LABELS(1, gmi.date(2030, 6, 5), 30)
+
+
+def test_slots_follow_the_advisors_default_hours(mock_db, monkeypatch):
+    labels = _slots(
+        mock_db, monkeypatch, membership=MEMBERSHIP_ROW, rules=WEEKDAY_9_TO_5
+    )
+
+    assert labels[0] == "09:00 AM"
+    assert labels[-1] == "04:30 PM"
+    assert len(labels) == 16  # every 30 minutes from 9:00 to 16:30
+    # the advisor is found through their v1 identity, across tenants
+    executed = [call.args[0] for call in mock_db.execute.call_args_list]
+    assert any("app.bypass_rls" in query for query in executed)
+    _, identity_params = next(
+        call.args
+        for call in mock_db.execute.call_args_list
+        if "identities" in call.args[0]
+    )
+    assert identity_params == (gmi.LEGACY_ADVISOR_ISSUER, "1")
+
+
+def test_slots_skip_booked_meetings(mock_db, monkeypatch):
+    meeting_start = gmi.datetime(2030, 6, 5, 10, tzinfo=gmi.BOOKING_TIME_ZONE)
+    labels = _slots(
+        mock_db,
+        monkeypatch,
+        membership=MEMBERSHIP_ROW,
+        rules=WEEKDAY_9_TO_5,
+        busy=[(meeting_start.astimezone(gmi.UTC), 60)],
+    )
+
+    assert "09:30 AM" in labels
+    assert "10:00 AM" not in labels
+    assert "10:30 AM" not in labels
+    assert "11:00 AM" in labels
+
+
+def test_slots_respect_a_vacation_day(mock_db, monkeypatch):
+    labels = _slots(
+        mock_db,
+        monkeypatch,
+        membership=MEMBERSHIP_ROW,
+        rules=WEEKDAY_9_TO_5,
+        overrides=[(gmi.date(2030, 6, 5), False, None)],
+    )
+
+    assert labels == []
+
+
+def test_slots_respect_breaks(mock_db, monkeypatch):
+    lunch = SimpleNamespace(
+        lower=gmi.datetime(2030, 6, 5, 12, tzinfo=gmi.BOOKING_TIME_ZONE),
+        upper=gmi.datetime(2030, 6, 5, 13, tzinfo=gmi.BOOKING_TIME_ZONE),
+    )
+    labels = _slots(
+        mock_db,
+        monkeypatch,
+        membership=MEMBERSHIP_ROW,
+        rules=WEEKDAY_9_TO_5,
+        overrides=[(gmi.date(2030, 6, 5), False, lunch)],
+    )
+
+    assert "11:30 AM" in labels
+    assert "12:00 PM" not in labels
+    assert "12:30 PM" not in labels
+    assert "01:00 PM" in labels
+
+
+def test_advisor_without_saved_hours_gets_the_starter_hours(mock_db, monkeypatch):
+    labels = _slots(mock_db, monkeypatch, membership=None)
+
+    assert labels[0] == "09:00 AM"
+    assert "11:30 AM" in labels
+    assert "12:00 PM" not in labels  # lunch
+    assert "12:30 PM" in labels
+    assert labels[-1] == "04:30 PM"
+
+
+def test_past_times_are_not_offered(mock_db, monkeypatch):
+    mock_db.fetchone.return_value = MEMBERSHIP_ROW
+    mock_db.fetchall.side_effect = [WEEKDAY_9_TO_5, [], []]
+
+    assert REAL_BOOKABLE_SLOT_LABELS(1, gmi.date(2020, 6, 3), 30) == []
+
+
+def test_booking_a_time_that_is_not_offered_returns_409(
+    mock_db, stored_creds, mock_calendar, monkeypatch
+):
+    monkeypatch.setattr(gmi, "_bookable_slot_labels", lambda *_args: ["09:00 AM"])
+    mock_db.fetchone.side_effect = [CREDS_ROW]
+
+    response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Time slot is unavailable."}
+    mock_calendar.events.assert_not_called()
