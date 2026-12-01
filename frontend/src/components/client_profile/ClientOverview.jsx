@@ -71,17 +71,7 @@ function ClientOverview({ client }) {
     ['Occupation', client.occupation],
     ['Planning stage', client.timeline],
   ]
-  const financialSummary = [
-    [
-      'Annual income',
-      client.annual_income == null ? null : Number(client.annual_income).toLocaleString(),
-    ],
-    ['Risk tolerance', client.risk_tolerance],
-    [
-      'Target retirement age',
-      client.target_retirement_age == null ? null : `${client.target_retirement_age} years`,
-    ],
-  ]
+  
 
   return (
     <>
