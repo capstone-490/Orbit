@@ -166,3 +166,45 @@ This document specifies how AI tools, assistants, and generative models are util
   both returned success. The focused backend suite passed (117 tests), Ruff
   lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
   passed.
+
+## AI Gateway (Ollama with OpenAI-compatible fallback)
+
+- Feature: one AI gateway that every model call goes through. It masks the
+  payload before sending, blocks requests that still contain an email, phone
+  number or SIN, tries Ollama first and an OpenAI-compatible API second,
+  retries transient errors, supports a JSON mode for structured replies, and
+  fails with a clean error and PII-free logs. Dashboard AI suggestions now go
+  through the gateway.
+- Source files: `backend/app/services/ai_gateway.py` (new),
+  `backend/app/services/ai_suggestions.py`,
+  `backend/app/api/v1/routers/priority_actions.py`,
+  `backend/app/core/security/anonymizer.py` (placeholder check), `.env.example`,
+  `compose.yml`, `backend/README.md`, `docs/priority-actions.md`.
+- Test files: `backend/tests/test_ai_gateway.py` (new),
+  `backend/tests/ai_fakes.py` (new), `backend/tests/test_ai_suggestions.py`,
+  `backend/tests/test_priority_actions.py`,
+  `backend/tests/security/test_anonymizer.py`.
+- AI assistance: substantial assistance (Claude) was used for the gateway,
+  the AI suggestions refactor, the placeholder check fix, the tests and the
+  docs. All code was reviewed and verified as below.
+- Verification evidence:
+  - Full backend suite (`make test-be`): 759 passed. Ruff check and ruff
+    format pass.
+  - A test scans `backend/app` and fails if any module other than the gateway
+    calls a model endpoint or imports a model SDK.
+  - Live end-to-end test with Ollama (llama3.2): the captured outgoing request
+    contained only placeholders; dashboard suggestions showed real client
+    details restored; fallback to the OpenAI-compatible provider, timeout
+    handling and "both providers down" were confirmed in the logs and UI; a
+    log search for client details returned nothing.
+- Corrections made to AI output:
+  - A fallback test scripted only one Ollama failure, so the retry succeeded
+    and the fallback was never reached; the script now fails twice.
+  - A log test read `caplog.text`, which omits structured fields; it now
+    checks the log records directly.
+  - Live testing showed llama3.2 often replied in the wrong JSON shape, so
+    suggestions showed "unavailable"; added a JSON mode to the gateway and a
+    more forgiving reply parser.
+  - Live testing showed the model invented a `[DATE_…]` placeholder that was
+    shown to the advisor; the unknown-placeholder check now catches any
+    placeholder-shaped token, not only known kinds.

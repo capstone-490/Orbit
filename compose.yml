@@ -65,6 +65,9 @@ services:
       ENVIRONMENT: production
       DEBUG: "false"
       ENABLE_DEBUG_ROUTES: "false"
+# Lets the AI gateway reach Ollama on the host on Linux too (built in on Docker Desktop)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
