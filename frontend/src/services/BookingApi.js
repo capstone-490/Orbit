@@ -1,4 +1,8 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL
+import { API_BASE_URL as V1_BASE_URL } from './AuthApi'
+
+// Booking uses the v2 Google Meet routes, which offer times from the advisor's
+// saved availability
+export const API_BASE_URL = V1_BASE_URL.replace(/\/api\/v1\/?$/, '/api/v2')
 
 // Booking times are shown to clients in Eastern Time
 export const BOOKING_TIME_ZONE = 'America/New_York'

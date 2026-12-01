@@ -391,9 +391,12 @@ def _schedule_calendar_event(
     event_body: dict,
     reschedule_token_hash: str | None = None,
 ) -> tuple[int, dict]:
-    # Check the client first so no Google event is created for a client that
-    # isn't this advisor's.
+    # One transaction covers the checks, the Google call and the insert. The
+    # advisory lock (the same one reschedule uses) makes bookings for an advisor
+    # run one at a time, so two clients can't both take the same slot.
     with get_connection() as conn, conn.cursor() as cur:
+        # Check the client first so no Google event is created for a client that
+        # isn't this advisor's.
         cur.execute(
             "SELECT 1 FROM t_clients WHERE id = %s AND advisor_id = %s",
             (client_id, advisor_id),
@@ -401,6 +404,54 @@ def _schedule_calendar_event(
         if cur.fetchone() is None:
             raise HTTPException(status_code=404, detail="Client not found.")
 
+        cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (26, advisor_id))
+        meeting_end = meeting_date + timedelta(minutes=duration_minutes)
+        if _overlaps_scheduled_meeting(cur, advisor_id, meeting_date, meeting_end):
+            raise HTTPException(status_code=409, detail="Time slot is unavailable.")
+
+        meeting_id, event = _create_event_and_meeting(
+            cur,
+            creds,
+            advisor_id,
+            client_id,
+            meeting_date,
+            duration_minutes,
+            event_body,
+            reschedule_token_hash,
+        )
+        conn.commit()
+
+    return meeting_id, event
+
+
+def _overlaps_scheduled_meeting(
+    cur, advisor_id: int, start: datetime, end: datetime
+) -> bool:
+    """Whether the advisor has a scheduled meeting overlapping [start, end)."""
+    cur.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM t_meetings
+            WHERE advisor_id = %s AND completion_status = 'Scheduled'
+              AND meeting_date < %s
+              AND meeting_date + duration_minutes * INTERVAL '1 minute' > %s
+        )
+        """,
+        (advisor_id, end, start),
+    )
+    return bool(cur.fetchone()[0])
+
+
+def _create_event_and_meeting(
+    cur,
+    creds: Credentials,
+    advisor_id: int,
+    client_id: int,
+    meeting_date: datetime,
+    duration_minutes: int,
+    event_body: dict,
+    reschedule_token_hash: str | None,
+) -> tuple[int, dict]:
     try:
         calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
         calendar_id = _load_calendar_id(advisor_id)
@@ -422,35 +473,33 @@ def _schedule_calendar_event(
         ) from None
 
     # Only record the meeting in Orbit once Google has created it.
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-                INSERT INTO t_meetings (
-                    advisor_id,
-                    client_id,
-                    meeting_date,
-                    meeting_uri,
-                    meeting_code,
-                    duration_minutes,
-                    google_event_id,
-                    reschedule_token_hash
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id
-                """,
-            (
+    cur.execute(
+        """
+            INSERT INTO t_meetings (
                 advisor_id,
                 client_id,
                 meeting_date,
-                event.get("hangoutLink"),
-                _meeting_code(event),
+                meeting_uri,
+                meeting_code,
                 duration_minutes,
-                event.get("id"),
-                reschedule_token_hash,
-            ),
-        )
-        meeting_id = cur.fetchone()[0]
-        conn.commit()
+                google_event_id,
+                reschedule_token_hash
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+            """,
+        (
+            advisor_id,
+            client_id,
+            meeting_date,
+            event.get("hangoutLink"),
+            _meeting_code(event),
+            duration_minutes,
+            event.get("id"),
+            reschedule_token_hash,
+        ),
+    )
+    meeting_id = cur.fetchone()[0]
 
     return meeting_id, event
 
