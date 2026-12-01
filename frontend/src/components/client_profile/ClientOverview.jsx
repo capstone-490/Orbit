@@ -71,7 +71,6 @@ function ClientOverview({ client }) {
     ['Occupation', client.occupation],
     ['Planning stage', client.timeline],
   ]
-  
 
   return (
     <>
