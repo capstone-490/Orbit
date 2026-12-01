@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v2.routers import (
+    availability,
     clients,
     google_meet_integration,
     google_oauth,
@@ -9,6 +10,7 @@ from app.api.v2.routers import (
 
 router = APIRouter()
 
+router.include_router(availability.router)
 router.include_router(clients.router)
 router.include_router(google_oauth.router)
 router.include_router(google_meet_integration.router)

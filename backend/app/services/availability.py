@@ -8,6 +8,38 @@ from app.domain.entities import AvailabilityOverride, AvailabilityRule, MeetingT
 from app.domain.structs import BookableSlot, DailyAvailabilitySummary, TimeWindow
 
 
+def rules_for_date(
+    rules: list[AvailabilityRule], day: date
+) -> tuple[list[AvailabilityRule], bool]:
+    """
+    the weekly rules that apply on day, and whether they are the default scheme.
+    rules without valid_until are the default scheme. dated rules (a month or week
+    scheme) replace the default for every day in their range, and the shortest
+    range wins so a week beats a month.
+    """
+    active = [
+        rule
+        for rule in rules
+        if rule.is_active
+        and rule.valid_from <= day
+        and (rule.valid_until is None or day <= rule.valid_until)
+    ]
+    dated = [rule for rule in active if rule.valid_until is not None]
+    if dated:
+        # most specific range first; ties go to the earliest start
+        def span(rule: AvailabilityRule) -> tuple[int, date]:
+            assert rule.valid_until is not None
+            return (rule.valid_until - rule.valid_from).days, rule.valid_from
+
+        best = min(span(rule) for rule in dated)
+        chosen = [rule for rule in dated if span(rule) == best]
+    else:
+        chosen = active
+
+    pg_dow = (day.weekday() + 1) % 7
+    return [rule for rule in chosen if rule.day_of_week == pg_dow], not dated
+
+
 class AvailabilityDomainService:
     """
     Stateless service that computes booking times from
@@ -32,12 +64,6 @@ class AvailabilityDomainService:
         overrides_by_date: dict[date, list[AvailabilityOverride]] = defaultdict(list)
         for override in overrides:
             overrides_by_date[override.override_date].append(override)
-
-        # group active rules by weekday for easier lookup
-        rules_by_dow: dict[int, list[AvailabilityRule]] = defaultdict(list)
-        for rule in rules:
-            if rule.is_active:
-                rules_by_dow[rule.day_of_week].append(rule)
 
         working_windows: list[TimeWindow] = []
         current_date = start_date
@@ -66,15 +92,9 @@ class AvailabilityDomainService:
             if positive_overrides:
                 daily_windows = positive_overrides
             else:  # follow weekly work hours
-                pg_dow = (current_date.weekday() + 1) % 7
-
                 daily_windows = []
-                for rule in rules_by_dow[pg_dow]:
-                    if current_date < rule.valid_from:
-                        continue
-                    if rule.valid_until is not None and current_date > rule.valid_until:
-                        continue
-
+                todays_rules, _ = rules_for_date(rules, current_date)
+                for rule in todays_rules:
                     # combine todays calendar date with the rule's clock time
                     # convert to utc through TimeWindow so all ranges use the same timezone
                     tz = ZoneInfo(rule.timezone)
