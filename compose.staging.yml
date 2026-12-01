@@ -58,9 +58,10 @@ services:
       - .env
     environment:
       DB_HOST: db
-      ENVIRONMENT: staging   # check how app/core/config.py uses this
+      ENVIRONMENT: staging
       DEBUG: "false"
       ENABLE_DEBUG_ROUTES: "false"
+      COOKIE_SECURE: "true"
     depends_on:
       db:
         condition: service_healthy
