@@ -1,0 +1,104 @@
+name: orbit
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+    compress: "true"
+
+services:
+  db:
+    image: postgres:19.0-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend_net
+    logging: *default-logging
+
+  migration:
+    image: ghcr.io/<owner>/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
+    pull_policy: always
+    command:
+      - sh
+      - -c
+      - >-
+        alembic -c /app/alembic.ini upgrade head &&
+        python -m scripts.provision_db_credentials &&
+        python -m scripts.load_feature_flags
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: "no"
+    logging: *default-logging
+
+  backend:
+    image: ghcr.io/<owner>/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
+    pull_policy: always
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      ENVIRONMENT: staging   # check how app/core/config.py uses this
+      DEBUG: "false"
+      ENABLE_DEBUG_ROUTES: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - backend_net
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  frontend:
+    image: ghcr.io/<owner>/orbit-frontend:${IMAGE_TAG:?Set IMAGE_TAG}
+    pull_policy: always
+    ports:
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+      - ./certbot_www:/var/www/certbot:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+    logging: *default-logging
+
+networks:
+  backend_net:
+    driver: bridge
+
+volumes:
+  pgdata:
