@@ -89,12 +89,6 @@ function ClientInfo() {
         setFormError('Date of birth cannot be in the future.')
         return
       }
-
-      const hasHadBirthdayThisYear =
-        today.getMonth() > birthDate.getMonth() ||
-        (today.getMonth() === birthDate.getMonth() && today.getDate() >= birthDate.getDate())
-      payload.age = today.getFullYear() - birthDate.getFullYear() - (hasHadBirthdayThisYear ? 0 : 1)
-      delete payload.date_of_birth
     }
 
     setSaving(true)

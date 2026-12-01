@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ClientSnapshot from '../components/client_profile/ClientSnapshot'
@@ -25,6 +25,21 @@ const response = (body, ok = true) => ({
   json: vi.fn().mockResolvedValue(body),
 })
 
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
+const withIncome = (description) => ({
+  ...emptySnapshot,
+  income: [{ id: 1, description, amount: '100', frequency: 'weekly' }],
+})
+
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())
 })
@@ -41,6 +56,144 @@ async function renderSnapshot(snapshot = emptySnapshot) {
 }
 
 describe('financial snapshot', () => {
+  it('exposes an accessible named financial snapshot region', async () => {
+    await renderSnapshot()
+    expect(screen.getByRole('region', { name: 'Financial snapshot' })).toBeVisible()
+  })
+
+  it('updates preview totals for edits, frequency changes, invalid values and removals', async () => {
+    await renderSnapshot()
+    fireEvent.click(screen.getByRole('button', { name: 'Add income' }))
+    fireEvent.change(screen.getByLabelText('Income amount'), { target: { value: '100' } })
+    fireEvent.change(screen.getByLabelText('Income frequency'), { target: { value: 'weekly' } })
+    const income = within(screen.getByRole('group', { name: 'Income' }))
+    const revenue = within(screen.getByRole('group', { name: 'Revenue calculation' }))
+    expect(income.getByText('5,200.00')).toBeVisible()
+    expect(revenue.getByText('433.33')).toBeVisible()
+
+    fireEvent.change(screen.getByLabelText('Income frequency'), { target: { value: 'monthly' } })
+    expect(income.getByText('1,200.00')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense' }))
+    fireEvent.change(screen.getByLabelText('Expense amount'), { target: { value: '150' } })
+    expect(revenue.getByText('-50.00')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add asset' }))
+    fireEvent.change(screen.getByLabelText('Asset value'), { target: { value: '500.50' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add debt' }))
+    fireEvent.change(screen.getByLabelText('Debt balance'), { target: { value: '100.25' } })
+    const netWorth = within(screen.getByRole('group', { name: 'Net worth calculation' }))
+    expect(netWorth.getByText('400.25')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Debt balance'), { target: { value: '-1' } })
+    expect(netWorth.getAllByText('500.50')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove asset' }))
+    expect(netWorth.getAllByText('0.00')).toHaveLength(3)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets the previous client error while loading the next client', async () => {
+    const nextLoad = deferred()
+    fetch.mockResolvedValueOnce(response({}, false)).mockReturnValueOnce(nextLoad.promise)
+    const rendered = render(<ClientSnapshot client={{ id: 1 }} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unable to load the financial snapshot.',
+    )
+
+    rendered.rerender(<ClientSnapshot client={{ id: 2 }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading financial snapshot')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => nextLoad.resolve(response(withIncome('Client two'))))
+    expect(screen.getByLabelText('Income description')).toHaveValue('Client two')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('clears saved status and previous rows during a client switch', async () => {
+    const nextLoad = deferred()
+    fetch
+      .mockResolvedValueOnce(response(withIncome('Client one')))
+      .mockResolvedValueOnce(response(withIncome('Client one saved')))
+      .mockReturnValueOnce(nextLoad.promise)
+    const rendered = render(<ClientSnapshot client={{ id: 1 }} />)
+    await screen.findByRole('button', { name: 'Save snapshot' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save snapshot' }))
+    expect(await screen.findByText('Financial snapshot saved.')).toBeInTheDocument()
+
+    rendered.rerender(<ClientSnapshot client={{ id: 2 }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading financial snapshot')
+    expect(screen.queryByText('Financial snapshot saved.')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Income description')).not.toBeInTheDocument()
+    await act(async () => nextLoad.resolve(response(withIncome('Client two'))))
+    expect(screen.getByLabelText('Income description')).toHaveValue('Client two')
+    expect(screen.queryByText('Financial snapshot saved.')).not.toBeInTheDocument()
+  })
+
+  it('ignores a stale load even after switching back to the original client', async () => {
+    const firstLoad = deferred()
+    fetch
+      .mockReturnValueOnce(firstLoad.promise)
+      .mockResolvedValueOnce(response(withIncome('Client two')))
+      .mockResolvedValueOnce(response(withIncome('Client one latest')))
+    const rendered = render(<ClientSnapshot client={{ id: 1 }} />)
+    rendered.rerender(<ClientSnapshot client={{ id: 2 }} />)
+    expect(await screen.findByLabelText('Income description')).toHaveValue('Client two')
+    rendered.rerender(<ClientSnapshot client={{ id: 1 }} />)
+    expect(await screen.findByLabelText('Income description')).toHaveValue('Client one latest')
+    await act(async () => firstLoad.resolve(response(withIncome('Client one stale'))))
+    expect(screen.getByLabelText('Income description')).toHaveValue('Client one latest')
+  })
+
+  it.each(['success', 'failure'])(
+    'ignores stale save %s without interrupting the new client save',
+    async (outcome) => {
+      const oldSave = deferred()
+      const newSave = deferred()
+      fetch
+        .mockResolvedValueOnce(response(withIncome('Client one')))
+        .mockReturnValueOnce(oldSave.promise)
+        .mockResolvedValueOnce(response(withIncome('Client two')))
+        .mockReturnValueOnce(newSave.promise)
+      const rendered = render(<ClientSnapshot client={{ id: 1 }} />)
+      await screen.findByRole('button', { name: 'Save snapshot' })
+      fireEvent.click(screen.getByRole('button', { name: 'Save snapshot' }))
+      rendered.rerender(<ClientSnapshot client={{ id: 2 }} />)
+      expect(await screen.findByLabelText('Income description')).toHaveValue('Client two')
+      fireEvent.click(screen.getByRole('button', { name: 'Save snapshot' }))
+      expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+
+      await act(async () => {
+        if (outcome === 'success') oldSave.resolve(response(withIncome('Stale save')))
+        else oldSave.reject(new Error('Stale failure'))
+      })
+      expect(screen.getByLabelText('Income description')).toHaveValue('Client two')
+      expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByText('Financial snapshot saved.')).not.toBeInTheDocument()
+
+      await act(async () => newSave.resolve(response(withIncome('Client two saved'))))
+      expect(screen.getByLabelText('Income description')).toHaveValue('Client two saved')
+      expect(screen.getByText('Financial snapshot saved.')).toBeInTheDocument()
+    },
+  )
+
+  it('ignores a stale save after switching back to the same client', async () => {
+    const oldSave = deferred()
+    fetch
+      .mockResolvedValueOnce(response(withIncome('Client one')))
+      .mockReturnValueOnce(oldSave.promise)
+      .mockResolvedValueOnce(response(withIncome('Client two')))
+      .mockResolvedValueOnce(response(withIncome('Client one reloaded')))
+    const rendered = render(<ClientSnapshot client={{ id: 1 }} />)
+    await screen.findByRole('button', { name: 'Save snapshot' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save snapshot' }))
+    rendered.rerender(<ClientSnapshot client={{ id: 2 }} />)
+    expect(await screen.findByLabelText('Income description')).toHaveValue('Client two')
+    rendered.rerender(<ClientSnapshot client={{ id: 1 }} />)
+    expect(await screen.findByLabelText('Income description')).toHaveValue('Client one reloaded')
+
+    await act(async () => oldSave.resolve(response(withIncome('Stale save'))))
+    expect(screen.getByLabelText('Income description')).toHaveValue('Client one reloaded')
+    expect(screen.queryByText('Financial snapshot saved.')).not.toBeInTheDocument()
+  })
+
   it.each([
     ['income', 'Income description', 'Income amount'],
     ['expense', 'Expense description', 'Expense amount'],

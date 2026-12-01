@@ -37,6 +37,18 @@ services:
       db:
         condition: service_healthy
   
+  financial-deletion-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    environment:
+      ENVIRONMENT: dev
+      DB_HOST: db
+      DB_PORT: 5432
+    volumes:
+      - *backend-bind
+
   migration:
     build:
       context: ./backend

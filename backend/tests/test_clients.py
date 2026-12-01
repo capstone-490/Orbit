@@ -180,6 +180,26 @@ def test_snapshot_expense_validation_and_period_totals():
     }
 
 
+def test_snapshot_revenue_rounds_after_aggregating_mixed_frequencies():
+    expenses = [
+        {"amount": Decimal("250.97"), "frequency": "weekly"},
+        {"amount": Decimal("782.64"), "frequency": "monthly"},
+        {"amount": Decimal("967.60"), "frequency": "weekly"},
+        {"amount": Decimal("298.61"), "frequency": "annually"},
+        {"amount": Decimal("64.03"), "frequency": "monthly"},
+        {"amount": Decimal("465.02"), "frequency": "weekly"},
+    ]
+    income = [
+        {"amount": Decimal("32.51"), "frequency": "annually"},
+        {"amount": Decimal("486.34"), "frequency": "monthly"},
+        {"amount": Decimal("595.88"), "frequency": "annually"},
+        {"amount": Decimal("768.96"), "frequency": "weekly"},
+    ]
+    assert _snapshot_totals(expenses, income, [], [])["revenue"][
+        "monthly_total"
+    ] == Decimal("-4296.24")
+
+
 @pytest.mark.parametrize(
     "model,fields",
     [
@@ -234,9 +254,11 @@ def test_financial_snapshot_reads_all_categories(mock_db, replace):
         )
         result = clients.replace_client_financial_snapshot(1, snapshot, advisor)
         statements = [call.args[0] for call in mock_db.execute.call_args_list]
+        batches = [call.args for call in mock_db.executemany.call_args_list]
+        assert len(batches) == 4
         for table in rows:
             assert any(f"DELETE FROM {table}" in statement for statement in statements)
-            assert any(f"INSERT INTO {table}" in statement for statement in statements)
+            assert any(f"INSERT INTO {table}" in statement for statement, _ in batches)
     else:
         result = clients.get_client_financial_snapshot(1, advisor)
 
@@ -261,6 +283,54 @@ def test_financial_snapshot_rejects_missing_client(mock_db, replace):
             clients.get_client_financial_snapshot(999, {"id": 2})
     assert error.value.status_code == 404
     mock_db.execute.assert_called_once()
+
+
+def test_snapshot_replacement_batches_all_items(mock_db):
+    mock_db.fetchone.return_value = (1,)
+    mock_db.fetchall.return_value = []
+    mock_db.description = []
+    items = {
+        "expenses": {
+            "description": " Rent ",
+            "amount": "12.34",
+            "frequency": "monthly",
+        },
+        "income": {"description": "Salary", "amount": "20.25", "frequency": "weekly"},
+        "assets": {"description": "Home", "value": "30.50"},
+        "debts": {"description": "Loan", "balance": "40.75", "interest_rate": "3.25"},
+    }
+    snapshot = clients.ClientFinancialSnapshotInput(
+        **{name: [item] * 100 for name, item in items.items()}
+    )
+
+    clients.replace_client_financial_snapshot(7, snapshot, {"id": 2})
+
+    assert mock_db.executemany.call_count == 4
+    for (name, item), call in zip(items.items(), mock_db.executemany.call_args_list):
+        query, parameters = call.args
+        table = "income" if name == "income" else name
+        assert f"INSERT INTO t_client_{table}" in query
+        assert len(parameters) == 100
+        expected = {"client_id": 7, **item}
+        expected["description"] = item["description"].strip()
+        for field in ("amount", "value", "balance", "interest_rate"):
+            if field in expected:
+                expected[field] = Decimal(expected[field])
+        assert all(param == expected for param in parameters)
+
+
+def test_snapshot_replacement_skips_empty_insert_batches(mock_db):
+    mock_db.fetchone.return_value = (1,)
+    mock_db.fetchall.return_value = []
+    mock_db.description = []
+
+    clients.replace_client_financial_snapshot(
+        1, clients.ClientFinancialSnapshotInput(), {"id": 2}
+    )
+
+    mock_db.executemany.assert_not_called()
+    statements = [call.args[0] for call in mock_db.execute.call_args_list]
+    assert sum("DELETE FROM t_client_" in statement for statement in statements) == 4
 
 
 def test_replace_client_financial_snapshot(client, mock_db):
@@ -305,6 +375,7 @@ def test_replace_client_financial_snapshot(client, mock_db):
     assert response_data["income"] == []
     assert response_data["assets"] == []
     assert response_data["debts"] == []
+    assert mock_db.executemany.call_count == 1
     # Check the totals
     assert float(response_data["totals"]["expenses"]["weekly_total"]) == pytest.approx(
         276.92, abs=0.01
@@ -533,6 +604,91 @@ def test_update_client_persists_financial_summary(client, mock_db):
         "risk_tolerance": "Moderate",
         "target_retirement_age": 65,
     }
+
+
+@pytest.mark.parametrize(
+    "birth_date, expected_age",
+    [("2000-01-01", clients.calculate_age(date(2000, 1, 1))), (None, None)],
+)
+def test_update_client_date_of_birth_sets_age(
+    client, mock_db, birth_date, expected_age
+):
+    mock_db.fetchone.side_effect = [
+        (1,),
+        (
+            1,
+            "Alice Smith",
+            "alice@example.com",
+            "514-555-1234",
+            None,
+            expected_age,
+            None,
+            None,
+            datetime(2026, 10, 15, tzinfo=UTC),
+            datetime(2026, 10, 15, tzinfo=UTC),
+            None,
+            None,
+            None,
+        ),
+    ]
+    mock_db.description = [SimpleNamespace(name=name) for name in COLUMNS]
+
+    response = client.patch("/clients/1", json={"date_of_birth": birth_date})
+
+    assert response.status_code == 200
+    assert response.json()["age"] == expected_age
+    query, params = mock_db.execute.call_args_list[1].args
+    assert "age = %(age)s" in query
+    assert params["age"] == expected_age
+    assert "date_of_birth" not in params
+
+
+def test_update_client_still_accepts_age(client, mock_db):
+    mock_db.fetchone.side_effect = [(1,), (35,)]
+    mock_db.description = [SimpleNamespace(name="age")]
+
+    response = client.patch("/clients/1", json={"age": 35})
+
+    assert response.status_code == 200
+    assert response.json()["age"] == 35
+    assert mock_db.execute.call_args_list[1].args[1]["age"] == 35
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"date_of_birth": "9999-12-31"},
+        {"date_of_birth": "1800-01-01"},
+        {"date_of_birth": "invalid"},
+        {"date_of_birth": "2000-01-01", "age": 20},
+        {"date_of_birth": None, "age": None},
+    ],
+)
+def test_update_client_rejects_invalid_birth_date(client, mock_db, payload):
+    response = client.patch("/clients/1", json=payload)
+
+    assert response.status_code == 422
+    mock_db.execute.assert_not_called()
+
+
+def test_calculate_age_around_birthday():
+    assert clients.calculate_age(date(2000, 12, 1), date(2026, 11, 30)) == 25
+    assert clients.calculate_age(date(2000, 12, 1), date(2026, 12, 1)) == 26
+
+
+@pytest.mark.parametrize("birth_date", ["9999-12-31", "1800-01-01"])
+def test_create_client_rejects_invalid_birth_date(mock_db, birth_date):
+    response = client.post(
+        "/api/v1/clients",
+        json={
+            "name": "Alice Smith",
+            "email": "alice@example.com",
+            "phone_number": "514-555-1234",
+            "date_of_birth": birth_date,
+        },
+    )
+    assert response.status_code == 422
+    mock_db.execute.assert_not_called()
 
 
 def test_update_client_no_valid_fields(client):

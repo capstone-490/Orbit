@@ -2,12 +2,12 @@
 import re
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Cursor
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
@@ -28,6 +28,16 @@ def calculate_age(birth_date: date | None, today: date | None = None) -> int | N
         - birth_date.year
         - ((current_date.month, current_date.day) < (birth_date.month, birth_date.day))
     )
+
+
+def validate_birth_date(value: date | None) -> date | None:
+    if value is not None:
+        age = calculate_age(value)
+        if value > date.today() or age is None or age > 130:
+            raise ValueError(
+                "Date of birth must be in the past and age must be 0 to 130."
+            )
+    return value
 
 
 class ClientCreate(BaseModel):
@@ -54,6 +64,8 @@ class ClientCreate(BaseModel):
     risk_tolerance: Literal["Conservative", "Moderate", "Aggressive"] | None = None
     target_retirement_age: int | None = Field(default=None, ge=0, le=130)
 
+    _validate_birth_date = field_validator("date_of_birth")(validate_birth_date)
+
     @field_validator("phone_number")
     @classmethod
     def validate_phone_number(cls, value: str) -> str:
@@ -79,6 +91,7 @@ class ClientUpdate(BaseModel):
     email: EmailStr | None = None
     address: str | None = None
     age: int | None = Field(default=None, ge=0, le=130)
+    date_of_birth: date | None = None
     occupation: str | None = None
     timeline: (
         Literal[
@@ -96,6 +109,14 @@ class ClientUpdate(BaseModel):
     )
     risk_tolerance: Literal["Conservative", "Moderate", "Aggressive"] | None = None
     target_retirement_age: int | None = Field(default=None, ge=0, le=130)
+
+    _validate_birth_date = field_validator("date_of_birth")(validate_birth_date)
+
+    @model_validator(mode="after")
+    def validate_age_input(self) -> Self:
+        if {"age", "date_of_birth"} <= self.model_fields_set:
+            raise ValueError("Provide either age or date_of_birth, not both.")
+        return self
 
 
 ExpenseFrequency = Literal["weekly", "monthly", "annually"]
@@ -179,79 +200,34 @@ CLIENT_SELECT = """
 def _snapshot_totals(
     expenses: list[dict], income: list[dict], assets: list[dict], debts: list[dict]
 ) -> dict[str, dict[str, Decimal] | Decimal]:
-    weekly_to_monthly = Decimal(52) / Decimal(12)
+    def annual_total(items: list[dict]) -> Decimal:
+        multipliers = {"weekly": 52, "monthly": 12, "annually": 1}
+        return sum(
+            (
+                Decimal(item["amount"]) * multipliers[item["frequency"]]
+                for item in items
+            ),
+            Decimal(0),
+        )
 
-    # Calculate expense totals
-    expense_weekly = Decimal(0)
-    expense_monthly = Decimal(0)
-    expense_annual = Decimal(0)
-    for expense in expenses:
-        amount = Decimal(expense["amount"])
-        if expense["frequency"] == "weekly":
-            expense_weekly += amount
-            expense_monthly += amount * weekly_to_monthly
-            expense_annual += amount * 52
-        elif expense["frequency"] == "monthly":
-            expense_weekly += amount / weekly_to_monthly
-            expense_monthly += amount
-            expense_annual += amount * 12
-        else:
-            expense_weekly += amount / 52
-            expense_monthly += amount / 12
-            expense_annual += amount
+    def period_totals(annual: Decimal) -> dict[str, Decimal]:
+        return {
+            "weekly_total": (annual / 52).quantize(Decimal("0.01")),
+            "monthly_total": (annual / 12).quantize(Decimal("0.01")),
+            "annual_total": annual.quantize(Decimal("0.01")),
+        }
 
-    # Calculate income totals
-    income_weekly = Decimal(0)
-    income_monthly = Decimal(0)
-    income_annual = Decimal(0)
-    for inc in income:
-        amount = Decimal(inc["amount"])
-        if inc["frequency"] == "weekly":
-            income_weekly += amount
-            income_monthly += amount * weekly_to_monthly
-            income_annual += amount * 52
-        elif inc["frequency"] == "monthly":
-            income_weekly += amount / weekly_to_monthly
-            income_monthly += amount
-            income_annual += amount * 12
-        else:
-            income_weekly += amount / 52
-            income_monthly += amount / 12
-            income_annual += amount
-
-    # Calculate asset and debt totals (one-time values)
+    expense_annual = annual_total(expenses)
+    income_annual = annual_total(income)
     total_assets = sum((Decimal(asset["value"]) for asset in assets), Decimal(0))
     total_debts = sum((Decimal(debt["balance"]) for debt in debts), Decimal(0))
-    net_worth = total_assets - total_debts
-
-    # Calculate revenue (income - expenses)
-    revenue_weekly = income_weekly - expense_weekly
-    revenue_monthly = income_monthly - expense_monthly
-    revenue_annual = income_annual - expense_annual
-
     return {
-        "expenses": {
-            "weekly_total": expense_weekly.quantize(Decimal("0.01")),
-            "monthly_total": expense_monthly.quantize(Decimal("0.01")),
-            "annual_total": expense_annual.quantize(Decimal("0.01")),
-        },
-        "income": {
-            "weekly_total": income_weekly.quantize(Decimal("0.01")),
-            "monthly_total": income_monthly.quantize(Decimal("0.01")),
-            "annual_total": income_annual.quantize(Decimal("0.01")),
-        },
-        "revenue": {
-            "weekly_total": revenue_weekly.quantize(Decimal("0.01")),
-            "monthly_total": revenue_monthly.quantize(Decimal("0.01")),
-            "annual_total": revenue_annual.quantize(Decimal("0.01")),
-        },
-        "assets": {
-            "total": total_assets.quantize(Decimal("0.01")),
-        },
-        "debts": {
-            "total": total_debts.quantize(Decimal("0.01")),
-        },
-        "net_worth": net_worth.quantize(Decimal("0.01")),
+        "expenses": period_totals(expense_annual),
+        "income": period_totals(income_annual),
+        "revenue": period_totals(income_annual - expense_annual),
+        "assets": {"total": total_assets.quantize(Decimal("0.01"))},
+        "debts": {"total": total_debts.quantize(Decimal("0.01"))},
+        "net_worth": (total_assets - total_debts).quantize(Decimal("0.01")),
     }
 
 
@@ -367,7 +343,23 @@ def update_client(
     client: ClientUpdate,
     advisor: dict[str, int] = Depends(get_current_advisor),
 ):
+    try:
+        return _update_client(client_id, client, advisor)
+    except UniqueViolation:
+        raise HTTPException(
+            status_code=409,
+            detail="A client with this email or phone number already exists.",
+        )
+
+
+def _update_client(
+    client_id: int,
+    client: ClientUpdate,
+    advisor: dict[str, int],
+):
     updates = client.model_dump(exclude_unset=True)
+    if "date_of_birth" in updates:
+        updates["age"] = calculate_age(updates.pop("date_of_birth"))
     client_fields = {
         "name",
         "phone_number",
@@ -413,7 +405,7 @@ def update_client(
             cur.execute(
                 f"""
                 UPDATE t_clients
-                SET {set_clause}, updated_at = NOW() AT TIME ZONE 'UTC'
+                SET {set_clause}, updated_at = NOW()
                 WHERE id = %(client_id)s AND advisor_id = %(advisor_id)s
                 """,
                 {
@@ -437,7 +429,7 @@ def update_client(
                 INSERT INTO t_client_financial_summaries (client_id, {fields})
                 VALUES (%(client_id)s, {placeholders})
                 ON CONFLICT (client_id) DO UPDATE
-                SET {set_clause}, updated_at = NOW() AT TIME ZONE 'UTC'
+                SET {set_clause}, updated_at = NOW()
                 """,
                 {"client_id": client_id, **summary_updates},
             )
@@ -538,68 +530,76 @@ def replace_client_financial_snapshot(
             {"client_id": client_id},
         )
 
-        # Delete and insert expenses
         cur.execute(
             "DELETE FROM t_client_expenses WHERE client_id = %(client_id)s",
             {"client_id": client_id},
         )
-        for expense in snapshot.expenses:
-            cur.execute(
+        if snapshot.expenses:
+            cur.executemany(
                 """
                 INSERT INTO t_client_expenses (
                     client_id, description, amount, frequency
                 )
                 VALUES (%(client_id)s, %(description)s, %(amount)s, %(frequency)s)
                 """,
-                {"client_id": client_id, **expense.model_dump()},
+                [
+                    {"client_id": client_id, **expense.model_dump()}
+                    for expense in snapshot.expenses
+                ],
             )
 
-        # Delete and insert income
         cur.execute(
             "DELETE FROM t_client_income WHERE client_id = %(client_id)s",
             {"client_id": client_id},
         )
-        for inc in snapshot.income:
-            cur.execute(
+        if snapshot.income:
+            cur.executemany(
                 """
                 INSERT INTO t_client_income (
                     client_id, description, amount, frequency
                 )
                 VALUES (%(client_id)s, %(description)s, %(amount)s, %(frequency)s)
                 """,
-                {"client_id": client_id, **inc.model_dump()},
+                [
+                    {"client_id": client_id, **inc.model_dump()}
+                    for inc in snapshot.income
+                ],
             )
 
-        # Delete and insert assets
         cur.execute(
             "DELETE FROM t_client_assets WHERE client_id = %(client_id)s",
             {"client_id": client_id},
         )
-        for asset in snapshot.assets:
-            cur.execute(
+        if snapshot.assets:
+            cur.executemany(
                 """
                 INSERT INTO t_client_assets (
                     client_id, description, value
                 )
                 VALUES (%(client_id)s, %(description)s, %(value)s)
                 """,
-                {"client_id": client_id, **asset.model_dump()},
+                [
+                    {"client_id": client_id, **asset.model_dump()}
+                    for asset in snapshot.assets
+                ],
             )
 
-        # Delete and insert debts
         cur.execute(
             "DELETE FROM t_client_debts WHERE client_id = %(client_id)s",
             {"client_id": client_id},
         )
-        for debt in snapshot.debts:
-            cur.execute(
+        if snapshot.debts:
+            cur.executemany(
                 """
                 INSERT INTO t_client_debts (
                     client_id, description, balance, interest_rate
                 )
                 VALUES (%(client_id)s, %(description)s, %(balance)s, %(interest_rate)s)
                 """,
-                {"client_id": client_id, **debt.model_dump()},
+                [
+                    {"client_id": client_id, **debt.model_dump()}
+                    for debt in snapshot.debts
+                ],
             )
 
         return _read_financial_snapshot(cur, client_id)

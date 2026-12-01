@@ -132,10 +132,11 @@ def test_seed_data_creates_demo_records_and_commits_database_session():
         (index, client["email"])
         for index, client in enumerate(seed_module.DEMO_CLIENTS, start=1)
     ]
+    db.execute.return_value.scalar_one_or_none.return_value = 4
 
     seed_module.seed_data(db)
 
-    assert db.execute.call_count == 11
+    assert db.execute.call_count == 16
     db.commit.assert_called_once()
     executed_sql = [
         call.args[0].text
@@ -143,11 +144,24 @@ def test_seed_data_creates_demo_records_and_commits_database_session():
         if call.args and hasattr(call.args[0], "text")
     ]
     assert any("ON CONFLICT (email) DO NOTHING" in sql for sql in executed_sql)
+    assert any("ON CONFLICT (client_id) DO NOTHING" in sql for sql in executed_sql)
+    for table in ("income", "expenses", "assets", "debts"):
+        assert any(f"INSERT INTO t_client_{table} " in sql for sql in executed_sql)
     assert sum("WHERE NOT EXISTS" in sql for sql in executed_sql) == 8
     assert all(
         client["email"] in repr(db.execute.call_args_list)
         for client in seed_module.DEMO_CLIENTS
     )
+
+
+def test_seed_demo_snapshot_preserves_existing_snapshot():
+    db = MagicMock()
+    db.execute.return_value.scalar_one_or_none.return_value = None
+
+    seed_module._seed_demo_snapshot(db, 4)
+
+    db.execute.assert_called_once()
+    db.commit.assert_not_called()
 
 
 @pytest.mark.parametrize("advisor_ids", [[], [1, 2]])

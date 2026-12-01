@@ -83,6 +83,27 @@ services:
     stop_grace_period: 30s
     logging: *default-logging
 
+  financial-deletion-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: runtime
+    command: ["python", "-m", "scripts.financial_deletion_worker"]
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - backend_net
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+
   frontend:
     build:
       context: ./frontend

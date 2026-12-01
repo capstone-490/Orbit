@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL, withAuthCredentials } from '../../services/AuthApi'
+import { calculateSnapshotTotals, formatSnapshotAmount as formatAmount } from './snapshotTotals'
 
 const emptyExpense = () => ({
   description: '',
@@ -24,30 +25,25 @@ const emptyDebt = () => ({
   interest_rate: '',
 })
 
-const formatAmount = (value) =>
-  Number(value).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-
 function ClientSnapshot({ client }) {
+  return <ClientSnapshotForClient key={client.id} clientId={client.id} />
+}
+
+function ClientSnapshotForClient({ clientId }) {
   const [expenses, setExpenses] = useState([])
   const [income, setIncome] = useState([])
   const [assets, setAssets] = useState([])
   const [debts, setDebts] = useState([])
-  const [totals, setTotals] = useState({
-    expenses: { weekly_total: 0, monthly_total: 0, annual_total: 0 },
-    income: { weekly_total: 0, monthly_total: 0, annual_total: 0 },
-    revenue: { weekly_total: 0, monthly_total: 0, annual_total: 0 },
-    assets: { total: 0 },
-    debts: { total: 0 },
-    net_worth: 0,
-  })
+  const totals = useMemo(
+    () => calculateSnapshotTotals(expenses, income, assets, debts),
+    [expenses, income, assets, debts],
+  )
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const nextTemporaryId = useRef(0)
+  const activeRequest = useRef(null)
 
   const applySnapshot = useCallback((snapshot) => {
     setExpenses(
@@ -81,7 +77,6 @@ function ClientSnapshot({ client }) {
         interest_rate: String(interest_rate),
       })),
     )
-    setTotals(snapshot.totals)
   }, [])
 
   const addEntry = (setEntries, createEntry) => {
@@ -91,11 +86,13 @@ function ClientSnapshot({ client }) {
 
   useEffect(() => {
     let active = true
+    const requestScope = { active: true }
+    activeRequest.current = requestScope
 
     const fetchSnapshot = async () => {
       try {
         const response = await fetch(
-          `${API_BASE_URL}/clients/${client.id}/financial-snapshot`,
+          `${API_BASE_URL}/clients/${clientId}/financial-snapshot`,
           withAuthCredentials(),
         )
         if (!response.ok) throw new Error('Unable to load the financial snapshot.')
@@ -112,8 +109,9 @@ function ClientSnapshot({ client }) {
     void fetchSnapshot()
     return () => {
       active = false
+      requestScope.active = false
     }
-  }, [client.id, applySnapshot])
+  }, [clientId, applySnapshot])
 
   const updateExpense = (id, field, value) => {
     setExpenses((current) =>
@@ -199,9 +197,10 @@ function ClientSnapshot({ client }) {
     }
 
     setSaving(true)
+    const requestScope = activeRequest.current
     try {
       const response = await fetch(
-        `${API_BASE_URL}/clients/${client.id}/financial-snapshot`,
+        `${API_BASE_URL}/clients/${clientId}/financial-snapshot`,
         withAuthCredentials({
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -238,19 +237,20 @@ function ClientSnapshot({ client }) {
       }
 
       const snapshot = await response.json()
+      if (!requestScope?.active) return
       applySnapshot(snapshot)
       setSuccess('Financial snapshot saved.')
     } catch (saveError) {
-      setError(saveError.message)
+      if (requestScope?.active) setError(saveError.message)
     } finally {
-      setSaving(false)
+      if (requestScope?.active) setSaving(false)
     }
   }
 
   if (loading) return <p role="status">Loading financial snapshot...</p>
 
   return (
-    <section className="client-snapshot" aria-labelledby="client-snapshot-title">
+    <section className="client-snapshot" aria-label="Financial snapshot">
       {error && (
         <p className="clients-error" role="alert">
           {error}
@@ -263,9 +263,10 @@ function ClientSnapshot({ client }) {
       )}
 
       <form onSubmit={handleSave}>
+        <p>Preview totals include valid positive amounts, including unsaved changes.</p>
         {/* Income Section */}
         <fieldset className="client-snapshot-section client-snapshot-income">
-          <legend>Income</legend>
+          <legend>Income Source</legend>
           <div className="client-snapshot-totals">
             <div>
               <span>Weekly</span>
