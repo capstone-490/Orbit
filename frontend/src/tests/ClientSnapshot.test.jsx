@@ -66,7 +66,7 @@ describe('financial snapshot', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add income' }))
     fireEvent.change(screen.getByLabelText('Income amount'), { target: { value: '100' } })
     fireEvent.change(screen.getByLabelText('Income frequency'), { target: { value: 'weekly' } })
-    const income = within(screen.getByRole('group', { name: 'Income' }))
+    const income = within(screen.getByRole('group', { name: 'Income Source' }))
     const revenue = within(screen.getByRole('group', { name: 'Revenue calculation' }))
     expect(income.getByText('5,200.00')).toBeVisible()
     expect(revenue.getByText('433.33')).toBeVisible()
