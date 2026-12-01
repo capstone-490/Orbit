@@ -3,7 +3,7 @@
 """Add shared presentation catalog and client presentation status.
 
 Revision ID: 71e8c35a9d42
-Revises: a91c6f20d4e8
+Revises: e7b0a9f442e9
 Create Date: 2026-11-29
 """
 
@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "71e8c35a9d42"
-down_revision: str | Sequence[str] | None = "a91c6f20d4e8"
+down_revision: str | Sequence[str] | None = "e7b0a9f442e9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
