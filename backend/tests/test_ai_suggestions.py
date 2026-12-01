@@ -1,23 +1,29 @@
 # Substantial AI assistance used; verified with backend unit tests.
+# 50% or more AI-generated code
+import json
 from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 from app.api.v1.routers import priority_actions
-from app.services import ai_suggestions
-from app.services.ai_suggestions import (
-    OpenAICompatibleProvider,
-    _parse_suggestions,
-    get_ai_provider,
-)
+from app.services import ai_gateway, ai_suggestions
+from app.services.ai_gateway import AIGateway, OpenAICompatibleProvider
+from app.services.ai_suggestions import _parse_suggestions, get_ai_gateway
+from tests.ai_fakes import gateway_for
 
 AI_ENV_VARS = [
     "AI_SUGGESTIONS_ENABLED",
+    "AI_OLLAMA_BASE_URL",
+    "AI_OLLAMA_MODEL",
+    "AI_FALLBACK_BASE_URL",
+    "AI_FALLBACK_MODEL",
+    "AI_FALLBACK_API_KEY",
     "AI_BASE_URL",
     "AI_MODEL",
     "AI_API_KEY",
     "AI_TIMEOUT_SECONDS",
+    "AI_MAX_RETRIES",
 ]
 
 
@@ -29,46 +35,29 @@ def ai_env(monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# Provider configuration
+# Feature flag
 # --------------------------------------------------------------------------
 
 
 def test_ai_is_disabled_by_default(ai_env):
-    assert get_ai_provider() is None
+    ai_env.setenv("AI_OLLAMA_BASE_URL", "http://localhost:11434")
+    ai_env.setenv("AI_OLLAMA_MODEL", "llama3.2")
+
+    assert get_ai_gateway() is None
 
 
-def test_ai_stays_disabled_without_url_and_model(ai_env):
+def test_ai_stays_disabled_without_any_provider(ai_env):
     ai_env.setenv("AI_SUGGESTIONS_ENABLED", "true")
 
-    assert get_ai_provider() is None
+    assert get_ai_gateway() is None
 
 
-def test_provider_is_built_from_environment(ai_env):
+def test_enabled_ai_returns_a_gateway(ai_env):
     ai_env.setenv("AI_SUGGESTIONS_ENABLED", "true")
-    ai_env.setenv("AI_BASE_URL", "http://localhost:11434/v1/")
-    ai_env.setenv("AI_MODEL", "llama3.2")
-    ai_env.setenv("AI_API_KEY", "secret-key")
-    ai_env.setenv("AI_TIMEOUT_SECONDS", "12")
+    ai_env.setenv("AI_OLLAMA_BASE_URL", "http://localhost:11434")
+    ai_env.setenv("AI_OLLAMA_MODEL", "llama3.2")
 
-    provider = get_ai_provider()
-
-    assert isinstance(provider, OpenAICompatibleProvider)
-    assert provider.base_url == "http://localhost:11434/v1"
-    assert provider.model == "llama3.2"
-    assert provider.api_key == "secret-key"
-    assert provider.timeout == 12.0
-
-
-@pytest.mark.parametrize("value", ["abc", "", "0", "-3", "nan", "inf"])
-def test_invalid_timeout_falls_back_to_default(ai_env, value):
-    ai_env.setenv("AI_SUGGESTIONS_ENABLED", "true")
-    ai_env.setenv("AI_BASE_URL", "http://localhost:11434/v1")
-    ai_env.setenv("AI_MODEL", "llama3.2")
-    ai_env.setenv("AI_TIMEOUT_SECONDS", value)
-
-    provider = get_ai_provider()
-
-    assert provider.timeout == ai_suggestions.DEFAULT_TIMEOUT_SECONDS
+    assert isinstance(get_ai_gateway(), AIGateway)
 
 
 # --------------------------------------------------------------------------
@@ -91,13 +80,33 @@ def test_parse_suggestions_rejects_reply_without_json():
         _parse_suggestions("Sorry, I cannot help with that.")
 
 
+def test_parse_suggestions_reads_json_wrapped_in_prose():
+    content = (
+        'Here you go: {"suggestions": [{"follow_up_id": 1, "text": "Call."}]} Done.'
+    )
+
+    assert _parse_suggestions(content) == [{"follow_up_id": 1, "text": "Call."}]
+
+
+def test_parse_suggestions_accepts_a_bare_list():
+    content = '[{"follow_up_id": 1, "text": "Call."}]'
+
+    assert _parse_suggestions(content) == [{"follow_up_id": 1, "text": "Call."}]
+
+
+def test_parse_suggestions_accepts_a_single_suggestion_object():
+    content = '{"follow_up_id": 1, "text": "Call."}'
+
+    assert _parse_suggestions(content) == [{"follow_up_id": 1, "text": "Call."}]
+
+
 def test_parse_suggestions_rejects_non_list():
     with pytest.raises(TypeError, match="is not a list"):
         _parse_suggestions('{"suggestions": "Call the client."}')
 
 
 # --------------------------------------------------------------------------
-# Calling the AI service
+# Calling the AI service through the gateway
 # --------------------------------------------------------------------------
 
 
@@ -121,55 +130,6 @@ class FakeResponse:
 
 def chat_reply(content):
     return {"choices": [{"message": {"content": content}}]}
-
-
-def test_provider_posts_items_and_returns_suggestions(monkeypatch):
-    calls = []
-
-    def fake_post(url, **kwargs):
-        calls.append((url, kwargs))
-        return FakeResponse(
-            chat_reply('{"suggestions": [{"follow_up_id": 7, "text": "Email."}]}')
-        )
-
-    monkeypatch.setattr(ai_suggestions.httpx, "post", fake_post)
-    provider = OpenAICompatibleProvider("http://ai.test/v1", "model-x", "key-1", 3)
-
-    result = provider.suggest([{"follow_up_id": 7, "reason": "Docs"}])
-
-    assert result == [{"follow_up_id": 7, "text": "Email."}]
-    url, kwargs = calls[0]
-    assert url == "http://ai.test/v1/chat/completions"
-    assert kwargs["headers"]["Authorization"] == "Bearer key-1"
-    assert kwargs["timeout"] == 3
-    assert kwargs["json"]["model"] == "model-x"
-    assert '"follow_up_id": 7' in kwargs["json"]["messages"][1]["content"]
-
-
-def test_provider_omits_authorization_without_api_key(monkeypatch):
-    calls = []
-
-    def fake_post(url, **kwargs):
-        calls.append(kwargs)
-        return FakeResponse(chat_reply('{"suggestions": []}'))
-
-    monkeypatch.setattr(ai_suggestions.httpx, "post", fake_post)
-    provider = OpenAICompatibleProvider("http://ai.test/v1", "model-x", "", 3)
-
-    assert provider.suggest([]) == []
-    assert "Authorization" not in calls[0]["headers"]
-
-
-def test_provider_raises_on_http_error(monkeypatch):
-    monkeypatch.setattr(
-        ai_suggestions.httpx,
-        "post",
-        lambda url, **kwargs: FakeResponse(status_code=503),
-    )
-    provider = OpenAICompatibleProvider("http://ai.test/v1", "model-x", "", 3)
-
-    with pytest.raises(httpx.HTTPStatusError):
-        provider.suggest([])
 
 
 # --------------------------------------------------------------------------
@@ -201,7 +161,7 @@ def test_suggestions_are_capped_at_five_and_300_characters():
                 for item in items
             ]
 
-    result = ai_suggestions.get_suggestions(actions, ManySuggestions())
+    result = ai_suggestions.get_suggestions(actions, gateway_for(ManySuggestions()))
 
     assert result["status"] == "available"
     assert len(result["suggestions"]) == ai_suggestions.MAX_SUGGESTIONS
@@ -211,9 +171,29 @@ def test_suggestions_are_capped_at_five_and_300_characters():
     )
 
 
-def test_ai_request_masks_pii_and_restores_response(monkeypatch):
-    import json
+def test_suggestions_ask_the_gateway_for_json():
+    class Fake:
+        def suggest(self, items):
+            return []
 
+    gateway = gateway_for(Fake())
+
+    ai_suggestions.get_suggestions(
+        [
+            {
+                "follow_up_id": 1,
+                "reason": "Call",
+                "priority": "High",
+                "urgency_reason": "Due today",
+            }
+        ],
+        gateway,
+    )
+
+    assert gateway.providers[0].json_mode is True
+
+
+def test_ai_request_masks_pii_and_restores_response(monkeypatch):
     action = {
         "follow_up_id": 1,
         "client_id": 42,
@@ -262,11 +242,13 @@ def test_ai_request_masks_pii_and_restores_response(monkeypatch):
             )
         )
 
-    monkeypatch.setattr(ai_suggestions.httpx, "post", fake_post)
+    monkeypatch.setattr(ai_gateway.httpx, "post", fake_post)
 
-    provider = OpenAICompatibleProvider("http://ai.test/v1", "model-x", "", 3)
+    gateway = AIGateway(
+        [OpenAICompatibleProvider("http://ai.test/v1", "model-x")], max_retries=0
+    )
 
-    result = ai_suggestions.get_suggestions([action], provider)
+    result = ai_suggestions.get_suggestions([action], gateway)
 
     assert result["status"] == "available"
     assert result["suggestions"][0]["text"] == action["reason"]
@@ -304,7 +286,7 @@ def test_ai_suggestions_restore_correct_client_details():
                 for item in items
             ]
 
-    result = ai_suggestions.get_suggestions(actions, EchoProvider())
+    result = ai_suggestions.get_suggestions(actions, gateway_for(EchoProvider()))
 
     assert result["suggestions"] == [
         {"follow_up_id": 1, "text": "Call Alice Smith"},
@@ -343,7 +325,7 @@ def test_ai_cannot_restore_another_follow_ups_placeholder():
                 },
             ]
 
-    result = ai_suggestions.get_suggestions(actions, SwappedProvider())
+    result = ai_suggestions.get_suggestions(actions, gateway_for(SwappedProvider()))
 
     assert result["status"] == "available"
     assert result["suggestions"] == []
@@ -370,7 +352,9 @@ def test_ai_provider_error_does_not_leak_pii(caplog):
             raise RuntimeError(" ".join(sensitive_values))
 
     with caplog.at_level("WARNING"):
-        result = ai_suggestions.get_suggestions([action], FailingProvider())
+        result = ai_suggestions.get_suggestions(
+            [action], gateway_for(FailingProvider())
+        )
 
     assert result == {
         "status": "unavailable",
@@ -410,10 +394,42 @@ def test_ai_provider_not_called_when_masking_fails(monkeypatch):
 
     provider = TrackingProvider()
 
-    result = ai_suggestions.get_suggestions([action], provider)
+    result = ai_suggestions.get_suggestions([action], gateway_for(provider))
 
     assert provider.called is False
     assert result == {
         "status": "unavailable",
         "suggestions": [],
     }
+
+
+def test_suggestion_with_an_invented_placeholder_is_dropped():
+    actions = [
+        {
+            "follow_up_id": 1,
+            "client_name": "Alice Smith",
+            "reason": "Call Alice Smith",
+            "priority": "High",
+            "urgency_reason": "Due today",
+        },
+        {
+            "follow_up_id": 2,
+            "reason": "Review the sample budget worksheet",
+            "priority": "High",
+            "urgency_reason": "Due today",
+        },
+    ]
+
+    class InventingProvider:
+        def suggest(self, items):
+            return [
+                {"follow_up_id": 1, "text": items[0]["reason"]},
+                {
+                    "follow_up_id": 2,
+                    "text": "Review the worksheet by [DATE_6b58ddb1438048f3_3]",
+                },
+            ]
+
+    result = ai_suggestions.get_suggestions(actions, gateway_for(InventingProvider()))
+
+    assert result["suggestions"] == [{"follow_up_id": 1, "text": "Call Alice Smith"}]
