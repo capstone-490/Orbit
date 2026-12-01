@@ -31,17 +31,17 @@ function mockInitialClients(clients = [alice, bob]) {
   fetch.mockResolvedValueOnce(response(clients))
 }
 
-function openForm() {
-  fireEvent.click(screen.getByRole('button', { name: /add client/i }))
-  return screen.getByRole('dialog', { name: /add new client/i })
-}
-
 function renderClients() {
   return render(
     <MemoryRouter>
       <Clients />
     </MemoryRouter>,
   )
+}
+
+function openForm() {
+  fireEvent.click(screen.getByRole('button', { name: /add client/i }))
+  return screen.getByRole('dialog', { name: /add new client/i })
 }
 
 function ClientRoute() {
@@ -87,6 +87,7 @@ describe('US-14: Client directory', () => {
     expect(await screen.findByText('Alice Smith')).toBeInTheDocument()
     expect(screen.getByText('alice@example.com')).toBeInTheDocument()
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Alice Smith/ })).toHaveAttribute('href', '/clients/1')
     expect(screen.getByText('All Clients (2)')).toBeInTheDocument()
 
     expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients`, { credentials: 'include' })

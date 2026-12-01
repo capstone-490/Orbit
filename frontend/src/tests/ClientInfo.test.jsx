@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ClientInfo from '../pages/ClientInfo'
-import { API_BASE_URL } from '../services/AuthApi'
+import { API_BASE_URL, getCurrentAdvisor } from '../services/AuthApi'
+
+vi.mock('../services/AuthApi', () => ({
+  API_BASE_URL: '/api/v1',
+  getCurrentAdvisor: vi.fn().mockResolvedValue({ id: 2 }),
+  withAuthCredentials: (options = {}) => ({ ...options, credentials: 'include' }),
+}))
 
 vi.mock('../services/GoalsApi', () => ({
   getClientGoals: vi.fn().mockResolvedValue([]),
@@ -39,12 +45,22 @@ function renderClientInfo(path = '/clients/1') {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn())
+  vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url) => {
+      if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
+      if (url.includes('/tasks?')) return Promise.resolve(response([]))
+      if (url.includes('/follow-ups')) return Promise.resolve(response([]))
+      return Promise.resolve(response([], false))
+    }),
+  )
 })
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
 describe('Client information page', () => {
@@ -122,10 +138,68 @@ describe('Client information page', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Documents for this client')
 
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Client-specific tasks')
+    expect(await screen.findByText('No tasks in this category.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Meetings' }))
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Meetings for this client')
+  })
+
+  it('loads client-specific tasks within the existing client profile', async () => {
+    vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
+    fetch.mockImplementation((url) => {
+      if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
+      if (url.includes('/tasks?client_id=1')) {
+        return Promise.resolve(
+          response([
+            {
+              id: 11,
+              taskTitle: 'Review portfolio',
+              status: 'IN_PROGRESS',
+              dueDate: '2026-12-10',
+              category: 'Presentations',
+              priority: 'High',
+            },
+          ]),
+        )
+      }
+      if (url === '/api/v1/follow-ups?client_id=1') {
+        return Promise.resolve(
+          response([
+            {
+              id: 12,
+              reason: 'Discuss next steps',
+              status: 'Pending',
+              due_date: '2026-12-12',
+              priority: 'Medium',
+            },
+          ]),
+        )
+      }
+      return Promise.resolve(response([], false))
+    })
+    renderClientInfo()
+
+    await screen.findByRole('heading', { name: 'Alice Smith' })
+    const profileTabs = screen.getByRole('tablist', { name: 'Client profile sections' })
+    const profileTabLabels = within(profileTabs)
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent)
+    expect(profileTabLabels).toEqual(
+      expect.arrayContaining(['Overview', 'Timeline', 'Tasks', 'Meetings', 'Documents']),
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
+
+    expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
+    expect(screen.getByText('Discuss next steps')).toBeInTheDocument()
+    expect(screen.getByText('2 Active Tasks')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Send Email' })).toHaveAttribute(
+      'href',
+      'mailto:alice@example.com',
+    )
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/advisors/2/tasks?client_id=1',
+      expect.objectContaining({ credentials: 'include' }),
+    )
   })
 
   it('supports arrow, Home, and End keyboard navigation between sections', async () => {
