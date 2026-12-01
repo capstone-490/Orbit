@@ -10,7 +10,11 @@ def test_client_feature_migrations_preserve_both_branch_histories():
     config.set_main_option("script_location", str(backend / "migrations"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_heads() == ["f42c94d8570a"]
+    assert scripts.get_heads() == ["c89327e10c2f"]
+    assert set(scripts.get_revision("c89327e10c2f").down_revision) == {
+        "391b52cfc003",
+        "f42c94d8570a",
+    }
     assert scripts.get_revision("a91c6f20d4e8").down_revision == "8f5e19effc93"
     assert set(scripts.get_revision("e41a3d8f6c20").down_revision) == {
         "a91c6f20d4e8",
@@ -29,5 +33,22 @@ def test_client_feature_migrations_preserve_both_branch_histories():
         "3dd67c53b52a",
         "e7b0a9f442e9",
         "f42c94d8570a",
+        "391b52cfc003",
+        "c89327e10c2f",
     } == pending
     assert "901dc549fcb1" not in pending
+
+
+def test_existing_client_feature_head_only_needs_merge_revisions():
+    backend = Path(__file__).resolve().parents[1]
+    config = Config(str(backend / "alembic.ini"))
+    config.set_main_option("script_location", str(backend / "migrations"))
+    scripts = ScriptDirectory.from_config(config)
+
+    pending = {
+        revision.revision
+        for revision in scripts.iterate_revisions(
+            "head", "f42c94d8570a", implicit_base=True
+        )
+    }
+    assert pending == {"391b52cfc003", "c89327e10c2f"}
