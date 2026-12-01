@@ -71,7 +71,7 @@ export function createClient(advisorId, overrides = {}) {
     ...overrides,
   }
   return executeQuery(
-    `INSERT INTO clients (advisor_id, name, email, phone_number, created_at, updated_at)
+    `INSERT INTO t_clients (advisor_id, name, email, phone_number, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $5)
      RETURNING *`,
     [advisorId, clientData.name, clientData.email, clientData.phoneNumber, clientData.createdAt],
@@ -80,11 +80,11 @@ export function createClient(advisorId, overrides = {}) {
 
 // Retrieve a client using their email address.
 export function findClientByEmail(email) {
-  return executeQuery('SELECT * FROM clients WHERE lower(email) = lower($1)', [email])
+  return executeQuery('SELECT * FROM t_clients WHERE lower(email) = lower($1)', [email])
 }
 
 export function findAdvisorByEmail(email) {
-  return executeQuery('SELECT * FROM advisors WHERE lower(email) = lower($1)', [email])
+  return executeQuery('SELECT * FROM t_advisors WHERE lower(email) = lower($1)', [email])
 }
 
 // Meetings
@@ -109,7 +109,7 @@ export function createMeeting(
   if (!advisorId) throw new Error('createMeeting: advisorId is required')
 
   return executeQuery(
-    `INSERT INTO meetings (advisor_id, client_id, meeting_date, duration_minutes, completion_status)
+    `INSERT INTO t_meetings (advisor_id, client_id, meeting_date, duration_minutes, completion_status)
      VALUES ($1, $2, $3, $4, $5::meeting_status)
      RETURNING *`,
     [advisorId, clientId, start, durationMinutes, status],
@@ -139,7 +139,7 @@ export function createTask(
   if (!advisorId) throw new Error('createTask: advisorId is required')
 
   return executeQuery(
-    `INSERT INTO tasks (advisor_id, client_id, task_title, due_date, status)
+    `INSERT INTO t_tasks (advisor_id, client_id, task_title, due_date, status)
      VALUES ($1, $2, $3, $4, $5)
      RETURNING *`,
     [advisorId, clientId, title, dueDate, status],
