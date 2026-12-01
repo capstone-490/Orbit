@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FiCreditCard, FiUser } from 'react-icons/fi'
+import { FiCreditCard } from 'react-icons/fi'
 import { createClientGoals, deleteClientGoal, getClientGoals } from '../../services/GoalsApi'
 import GoalsCard from './GoalsCard'
 import GoalsForm from './GoalsForm'
@@ -71,6 +71,17 @@ function ClientOverview({ client }) {
     ['Occupation', client.occupation],
     ['Planning stage', client.timeline],
   ]
+  const financialSummary = [
+    [
+      'Annual income',
+      client.annual_income == null ? null : Number(client.annual_income).toLocaleString(),
+    ],
+    ['Risk tolerance', client.risk_tolerance],
+    [
+      'Target retirement age',
+      client.target_retirement_age == null ? null : `${client.target_retirement_age} years`,
+    ],
+  ]
 
   return (
     <>
@@ -119,7 +130,7 @@ function ClientOverview({ client }) {
           onSave={handleSaveGoals}
         />
       )}
-    </div>
+    </>
   )
 }
 export default ClientOverview
