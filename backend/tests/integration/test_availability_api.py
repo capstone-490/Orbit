@@ -5,10 +5,13 @@ from uuid import uuid7
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import TSTZRANGE, Range
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.v2.routers import availability
 from app.auth import get_current_advisor
+from app.dependencies.advisor import LEGACY_ADVISOR_ISSUER, get_current_membership
 from app.dependencies.uow import get_clock, get_uow
 from app.domain.entities import AvailabilityRule
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
@@ -93,7 +96,7 @@ async def http(
     app.include_router(availability.router)
     app.dependency_overrides[get_uow] = lambda: SqlAlchemyUnitOfWork(session_factory)
     app.dependency_overrides[get_clock] = lambda: NOW
-    app.dependency_overrides[get_current_advisor] = lambda: {
+    app.dependency_overrides[get_current_membership] = lambda: {
         "organization_id": seeded_tenant["org_id"],
         "subscription_id": seeded_tenant["sub_id"],
         "membership_id": seeded_tenant["advisor_id"],
@@ -288,3 +291,121 @@ async def test_invalid_requests_return_422(http: AsyncClient, method, path, body
     response = await http.request(method.upper(), path, **kwargs)
 
     assert response.status_code == 422
+
+
+async def test_booked_meetings_are_taken_out_of_the_hours(
+    http: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_tenant: dict[str, object],  # noqa: F811
+):
+    await http.put("/availability/default", json=WEEKDAYS_9_TO_5)
+    # 10:00-11:00 New York time on Tuesday Dec 1 2099
+    meeting = Range(
+        datetime(2099, 12, 1, 15, tzinfo=UTC),
+        datetime(2099, 12, 1, 16, tzinfo=UTC),
+        bounds="[)",
+    )
+    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+        await uow.set_tenant_context(seeded_tenant["org_id"])  # type: ignore[arg-type]
+        assert uow._session is not None
+        await uow._session.execute(
+            text(
+                """
+                INSERT INTO meetings (
+                    organization_id, subscription_id, advisor_membership_id,
+                    title, is_busy, organizer_membership_id, scheduled_range,
+                    status
+                ) VALUES (
+                    :org_id, :sub_id, :adv_id, 'Client review', TRUE, :adv_id,
+                    :range, 'active'
+                )
+                """
+            ).bindparams(bindparam("range", type_=TSTZRANGE)),
+            {
+                "org_id": seeded_tenant["org_id"],
+                "sub_id": seeded_tenant["sub_id"],
+                "adv_id": seeded_tenant["advisor_id"],
+                "range": meeting,
+            },
+        )
+        await uow.commit()
+
+    groups = await _groups(http, "2099-12-01", "2099-12-01")
+
+    assert groups == [
+        {
+            "type": "default",
+            "availability": [[9.0, 10.0], [11.0, 12.0], [12.5, 17.0]],
+            "dates": ["2099-12-01"],
+        }
+    ]
+
+
+# ------------------------------------------------- logged-in advisor bridge
+
+
+@pytest.fixture
+async def v1_advisor_id(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+        assert uow._session is not None
+        advisor_id = (
+            await uow._session.execute(
+                text(
+                    "INSERT INTO t_advisors (username, email, password_hash) "
+                    "VALUES ('jdoe', :email, 'x') RETURNING id"
+                ),
+                {"email": f"{uuid7().hex}@example.com"},
+            )
+        ).scalar_one()
+        await uow.commit()
+    return advisor_id
+
+
+def _logged_in_app(session_factory, advisor_id: int) -> AsyncClient:
+    app = FastAPI()
+    app.include_router(availability.router)
+    app.dependency_overrides[get_uow] = lambda: SqlAlchemyUnitOfWork(session_factory)
+    app.dependency_overrides[get_clock] = lambda: NOW
+    app.dependency_overrides[get_current_advisor] = lambda: {"id": advisor_id}
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+async def test_logged_in_advisor_gets_a_v2_membership_once(
+    session_factory: async_sessionmaker[AsyncSession], v1_advisor_id: int
+):
+    async with _logged_in_app(session_factory, v1_advisor_id) as http:
+        assert (await http.get("/availability/default")).status_code == 404
+        response = await http.put("/availability/default", json=WEEKDAYS_9_TO_5)
+        assert response.status_code == 204
+        # a later request finds the same membership and sees the saved scheme
+        assert (await http.get("/availability/default")).status_code == 200
+
+    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+        await uow.set_tenant_context(None, bypass_rls=True)
+        assert uow._session is not None
+        counts = (
+            await uow._session.execute(
+                text(
+                    """
+                    SELECT count(DISTINCT i.id), count(DISTINCT m.id),
+                           count(DISTINCT s.id), min(p.display_name)
+                    FROM identities i
+                    JOIN memberships m ON m.identity_id = i.id
+                    JOIN subscriptions s ON s.organization_id = m.organization_id
+                    JOIN advisor_profiles p ON p.membership_id = m.id
+                    WHERE i.issuer = :issuer AND i.subject = :subject
+                    """
+                ),
+                {"issuer": LEGACY_ADVISOR_ISSUER, "subject": str(v1_advisor_id)},
+            )
+        ).one()
+    assert tuple(counts) == (1, 1, 1, "jdoe")
+
+
+async def test_unknown_logged_in_advisor_is_rejected(
+    session_factory: async_sessionmaker[AsyncSession],
+):
+    async with _logged_in_app(session_factory, 2_000_000_000) as http:
+        response = await http.get("/availability/default")
+
+    assert response.status_code == 401

@@ -14,7 +14,7 @@ day > week > month > default.
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import TSTZRANGE
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v2.schemas.base import RequestSchema, validate_iana_timezone
-from app.auth import get_current_advisor
+from app.dependencies.advisor import get_current_membership
 from app.dependencies.uow import get_clock, get_uow
 from app.domain.entities import AvailabilityOverride, AvailabilityRule
 from app.domain.structs import TimeWindow
@@ -59,7 +59,7 @@ WEEKDAYS: tuple[Weekday, ...] = (
     "saturday",
 )
 
-Advisor = Annotated[dict[str, Any], Depends(get_current_advisor)]
+Advisor = Annotated[dict[str, Any], Depends(get_current_membership)]
 UnitOfWork = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 Today = Annotated[datetime, Depends(get_clock)]
 
@@ -260,16 +260,26 @@ async def get_availability(
     end: Annotated[date, Query()],
     advisor: Advisor,
     uow: UnitOfWork,
+    now: Today,
 ) -> list[AvailabilityGroup]:
     if end < start or (end - start).days >= MAX_RANGE_DAYS:
         raise HTTPException(
             status_code=422,
             detail=f"end must be on or after start, within {MAX_RANGE_DAYS} days.",
         )
+    # wide enough to cover the dates in any timezone
+    search_window = TimeWindow(
+        datetime.combine(start - timedelta(days=1), time.min, tzinfo=UTC),
+        datetime.combine(end + timedelta(days=2), time.min, tzinfo=UTC),
+    )
     async with uow:
         await uow.set_tenant_context(advisor["organization_id"])
         rules, overrides = await _load(uow, advisor, start, end)
-    return group_availability(rules, overrides, start, end)
+        # booked time (confirmed or held bookings and busy meetings)
+        busy = await uow.schedules.get_opaque_busy_windows(
+            advisor["organization_id"], advisor["membership_id"], search_window, now
+        )
+    return group_availability(rules, overrides, start, end, busy)
 
 
 # ---------------------------------------------------------------- grouping
@@ -280,8 +290,9 @@ def group_availability(
     overrides: list[AvailabilityOverride],
     start: date,
     end: date,
+    busy: list[TimeWindow] | None = None,
 ) -> list[AvailabilityGroup]:
-    """Each date's hours, with dates that share a type and hours grouped."""
+    """Each date's free hours (minus busy time), grouped by type and hours."""
     default_rules = [r for r in rules if r.valid_until is None]
     fallback_tz = default_rules[0].timezone if default_rules else DEFAULT_TIMEZONE
 
@@ -305,6 +316,7 @@ def group_availability(
         windows = AvailabilityDomainService.resolve_working_windows(
             rules=rules, overrides=overrides, start_date=day, end_date=day
         )
+        windows = [free for w in windows for free in w.subtract_many(busy or [])]
         hours = tuple(
             (_local_hours(w.start_at, tz, day), _local_hours(w.end_at, tz, day))
             for w in sorted(windows, key=lambda w: w.start_at)
