@@ -122,6 +122,19 @@ The root `Makefile` is cross-platform (automatically uses `/bin/sh` on Linux/mac
 
 **WARNING:** `make clean` deletes development and test volumes, including local PostgreSQL data. Do not run it if you need to preserve your development database.
 
+The tenant financial item description migration rejects existing empty or
+whitespace-only descriptions in `client_expenses`, `client_incomes`,
+`client_assets`, and `client_debts`. If it fails, correct those records and
+rerun the migration; it does not alter or delete them.
+
+Tenant financial records use soft deletion. The Compose
+`financial-deletion-worker` checks once per second and marks financial summaries,
+snapshots, and line items deleted when their client or snapshot is deleted. It
+retains the records and does not restore descendants automatically. Outside
+Compose, run `python -m scripts.financial_deletion_worker` as a persistent
+service after applying migrations. Failures are logged and retried after 30
+seconds. Deleted parents must remain deleted until propagation completes.
+
 ### Passing Custom Arguments to Tests via `ARGS`
 
 ```bash

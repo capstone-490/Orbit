@@ -244,7 +244,7 @@ describe('Client information page', () => {
     })
   })
 
-  it('opens the shared edit form with current profile values as placeholders', async () => {
+  it('opens the shared edit form with current profile values', async () => {
     fetch.mockResolvedValueOnce(response(client))
     renderClientInfo()
     await screen.findByRole('heading', { name: 'Alice Smith' })
@@ -252,17 +252,15 @@ describe('Client information page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }))
 
     const dialog = screen.getByRole('dialog', { name: 'Edit Client Profile' })
-    expect(screen.getByLabelText('Full Name')).toHaveAttribute('placeholder', 'Alice Smith')
-    expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'alice@example.com')
-    expect(screen.getByLabelText('Phone Number')).toHaveAttribute('placeholder', '514-555-1111')
-    expect(screen.getByLabelText('Address')).toHaveAttribute('placeholder', '100 Example Avenue')
+    expect(screen.getByLabelText('Full Name')).toHaveValue('Alice Smith')
+    expect(screen.getByLabelText('Email')).toHaveValue('alice@example.com')
+    expect(screen.getByLabelText('Phone Number')).toHaveValue('514-555-1111')
+    expect(screen.getByLabelText('Address')).toHaveValue('100 Example Avenue')
     expect(within(dialog).getByText(/Current age: 42 years/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Annual income')).toHaveAttribute('placeholder', 'Not provided')
+    expect(screen.getByLabelText('Annual income')).toHaveValue(null)
     expect(screen.getByLabelText('Risk tolerance')).toHaveValue('')
-    expect(screen.getByLabelText('Target retirement age')).toHaveAttribute(
-      'placeholder',
-      'Not provided',
-    )
+    expect(screen.getByLabelText('Target retirement age')).toHaveValue(null)
+    expect(screen.getByLabelText('Timeline')).toHaveValue('Financial Needs Analysis')
   })
 
   it('patches changed profile fields and displays the saved information', async () => {
@@ -290,6 +288,22 @@ describe('Client information page', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ occupation: 'Principal' }),
     })
+  })
+
+  it('sends null for cleared optional fields', async () => {
+    fetch
+      .mockResolvedValueOnce(response(client))
+      .mockResolvedValueOnce(response({ ...client, address: null, timeline: null }))
+    renderClientInfo()
+    await screen.findByRole('heading', { name: 'Alice Smith' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }))
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Timeline'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await screen.findByText('Client profile updated successfully.')
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ address: null, timeline: null })
   })
 
   it('updates and displays optional financial summary fields', async () => {
@@ -351,7 +365,7 @@ describe('Client information page', () => {
 
     await screen.findByText('Client profile updated successfully.')
     const [, options] = fetch.mock.calls[1]
-    expect(JSON.parse(options.body)).toEqual({ age: 30 })
+    expect(JSON.parse(options.body)).toEqual({ date_of_birth: dateOfBirth })
   })
 
   it('does not send an update when no profile fields changed', async () => {

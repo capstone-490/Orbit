@@ -13,30 +13,56 @@ const emptyClient = {
   target_retirement_age: '',
 }
 
+const requiredFields = ['name', 'email', 'phone_number']
+const numberFields = ['annual_income', 'target_retirement_age']
+
+function initialValues(client, isEditing) {
+  if (!isEditing) return { ...emptyClient }
+  return Object.fromEntries(
+    Object.keys(emptyClient).map((key) => [
+      key,
+      key === 'date_of_birth' ? '' : String(client[key] ?? ''),
+    ]),
+  )
+}
+
+function normalizedValue(key, value) {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return numberFields.includes(key) ? Number(trimmed) : trimmed
+}
+
 function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
-  const [values, setValues] = useState({ ...emptyClient })
   const isEditing = mode === 'edit'
+  const [initial] = useState(() => initialValues(client, isEditing))
+  const [values, setValues] = useState(initial)
+  const [clearAge, setClearAge] = useState(false)
+  const [validationError, setValidationError] = useState('')
 
   const handleChange = (event) => {
     const { name, value } = event.target
     setValues((current) => ({ ...current, [name]: value }))
+    setValidationError('')
+    if (name === 'date_of_birth' && value) setClearAge(false)
   }
 
   const handleSubmit = (event) => {
     event.preventDefault()
 
-    const submittedValues = Object.fromEntries(
-      Object.entries(values)
-        .filter(([, value]) => value.trim() !== '')
-        .map(([key, value]) => [
-          key,
-          ['annual_income', 'target_retirement_age'].includes(key)
-            ? Number(value)
-            : ['name', 'email', 'phone_number', 'address', 'occupation'].includes(key)
-              ? value.trim()
-              : value,
-        ]),
-    )
+    if (requiredFields.some((key) => !values[key].trim())) {
+      setValidationError('Name, email, and phone number are required.')
+      return
+    }
+
+    const submittedValues = {}
+    for (const [key, value] of Object.entries(values)) {
+      const current = normalizedValue(key, value)
+      const previous = normalizedValue(key, initial[key])
+      if (isEditing ? current !== previous : current !== null) {
+        submittedValues[key] = current
+      }
+    }
+    if (clearAge) submittedValues.date_of_birth = null
 
     onSubmit(submittedValues)
   }
@@ -70,22 +96,15 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
         </div>
 
         <form onSubmit={handleSubmit}>
-          {error && (
+          {(validationError || error) && (
             <p className="clients-error" role="alert" style={{ color: '#dc2626' }}>
-              {error}
+              {validationError || error}
             </p>
           )}
           <div className="client-form-grid">
             <label>
               Full Name {isEditing ? '' : '*'}
-              <input
-                type="text"
-                name="name"
-                value={values.name}
-                placeholder={isEditing ? client.name : ''}
-                onChange={handleChange}
-                required={!isEditing}
-              />
+              <input type="text" name="name" value={values.name} onChange={handleChange} required />
             </label>
 
             <label>
@@ -94,9 +113,8 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
                 type="email"
                 name="email"
                 value={values.email}
-                placeholder={isEditing ? client.email : ''}
                 onChange={handleChange}
-                required={!isEditing}
+                required
               />
             </label>
 
@@ -106,21 +124,14 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
                 type="tel"
                 name="phone_number"
                 value={values.phone_number}
-                placeholder={isEditing ? client.phone_number : ''}
                 onChange={handleChange}
-                required={!isEditing}
+                required
               />
             </label>
 
             <label>
               Address
-              <input
-                type="text"
-                name="address"
-                value={values.address}
-                placeholder={isEditing ? client.address || 'Not provided' : ''}
-                onChange={handleChange}
-              />
+              <input type="text" name="address" value={values.address} onChange={handleChange} />
             </label>
 
             <label>
@@ -139,6 +150,21 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
                 onChange={handleChange}
               />
             </label>
+            {isEditing && client.age != null && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={clearAge}
+                  onChange={(event) => {
+                    setClearAge(event.target.checked)
+                    if (event.target.checked) {
+                      setValues((current) => ({ ...current, date_of_birth: '' }))
+                    }
+                  }}
+                />
+                Clear stored age
+              </label>
+            )}
 
             <label>
               Occupation
@@ -146,7 +172,6 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
                 type="text"
                 name="occupation"
                 value={values.occupation}
-                placeholder={isEditing ? client.occupation || 'Not provided' : ''}
                 onChange={handleChange}
               />
             </label>
@@ -154,9 +179,7 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
             <label className="client-form-full">
               Timeline
               <select name="timeline" value={values.timeline} onChange={handleChange}>
-                <option value="">
-                  {isEditing ? client.timeline || 'Not provided' : 'Select current stage'}
-                </option>
+                <option value="">{isEditing ? 'Not provided' : 'Select current stage'}</option>
                 <option value="Corporate Introduction">Corporate Introduction</option>
                 <option value="Investment Education">Investment Education</option>
                 <option value="Tax Education">Tax Education</option>
@@ -174,7 +197,6 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
                 min="0"
                 step="0.01"
                 value={values.annual_income}
-                placeholder={isEditing ? (client.annual_income ?? 'Not provided') : ''}
                 onChange={handleChange}
               />
             </label>
@@ -182,9 +204,7 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
             <label>
               Risk tolerance
               <select name="risk_tolerance" value={values.risk_tolerance} onChange={handleChange}>
-                <option value="">
-                  {isEditing ? client.risk_tolerance || 'Not provided' : 'Select risk tolerance'}
-                </option>
+                <option value="">{isEditing ? 'Not provided' : 'Select risk tolerance'}</option>
                 <option value="Conservative">Conservative</option>
                 <option value="Moderate">Moderate</option>
                 <option value="Aggressive">Aggressive</option>
@@ -200,7 +220,6 @@ function ClientFormModal({ client, error, mode, onClose, onSubmit, saving }) {
                 max="130"
                 step="1"
                 value={values.target_retirement_age}
-                placeholder={isEditing ? (client.target_retirement_age ?? 'Not provided') : ''}
                 onChange={handleChange}
               />
             </label>
