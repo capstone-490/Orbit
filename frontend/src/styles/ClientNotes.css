@@ -317,8 +317,6 @@
   margin: 8px 0 12px;
   color: #334155;
 }
-<<<<<<< HEAD
-=======
 
 /* Note deletion */
 
@@ -368,4 +366,3 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
->>>>>>> e3a01ef (feat(us-40): add client note deletion with cascading history removal)
