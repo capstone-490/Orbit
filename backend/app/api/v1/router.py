@@ -1,3 +1,5 @@
+# Below 50% AI-generated code
+
 from fastapi import APIRouter
 
 from app.api.v1.routers import (

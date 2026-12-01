@@ -1,3 +1,5 @@
+// 50% or more AI-generated code
+
 import { useEffect, useState } from 'react'
 import {
   getClientPresentations,
