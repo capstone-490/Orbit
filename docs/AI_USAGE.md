@@ -208,3 +208,26 @@ This document specifies how AI tools, assistants, and generative models are util
   - Live testing showed the model invented a `[DATE_…]` placeholder that was
     shown to the advisor; the unknown-placeholder check now catches any
     placeholder-shaped token, not only known kinds.
+
+## Client Protection Needs and Actionable Issues
+
+-Feature: allows advisors to manage client protection needs and identify potential financial risks through automatic rule-based flags for insufficient emergency savings, high-interest debt, and monthly cash flow. This helps advisors better understand their clients' financial situations, identify areas that require attention, and prioritize follow-up actions
+- Source files: `backend/app/api/v1/routers/protection_needs.py`, `backend/app/api/v1/routers/actionable_issues.py`, `ProtectionCard.jsx`, `ProtectionForm.jsx`, `ActionableIssuesCard.jsx`, `ClientOverview.jsx`, related API services, CSS files, and Alembic migration.
+- Test files: `test_protection_needs.py`, `test_actionable_issues.py`, `test_migration_graph.py`, `ProtectionApi.test.js`, `ProtectionCard.test.jsx`, `ProtectionForm.test.jsx`, `ActionableIssuesApi.test.js`, `ActionableIssuesCard.test.jsx`, and `ClientInfo.test.jsx`.
+AI assistance: ChatGPT was used to help with implementation, code suggestions, debugging, UI styling, and writing tests. The suggested code was manually reviewed and adapted to follow the existing project structure and feature requirements.I also verified how the backend logic, database, and frontend components work together
+
+Verification evidence:
+  - Backend protection needs and actionable issues tests: 33 passed.
+  - Migration graph tests: 2 passed.
+  - Frontend protection needs and actionable issues tests: 37 passed.
+  - Backend Ruff checks passed, excluding the Windows-specific EXE002 warning.
+  - The database migration was successfully applied and verified.
+  - The features were manually tested through the client overview page.
+
+Corrections made to AI output:
+- Reviewed the existing database schema and adapted the migration and API endpoints to follow the project's architecture and advisor access restrictions
+- Refined the financial rules to prevent incorrect flags when financial information is missing
+- Changed the emergency fund calculation to use actual savings and monthly expenses from the financial snapshot
+- Identified and fixed test failures caused by integrating the new API services into the existing client overview page
+- Adjusted the protection needs form and cards to match the original UI mockup and existing components
+
