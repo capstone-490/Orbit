@@ -90,6 +90,23 @@ class SqlAlchemyCalendarConnectionRepository(
             .values(external_calendar_id=external_calendar_id)
         )
 
+    async def update_status(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        provider: CalendarProvider,
+        status: CalendarConnectionStatus,
+    ) -> None:
+        await self._session.execute(
+            update(ecc)
+            .where(
+                self._advisor_provider_where(
+                    organization_id, advisor_membership_id, provider
+                )
+            )
+            .values(status=status.value)
+        )
+
     async def delete_by_advisor(
         self,
         organization_id: UUID,

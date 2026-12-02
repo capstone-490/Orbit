@@ -89,7 +89,7 @@ def compute_urgency(
     tz: ZoneInfo,
     now: datetime | None = None,
 ) -> UrgencyState:
-    if status in ("completed", "cancelled", "Resolved"):
+    if status in ("completed", "cancelled", "failed"):
         return UrgencyState.RESOLVED
     if due_date is None:
         return UrgencyState.UPCOMING

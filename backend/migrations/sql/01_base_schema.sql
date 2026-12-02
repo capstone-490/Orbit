@@ -11,6 +11,16 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+CREATE OR REPLACE FUNCTION is_nonblank_text(val TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT length(btrim(
+        val,
+        E' \t\n\r\f\v\x1c\x1d\x1e\x1f'
+        || U&'\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'
+    )) > 0;
+$$;
+
 -- ============================================================================
 -- global platform feature flags
 -- ============================================================================
@@ -400,10 +410,29 @@ CREATE TABLE clients (
         REFERENCES advisor_profiles(organization_id, membership_id)
 );
 
+-- deduplicate active client emails within the same subscription
+CREATE UNIQUE INDEX uq_clients_subscription_email
+    ON clients (organization_id, subscription_id, lower(email))
+    WHERE deleted_at IS NULL AND email IS NOT NULL;
+
+-- optimized for listing active clients per subscription or advisor
+CREATE INDEX idx_clients_subscription_active
+    ON clients (organization_id, subscription_id, created_at DESC)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_clients_advisor_active
+    ON clients (organization_id, primary_advisor_membership_id)
+    WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_clients_updated_at
+    BEFORE UPDATE ON clients
+    FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
 CREATE TABLE client_financial_summaries (
-    client_id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
     subscription_id UUID NOT NULL,
+    client_id UUID NOT NULL,
     annual_income NUMERIC(14, 2)
         CHECK (annual_income IS NULL OR annual_income >= 0),
     risk_tolerance TEXT
@@ -412,15 +441,21 @@ CREATE TABLE client_financial_summaries (
         )),
     target_retirement_age SMALLINT
         CHECK (target_retirement_age IS NULL OR target_retirement_age BETWEEN 0 AND 130),
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    status TEXT NOT NULL DEFAULT 'active' 
+        CHECK (status IN ('active', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_client_financial_summaries_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id, client_id)
         REFERENCES clients(organization_id, subscription_id, id)
 );
+
+CREATE UNIQUE INDEX uq_client_financial_summaries_client_active
+    ON client_financial_summaries (organization_id, subscription_id, client_id)
+    WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_client_financial_summaries_updated_at
 BEFORE UPDATE ON client_financial_summaries
@@ -428,20 +463,57 @@ FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
 CREATE TABLE client_financial_snapshots (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    client_id UUID NOT NULL,
     organization_id UUID NOT NULL,
     subscription_id UUID NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    client_id UUID NOT NULL,
+    version_number INTEGER NOT NULL
+        CONSTRAINT chk_client_financial_snapshots_version CHECK (version_number >= 1),
+    as_of_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    label TEXT,
+    -- Optional: snapshot summary metrics alongside cashflow/balance sheet
+    annual_income NUMERIC(14, 2)
+        CHECK (annual_income IS NULL OR annual_income >= 0),
+    risk_tolerance TEXT
+        CHECK (risk_tolerance IS NULL OR risk_tolerance IN ('conservative', 'moderate', 'aggressive')),
+    target_retirement_age SMALLINT
+        CHECK (target_retirement_age IS NULL OR target_retirement_age BETWEEN 0 AND 130),
+    created_by_membership_id UUID,
+    created_by_agent_id UUID,
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'finalized', 'deleted')),
+    finalized_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_financial_snapshots_single_creator
+        CHECK (num_nonnulls(created_by_membership_id, created_by_agent_id) = 1),
+    CONSTRAINT chk_client_financial_snapshots_finalized
+        CHECK ((status = 'finalized') = (finalized_at IS NOT NULL)),
     CONSTRAINT chk_client_financial_snapshots_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
-    CONSTRAINT uq_snapshots_tenant_client_id
-        UNIQUE (organization_id, subscription_id, client_id, id),
+    UNIQUE (organization_id, subscription_id, id),
+    UNIQUE (organization_id, subscription_id, client_id, id),
+    UNIQUE (organization_id, subscription_id, client_id, version_number),
     FOREIGN KEY (organization_id, subscription_id, client_id)
-        REFERENCES clients(organization_id, subscription_id, id)
+        REFERENCES clients(organization_id, subscription_id, id),
+    FOREIGN KEY (organization_id, created_by_membership_id)
+        REFERENCES memberships(organization_id, id),
+    FOREIGN KEY (organization_id, created_by_agent_id)
+        REFERENCES agents(organization_id, id)
 );
+
+-- At most one active editable draft per client at a time
+CREATE UNIQUE INDEX uq_client_financial_snapshots_one_draft
+    ON client_financial_snapshots (organization_id, subscription_id, client_id)
+    WHERE status = 'draft';
+
+CREATE INDEX idx_client_financial_snapshots_history
+    ON client_financial_snapshots (organization_id, subscription_id, client_id, as_of_date DESC, version_number DESC)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_client_financial_snapshots_client_active
+    ON client_financial_snapshots (organization_id, subscription_id, client_id, created_at DESC)
+    WHERE deleted_at IS NULL;
 
 CREATE TRIGGER trg_client_financial_snapshots_updated_at
 BEFORE UPDATE ON client_financial_snapshots
@@ -454,29 +526,35 @@ CREATE TABLE client_expenses (
     subscription_id UUID NOT NULL,
     client_id UUID NOT NULL,
     snapshot_id UUID NOT NULL,
-    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_expenses_description_nonblank
-        CHECK (length(btrim(description,
-            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
-            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
-            || U&'\2028\2029\202F\205F\3000')) > 0),
-    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    description TEXT NOT NULL
+        CONSTRAINT chk_client_expenses_description_not_empty
+        CHECK (is_nonblank_text(description) AND char_length(description) <= 120),
+    amount NUMERIC(14, 2) NOT NULL
+        CHECK (amount > 0),
     frequency TEXT NOT NULL
         CHECK (frequency IN ('weekly', 'monthly', 'annually')),
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_client_expenses_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
-    CONSTRAINT fk_client_expenses_snapshot
+    UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
-        REFERENCES client_financial_snapshots(
-            organization_id, subscription_id, client_id, id
-        )
+        REFERENCES client_financial_snapshots(organization_id, subscription_id, client_id, id)
 );
 
-CREATE INDEX idx_client_expenses_client_id
-    ON client_expenses(organization_id, subscription_id, client_id);
-CREATE INDEX idx_client_expenses_snapshot_id ON client_expenses(snapshot_id);
+CREATE INDEX idx_client_expenses_client_snapshot
+    ON client_expenses (organization_id, subscription_id, client_id, snapshot_id);
+
+CREATE INDEX idx_client_expenses_snapshot_active
+    ON client_expenses (organization_id, subscription_id, snapshot_id)
+    WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_client_expenses_updated_at
+    BEFORE UPDATE ON client_expenses
+    FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
 CREATE TABLE client_incomes (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -484,29 +562,36 @@ CREATE TABLE client_incomes (
     subscription_id UUID NOT NULL,
     client_id UUID NOT NULL,
     snapshot_id UUID NOT NULL,
-    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_incomes_description_nonblank
-        CHECK (length(btrim(description,
-            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
-            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
-            || U&'\2028\2029\202F\205F\3000')) > 0),
-    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    description TEXT NOT NULL
+        CONSTRAINT chk_client_incomes_description_not_empty
+        CHECK (is_nonblank_text(description) AND char_length(description) <= 120),
+    amount NUMERIC(14, 2) NOT NULL
+        CHECK (amount > 0),
     frequency TEXT NOT NULL
         CHECK (frequency IN ('weekly', 'monthly', 'annually')),
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_client_incomes_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
-    CONSTRAINT fk_client_incomes_snapshot
+    UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
-        REFERENCES client_financial_snapshots(
-            organization_id, subscription_id, client_id, id
-        )
+        REFERENCES client_financial_snapshots(organization_id, subscription_id, client_id, id)
 );
 
-CREATE INDEX idx_client_incomes_client_id
-    ON client_incomes(organization_id, subscription_id, client_id);
-CREATE INDEX idx_client_incomes_snapshot_id ON client_incomes(snapshot_id);
+CREATE INDEX idx_client_incomes_client_snapshot
+    ON client_incomes (organization_id, subscription_id, client_id, snapshot_id);
+
+CREATE INDEX idx_client_incomes_snapshot_active
+    ON client_incomes (organization_id, subscription_id, snapshot_id)
+    WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_client_incomes_updated_at
+    BEFORE UPDATE ON client_incomes
+    FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
 
 CREATE TABLE client_assets (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -514,27 +599,33 @@ CREATE TABLE client_assets (
     subscription_id UUID NOT NULL,
     client_id UUID NOT NULL,
     snapshot_id UUID NOT NULL,
-    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_assets_description_nonblank
-        CHECK (length(btrim(description,
-            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
-            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
-            || U&'\2028\2029\202F\205F\3000')) > 0),
-    value NUMERIC(14, 2) NOT NULL CHECK (value > 0),
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    description TEXT NOT NULL
+        CONSTRAINT chk_client_assets_description_not_empty
+        CHECK (is_nonblank_text(description) AND char_length(description) <= 120),
+    value NUMERIC(14, 2) NOT NULL
+        CHECK (value > 0),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_client_assets_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
-    CONSTRAINT fk_client_assets_snapshot
+    UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
-        REFERENCES client_financial_snapshots(
-            organization_id, subscription_id, client_id, id
-        )
+        REFERENCES client_financial_snapshots(organization_id, subscription_id, client_id, id)
 );
 
-CREATE INDEX idx_client_assets_client_id
-    ON client_assets(organization_id, subscription_id, client_id);
-CREATE INDEX idx_client_assets_snapshot_id ON client_assets(snapshot_id);
+CREATE INDEX idx_client_assets_client_snapshot
+    ON client_assets (organization_id, subscription_id, client_id, snapshot_id);
+
+CREATE INDEX idx_client_assets_snapshot_active
+    ON client_assets (organization_id, subscription_id, snapshot_id)
+    WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_client_assets_updated_at
+    BEFORE UPDATE ON client_assets
+    FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
 CREATE TABLE client_debts (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -542,46 +633,97 @@ CREATE TABLE client_debts (
     subscription_id UUID NOT NULL,
     client_id UUID NOT NULL,
     snapshot_id UUID NOT NULL,
-    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_debts_description_nonblank
-        CHECK (length(btrim(description,
-            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
-            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
-            || U&'\2028\2029\202F\205F\3000')) > 0),
-    balance NUMERIC(14, 2) NOT NULL CHECK (balance > 0),
-    interest_rate NUMERIC(5, 2) NOT NULL CHECK (interest_rate >= 0),
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    description TEXT NOT NULL
+        CONSTRAINT chk_client_debts_description_not_empty
+        CHECK (is_nonblank_text(description) AND char_length(description) <= 120),
+    balance NUMERIC(14, 2) NOT NULL
+        CHECK (balance > 0),
+    interest_rate NUMERIC(5, 2) NOT NULL
+        CHECK (interest_rate >= 0),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_client_debts_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
-    CONSTRAINT fk_client_debts_snapshot
+    UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
-        REFERENCES client_financial_snapshots(
-            organization_id, subscription_id, client_id, id
-        )
+        REFERENCES client_financial_snapshots(organization_id, subscription_id, client_id, id)
 );
 
-CREATE INDEX idx_client_debts_client_id
-    ON client_debts(organization_id, subscription_id, client_id);
-CREATE INDEX idx_client_debts_snapshot_id ON client_debts(snapshot_id);
+CREATE INDEX idx_client_debts_client_snapshot
+    ON client_debts (organization_id, subscription_id, client_id, snapshot_id);
 
--- deduplicate active client emails within the same subscription
-CREATE UNIQUE INDEX uq_clients_subscription_email
-ON clients (organization_id, subscription_id, lower(email))
-WHERE deleted_at IS NULL AND email IS NOT NULL;
+CREATE INDEX idx_client_debts_snapshot_active
+    ON client_debts (organization_id, subscription_id, snapshot_id)
+    WHERE deleted_at IS NULL;
 
--- optimized for listing active clients per subscription or advisor
-CREATE INDEX idx_clients_subscription_active
-ON clients (organization_id, subscription_id, created_at DESC)
-WHERE deleted_at IS NULL;
+CREATE TRIGGER trg_client_debts_updated_at
+    BEFORE UPDATE ON client_debts
+    FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
-CREATE INDEX idx_clients_advisor_active
-ON clients (organization_id, primary_advisor_membership_id)
-WHERE deleted_at IS NULL;
 
-CREATE TRIGGER trg_clients_updated_at
-BEFORE UPDATE ON clients
-FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+CREATE OR REPLACE FUNCTION prevent_finalized_snapshot_item_mutation()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_snapshot_id UUID := COALESCE(NEW.snapshot_id, OLD.snapshot_id);
+    v_status TEXT;
+BEGIN
+    SELECT status INTO v_status
+    FROM client_financial_snapshots
+    WHERE id = v_snapshot_id;
+
+    IF v_status = 'finalized' THEN
+        RAISE EXCEPTION 'Cannot % items on finalized snapshot %', TG_OP, v_snapshot_id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql;
+
+DO $$
+DECLARE
+    t TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY[
+        'client_expenses', 'client_incomes', 'client_assets', 'client_debts'
+    ] LOOP
+        EXECUTE format(
+            'DROP TRIGGER IF EXISTS %I ON %I',
+            'trg_' || t || '_prevent_finalized_mutation', t
+        );
+        EXECUTE format(
+            'CREATE TRIGGER %I
+             BEFORE INSERT OR UPDATE OR DELETE ON %I
+             FOR EACH ROW EXECUTE FUNCTION prevent_finalized_snapshot_item_mutation()',
+            'trg_' || t || '_prevent_finalized_mutation', t
+        );
+    END LOOP;
+END;
+$$;
+
+CREATE TABLE goal_types (
+    code TEXT PRIMARY KEY
+        CONSTRAINT chk_goal_types_code_format CHECK (code ~ '^[a-z0-9][a-z0-9_]{0,63}$'),
+    name TEXT NOT NULL,
+    duration TEXT NOT NULL
+        CHECK (duration IN ('short_term', 'medium_term', 'long_term')),
+    category TEXT NOT NULL
+);
+
+INSERT INTO goal_types (code, name, duration, category) VALUES
+    ('emergency_fund', 'Build Savings for Unexpected Expenses', 'short_term', 'Emergency Fund'),
+    ('debt_payoff', 'Pay Off Credit Cards / Debts', 'short_term', 'Debt Payoff'),
+    ('major_purchase', 'Make a Major Purchase', 'short_term', 'Cash Flow'),
+    ('buy_home', 'Buy a New Home', 'medium_term', 'Real Estate'),
+    ('mortgage_payoff', 'Reduce or Pay Off Mortgage', 'medium_term', 'Equity Goal'),
+    ('alternative_income', 'Alternative Income (Disability / Death Protection)', 'medium_term', 'Insurance'),
+    ('retirement', 'Build Retirement Wealth', 'long_term', 'Core Target'),
+    ('education', 'Education Funding', 'long_term', '529 College'),
+    ('aging_parents', 'Help Support Aging Parents', 'long_term', 'Family Trust'),
+    ('legacy_estate', 'Other Horizon Goals', 'long_term', 'Legacy / Estate')
+ON CONFLICT (code) DO NOTHING;
 
 CREATE TABLE goals (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -591,7 +733,8 @@ CREATE TABLE goals (
     name TEXT NOT NULL,
     duration TEXT
         CHECK (duration IS NULL OR duration IN ('short_term', 'medium_term', 'long_term')),
-    goal_type TEXT,
+    goal_type TEXT REFERENCES goal_types(code),
+    category TEXT,
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active', 'inactive', 'achieved', 'archived', 'deleted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -612,6 +755,7 @@ CREATE TRIGGER trg_goals_updated_at
 BEFORE UPDATE ON goals
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
+
 CREATE TABLE notes (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     organization_id UUID NOT NULL,
@@ -621,6 +765,7 @@ CREATE TABLE notes (
     content TEXT NOT NULL,
     author_membership_id UUID,
     author_agent_id UUID,
+    version INTEGER NOT NULL DEFAULT 1,
     deleted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -642,6 +787,52 @@ WHERE deleted_at IS NULL;
 CREATE TRIGGER trg_notes_updated_at
 BEFORE UPDATE ON notes
 FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
+
+CREATE TABLE note_history (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    note_id UUID NOT NULL,
+    version_number INTEGER NOT NULL
+        CONSTRAINT chk_note_history_version CHECK (version_number >= 1),
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    edited_by_membership_id UUID,
+    edited_by_agent_id UUID,
+    version_updated_at TIMESTAMPTZ NOT NULL,
+    archived_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_note_history_single_editor
+        CHECK (num_nonnulls(edited_by_membership_id, edited_by_agent_id) = 1),
+    UNIQUE (organization_id, subscription_id, id),
+    UNIQUE (organization_id, subscription_id, note_id, version_number),
+    FOREIGN KEY (organization_id, subscription_id, note_id)
+        REFERENCES notes(organization_id, subscription_id, id),
+    FOREIGN KEY (organization_id, edited_by_membership_id)
+        REFERENCES memberships(organization_id, id),
+    FOREIGN KEY (organization_id, edited_by_agent_id)
+        REFERENCES agents(organization_id, id)
+);
+
+CREATE INDEX idx_note_history_note_version
+    ON note_history (organization_id, subscription_id, note_id, version_number DESC);
+
+CREATE OR REPLACE FUNCTION prevent_note_history_mutation()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Note history records are immutable: % are prohibited', TG_OP
+        USING ERRCODE = '42501';
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER trg_note_history_immutable_stmt
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON note_history
+    FOR EACH STATEMENT EXECUTE FUNCTION prevent_note_history_mutation();
+
+CREATE TRIGGER trg_note_history_immutable_row
+    BEFORE UPDATE OR DELETE ON note_history
+    FOR EACH ROW EXECUTE FUNCTION prevent_note_history_mutation();
 
 CREATE TABLE folders (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -932,8 +1123,16 @@ CREATE TABLE tasks (
         CHECK ((task_status = 'completed') = (completed_at IS NOT NULL)),
     CONSTRAINT chk_tasks_single_assignee
         CHECK (num_nonnulls(assignee_membership_id, assignee_agent_id) <= 1),
-    CONSTRAINT chk_tasks_follow_up_requires_client_and_due
-        CHECK (task_type != 'follow_up' OR (client_id IS NOT NULL AND due_at IS NOT NULL)),
+    CONSTRAINT chk_tasks_follow_up_requires_fields
+    CHECK (
+        task_type != 'follow_up'
+        OR (
+            advisor_membership_id IS NOT NULL
+            AND client_id IS NOT NULL
+            AND onboarding_stage IS NOT NULL
+            AND due_at IS NOT NULL
+        )
+    ),
     UNIQUE (organization_id, subscription_id, id),
     FOREIGN KEY (organization_id, subscription_id)
         REFERENCES subscriptions(organization_id, id),
@@ -1118,6 +1317,7 @@ CREATE TABLE bookings (
     -- conflict-enforced interval including buffers: [start_at - buffer_before, end_at + buffer_after)
     reserved_range TSTZRANGE NOT NULL,
     prospect_timezone TEXT NOT NULL DEFAULT 'UTC',
+    reschedule_token_hash TEXT UNIQUE,
     meeting_topic TEXT,
     prospect_notes TEXT,
     hold_expires_at TIMESTAMPTZ,
@@ -1738,23 +1938,36 @@ ON audit_events (occurred_at DESC)
 WHERE organization_id IS NULL;
 
 CREATE OR REPLACE FUNCTION ensure_audit_events_partitions(months_ahead INT DEFAULT 12)
-RETURNS VOID LANGUAGE plpgsql AS $$
+RETURNS VOID
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
 DECLARE
     i INT;
     start_ts TIMESTAMPTZ;
     end_ts TIMESTAMPTZ;
     part_name TEXT;
+    r TEXT;
 BEGIN
     FOR i IN 0..months_ahead LOOP
         start_ts := date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
             + make_interval(months => i);
         end_ts := start_ts + INTERVAL '1 month';
         part_name := 'audit_events_' || to_char(start_ts AT TIME ZONE 'UTC', 'YYYY_MM');
+
         EXECUTE format(
-            'CREATE TABLE IF NOT EXISTS %I PARTITION OF audit_events
+            'CREATE TABLE IF NOT EXISTS public.%I PARTITION OF public.audit_events
              FOR VALUES FROM (%L) TO (%L)',
             part_name, start_ts, end_ts
         );
+
+        EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', part_name);
+
+        FOREACH r IN ARRAY ARRAY['orbit_app', 'orbit_test'] LOOP
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+                EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I', part_name, r);
+            END IF;
+        END LOOP;
     END LOOP;
 END;
 $$;
@@ -1778,7 +1991,8 @@ DECLARE
     v_changed_fields TEXT[] := '{}';
     v_redacted_keys CONSTANT TEXT[] := ARRAY[
         'cancel_token_hash', 'password_hash', 'token', 'token_hash',
-        'credentials', 'credentials_ciphertext', 'refresh_token', 'access_token'
+        'reschedule_token_hash', 'credentials', 'credentials_ciphertext',
+        'refresh_token', 'access_token'
     ];
     user_id TEXT;
     user_type TEXT;
@@ -1820,7 +2034,6 @@ BEGIN
     ELSIF TG_OP = 'UPDATE' THEN
         new_data := to_jsonb(NEW) - v_redacted_keys;
         old_data := to_jsonb(OLD) - v_redacted_keys;
-
         SELECT
             COALESCE(array_agg(n.key), '{}'),
             COALESCE(jsonb_object_agg(n.key, old_data -> n.key), '{}'::jsonb),
@@ -1844,7 +2057,7 @@ BEGIN
         v_resource_id := COALESCE(new_data ->> 'id', new_data ->> 'name');
         v_org_id := CASE
             WHEN TG_TABLE_NAME = 'organizations' THEN (new_data ->> 'id')::UUID
-            WHEN TG_TABLE_NAME IN ('identities', 'feature_flags') THEN NULL
+            WHEN TG_TABLE_NAME IN ('identities', 'feature_flags', 'feature_flag_overrides') THEN NULL
             ELSE COALESCE((new_data ->> 'organization_id')::UUID, current_tenant_org_id())
         END;
         v_sub_id := CASE
@@ -1855,7 +2068,7 @@ BEGIN
         v_resource_id := COALESCE(old_data ->> 'id', old_data ->> 'name');
         v_org_id := CASE
             WHEN TG_TABLE_NAME = 'organizations' THEN (old_data ->> 'id')::UUID
-            WHEN TG_TABLE_NAME IN ('identities', 'feature_flags') THEN NULL
+            WHEN TG_TABLE_NAME IN ('identities', 'feature_flags', 'feature_flag_overrides') THEN NULL
             ELSE COALESCE((old_data ->> 'organization_id')::UUID, current_tenant_org_id())
         END;
         v_sub_id := CASE
@@ -1882,13 +2095,20 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS trg_external_calendar_connections_audit_events ON external_calendar_connections;
+CREATE TRIGGER trg_external_calendar_connections_audit_events
+    AFTER INSERT OR UPDATE OR DELETE ON external_calendar_connections
+    FOR EACH ROW EXECUTE FUNCTION audit_trigger();
+
 DO $$
 DECLARE
     t TEXT;
     audited_tables TEXT[] := ARRAY[
-        'feature_flags', 'identities', 'organizations', 'memberships',
+        'feature_flags', 'feature_flag_overrides', 'identities', 'organizations', 'memberships',
         'advisor_profiles', 'staff_profiles', 'subscriptions', 'agents',
-        'clients', 'goals', 'notes', 'folders', 'documents',
+        'clients', 'client_financial_summaries', 'client_financial_snapshots',
+        'client_expenses', 'client_incomes', 'client_assets', 'client_debts',
+        'goals', 'notes', 'folders', 'documents',
         'meeting_types', 'meetings', 'tasks', 'public_booking_links', 
         'availability_rules', 'availability_overrides', 'public_prospects', 
         'bookings', 'groups', 'group_members', 'role_definitions', 
@@ -1925,7 +2145,7 @@ DECLARE
         'memberships', 'advisor_profiles', 'staff_profiles', 'external_calendar_connections',
         'subscriptions', 'agents', 'clients', 'client_financial_summaries',
         'client_financial_snapshots', 'client_expenses', 'client_incomes',
-        'client_assets', 'client_debts', 'goals', 'notes', 'folders', 'documents',
+        'client_assets', 'client_debts', 'goals', 'notes', 'note_history', 'folders', 'documents',
         'meeting_types', 'meetings', 'tasks', 'public_booking_links', 'availability_rules', 
         'availability_overrides', 'public_prospects', 'bookings', 'groups', 'group_members',
         'role_definitions', 'role_assignments', 'agent_delegations', 'approval_requests',

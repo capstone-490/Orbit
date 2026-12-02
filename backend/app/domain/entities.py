@@ -58,7 +58,7 @@ class AdvisorProfile:
     def __post_init__(self) -> None:
         self.display_name = self.display_name.strip()
         if not self.display_name:
-            raise ValueError("Advisor display_name cannot be empty.")
+            raise ValidationDomainError("Advisor display_name cannot be empty.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,17 +122,17 @@ class AvailabilityRule:
     def __post_init__(self) -> None:
         # make sure the day number is within the allowed range
         if not (0 <= self.day_of_week <= 6):
-            raise ValueError(
+            raise ValidationDomainError(
                 "Invalid day_of_week: must be between 0 (Sunday) and 6 (Saturday)."
             )
-
         # end time after start time
         if self.end_time <= self.start_time:
             raise InvalidTimeWindowError("end_time must be strictly after start_time.")
-
         # dont allow the rule to expire before it even starts
         if self.valid_until is not None and self.valid_until < self.valid_from:
-            raise ValueError("valid_until cannot be earlier than valid_from.")
+            raise ValidationDomainError(
+                "valid_until cannot be earlier than valid_from."
+            )
 
 
 @dataclass(slots=True)
@@ -150,7 +150,9 @@ class AvailabilityOverride:
     def __post_init__(self) -> None:
         # if marked available, a custom time range must be provided
         if self.is_available is True and self.custom_window is None:
-            raise ValueError("An available override must specify a custom_window.")
+            raise ValidationDomainError(
+                "An available override must specify a custom_window."
+            )
 
 
 @dataclass(slots=True)
@@ -248,11 +250,12 @@ class Booking:
 
         # require a token hash so the booking can be cancelled later
         if not cancel_token_hash:
-            raise ValueError("cancel_token_hash is required to confirm a booking.")
-
+            raise ValidationDomainError(
+                "cancel_token_hash is required to confirm a booking."
+            )
         # link the booking to a prospect or existing client
         if prospect_id is None and client_id is None:
-            raise ValueError(
+            raise ValidationDomainError(
                 "A confirmed booking requires at least a prospect_id or client_id."
             )
 
@@ -334,17 +337,18 @@ class Client:
     def __post_init__(self) -> None:
         self.display_name = self.display_name.strip()
         if not self.display_name:
-            raise ValueError("Client display_name cannot be empty.")
+            raise ValidationDomainError("Client display_name cannot be empty.")
         if self.email is not None:
             self.email = self.email.strip().lower() or None
         if self.date_of_birth is not None and (
-            self.date_of_birth < date(1900, 1, 1) or self.date_of_birth > date.today()
+            self.date_of_birth < date(1900, 1, 1)
+            or self.date_of_birth > date.today() + timedelta(days=1)
         ):
-            raise ValueError(
+            raise ValidationDomainError(
                 "Client date_of_birth must be between 1900-01-01 and today."
             )
         if (self.status == ClientStatus.DELETED) != (self.deleted_at is not None):
-            raise ValueError(
+            raise ValidationDomainError(
                 "Client status='deleted' requires deleted_at timestamp (and vice versa)."
             )
 
@@ -454,6 +458,7 @@ class Note:
     content: str
     author_membership_id: UUID | None = None
     author_agent_id: UUID | None = None
+    version: int = 1
     created_at: datetime | None = None
     updated_at: datetime | None = None
     deleted_at: datetime | None = None
@@ -591,10 +596,13 @@ class Task:
                 "Task cannot have both a human and agent assignee."
             )
         if self.task_type == TaskType.FOLLOW_UP and (
-            self.client_id is None or self.due_at is None
+            self.advisor_membership_id is None
+            or self.client_id is None
+            or self.onboarding_stage is None
+            or self.due_at is None
         ):
             raise ValidationDomainError(
-                "Follow-up tasks require both client_id and due_at."
+                "Follow-up tasks require advisor_membership_id, client_id, onboarding_stage, and due_at."
             )
         if (self.task_status == TaskStatus.COMPLETED) != (
             self.completed_at is not None

@@ -1,8 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
-import secrets
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import datetime
 from uuid import UUID, uuid7
 
 from sqlalchemy import RowMapping, and_, func, insert, literal, select, update
@@ -16,14 +15,11 @@ from app.infrastructure.repositories.helpers import (
     _is_unique_violation,
 )
 from app.infrastructure.tables import advisor_profiles_table as ap
-from app.infrastructure.tables import availability_rules_table as ar
 from app.infrastructure.tables import identities_table as i
 from app.infrastructure.tables import local_credentials_table as lc
-from app.infrastructure.tables import meeting_types_table as mt
 from app.infrastructure.tables import memberships_table as m
 from app.infrastructure.tables import organizations_table as o
 from app.infrastructure.tables import password_reset_tokens_table as prt
-from app.infrastructure.tables import public_booking_links_table as pbl
 from app.infrastructure.tables import subscriptions_table as s
 
 
@@ -47,7 +43,6 @@ class SqlAlchemyIdentityRepository(
         normalized_email = email.strip().lower()
         clean_name = display_name.strip()
         clean_org_name = organization_name.strip()
-
         try:
             await self._session.execute(
                 insert(i).values(
@@ -68,7 +63,6 @@ class SqlAlchemyIdentityRepository(
         await self._session.execute(
             insert(lc).values(identity_id=identity_id, password_hash=password_hash)
         )
-        # Deferred constraint trigger verifies default subscription exists before COMMIT.
         await self._session.execute(
             insert(o).values(
                 id=organization_id,
@@ -77,13 +71,12 @@ class SqlAlchemyIdentityRepository(
                 status="active",
             )
         )
-        # Lock RLS immediately to the newly created tenant before tenant-scoped inserts.
         await self._session.execute(
             select(
                 func.set_config("app.current_org_id", str(organization_id), True),
                 func.set_config("app.bypass_rls", "off", True),
-                func.set_config("app.actor_id", str(membership_id), True),
-                func.set_config("app.actor_type", "membership", True),
+                func.set_config("app.actor_id", str(identity_id), True),
+                func.set_config("app.actor_type", "platform", True),
             )
         )
         await self._session.execute(
@@ -114,63 +107,6 @@ class SqlAlchemyIdentityRepository(
                 booking_enabled=True,
             )
         )
-
-        # Provision default schedule so new advisors have bookable slots immediately.
-        default_meeting_type_id = uuid7()
-        await self._session.execute(
-            insert(mt).values(
-                id=default_meeting_type_id,
-                organization_id=organization_id,
-                subscription_id=subscription_id,
-                advisor_membership_id=membership_id,
-                slug="intro-consultation",
-                title="Introduction Meeting",
-                description="Initial consultation to discuss your financial goals.",
-                duration_minutes=45,
-                slot_interval_minutes=30,
-                buffer_before_minutes=0,
-                buffer_after_minutes=15,
-                minimum_notice_minutes=60,
-                max_days_in_advance=60,
-                meeting_mode="video",
-                is_active=True,
-            )
-        )
-        await self._session.execute(
-            insert(pbl).values(
-                id=uuid7(),
-                organization_id=organization_id,
-                subscription_id=subscription_id,
-                organizer_membership_id=membership_id,
-                advisor_membership_id=membership_id,
-                meeting_type_id=default_meeting_type_id,
-                public_token=secrets.token_urlsafe(16),
-                title=f"Book with {clean_name}",
-                is_active=True,
-                hold_ttl_seconds=300,
-                expires_at=datetime.now(UTC) + timedelta(days=365),
-            )
-        )
-        today = date.today()
-        await self._session.execute(
-            insert(ar).values(
-                [
-                    {
-                        "id": uuid7(),
-                        "organization_id": organization_id,
-                        "advisor_membership_id": membership_id,
-                        "day_of_week": dow,
-                        "start_time": time(8, 0),
-                        "end_time": time(17, 0),
-                        "timezone": timezone,
-                        "is_active": True,
-                        "valid_from": today,
-                    }
-                    for dow in range(1, 6)
-                ]
-            )
-        )
-
         return AdvisorSessionRecord(
             identity_id=identity_id,
             organization_id=organization_id,

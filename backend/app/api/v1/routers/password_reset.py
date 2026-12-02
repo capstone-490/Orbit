@@ -51,7 +51,7 @@ def forgot_password(payload: ForgotPasswordRequest):
             # Invalidate any earlier outstanding links for this advisor.
             cur.execute(
                 """
-                UPDATE password_reset_tokens
+                UPDATE t_password_reset_tokens
                 SET used_at = now()
                 WHERE advisor_id = %s AND used_at IS NULL
                 """,
@@ -63,7 +63,7 @@ def forgot_password(payload: ForgotPasswordRequest):
 
             cur.execute(
                 """
-                INSERT INTO password_reset_tokens (advisor_id, token_hash, expires_at)
+                INSERT INTO t_password_reset_tokens (advisor_id, token_hash, expires_at)
                 VALUES (%s, %s, %s)
                 """,
                 (advisor_id, _hash_token(token), expires_at),
@@ -95,7 +95,7 @@ def validate_reset_token(token: str):
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT 1 FROM password_reset_tokens
+            SELECT 1 FROM t_password_reset_tokens
             WHERE token_hash = %s AND used_at IS NULL AND expires_at > now()
             """,
             (_hash_token(token),),
@@ -118,7 +118,7 @@ def reset_password(payload: ResetPasswordRequest):
         # Atomically consume the token so it can only be used once.
         cur.execute(
             """
-            UPDATE password_reset_tokens
+            UPDATE t_password_reset_tokens
             SET used_at = now()
             WHERE token_hash = %s AND used_at IS NULL AND expires_at > now()
             RETURNING advisor_id

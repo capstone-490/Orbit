@@ -1,7 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 from app.dependencies.authentication import AuthPrincipal
@@ -11,7 +11,10 @@ from app.domain.enums import MeetingCompletionStatus, MeetingMode
 from app.domain.exceptions import ValidationDomainError
 from app.domain.structs import MeetingListItem, TimeWindow
 from app.domain.uow import AbstractUnitOfWork
+from app.observability.logging_config import get_logger
 from app.services.google_meet import GoogleMeetService
+
+logger = get_logger("app.services.meetings")
 
 
 class MeetingService:
@@ -73,10 +76,7 @@ class MeetingService:
                 actor_type=principal.actor_type,
             )
             meeting = await uow.meetings.get_by_id(
-                principal.organization_id,
-                principal.subscription_id,
-                meeting_id,
-                advisor_membership_id=principal.membership_id,
+                principal.organization_id, principal.subscription_id, meeting_id
             )
             return await self._authorizer.require_meeting_access(
                 actor_membership_id=principal.membership_id,
@@ -131,8 +131,6 @@ class MeetingService:
     ) -> Meeting:
         client_email: str | None = None
         client_name: str | None = None
-
-        # Verify client access before calling external Google APIs.
         if client_id is not None:
             async with self._uow as uow:
                 await uow.set_tenant_context(
@@ -141,10 +139,7 @@ class MeetingService:
                     actor_type=principal.actor_type,
                 )
                 fetched_client = await uow.clients.get_by_id(
-                    principal.organization_id,
-                    principal.subscription_id,
-                    client_id,
-                    advisor_membership_id=principal.membership_id,
+                    principal.organization_id, principal.subscription_id, client_id
                 )
                 client = await self._authorizer.require_client_access(
                     actor_membership_id=principal.membership_id,
@@ -159,7 +154,6 @@ class MeetingService:
         meeting_code: str | None = None
         ext_cal_id: str | None = None
         ext_event_id: str | None = None
-
         if create_google_meet:
             if self._google_meet is None:
                 raise ValidationDomainError("Google Meet service is unavailable.")
@@ -197,22 +191,36 @@ class MeetingService:
             scheduled_window=scheduled_window,
             completion_status=MeetingCompletionStatus.SCHEDULED,
         )
-
-        async with self._uow as uow:
-            await uow.set_tenant_context(
-                principal.organization_id,
-                actor_id=principal.actor_id,
-                actor_type=principal.actor_type,
-            )
-            await uow.meetings.add(meeting)
-            await uow.outbox.enqueue_tuple_upserts(
-                organization_id=principal.organization_id,
-                aggregate_type="meeting",
-                aggregate_id=meeting.id,
-                tuples=self._meeting_tuples(meeting),
-            )
-            await uow.commit()
-            return meeting
+        try:
+            async with self._uow as uow:
+                await uow.set_tenant_context(
+                    principal.organization_id,
+                    actor_id=principal.actor_id,
+                    actor_type=principal.actor_type,
+                )
+                await uow.meetings.add(meeting)
+                await uow.outbox.enqueue_tuple_upserts(
+                    organization_id=principal.organization_id,
+                    aggregate_type="meeting",
+                    aggregate_id=meeting.id,
+                    tuples=self._meeting_tuples(meeting),
+                )
+                await uow.commit()
+                return meeting
+        except Exception:
+            if self._google_meet is not None and ext_cal_id and ext_event_id:
+                try:
+                    await self._google_meet.delete_calendar_event(
+                        principal,
+                        external_calendar_id=ext_cal_id,
+                        external_event_id=ext_event_id,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Failed to clean up orphaned Google Calendar event %s after DB error",
+                        ext_event_id,
+                    )
+            raise
 
     async def reschedule_meeting(
         self,
@@ -232,7 +240,6 @@ class MeetingService:
                 principal.organization_id,
                 principal.subscription_id,
                 meeting_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             meeting = await self._authorizer.require_meeting_access(
@@ -243,8 +250,32 @@ class MeetingService:
             )
             meeting.reschedule(new_window=new_window, now=now)
             await uow.meetings.save(meeting)
+            await uow.bookings.sync_from_internal_meeting_reschedule(
+                organization_id=principal.organization_id,
+                subscription_id=principal.subscription_id,
+                internal_meeting_id=meeting.id,
+                new_slot=new_window,
+            )
             await uow.commit()
-            return meeting
+
+        if (
+            self._google_meet is not None
+            and meeting.external_calendar_id
+            and meeting.external_event_id
+        ):
+            try:
+                await self._google_meet.update_calendar_event(
+                    principal,
+                    external_calendar_id=meeting.external_calendar_id,
+                    external_event_id=meeting.external_event_id,
+                    window=new_window,
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to sync rescheduled Google event %s",
+                    meeting.external_event_id,
+                )
+        return meeting
 
     async def update_completion_status(
         self,
@@ -252,7 +283,9 @@ class MeetingService:
         *,
         meeting_id: UUID,
         completion_status: MeetingCompletionStatus,
+        now: datetime | None = None,
     ) -> Meeting:
+        effective_now = now or datetime.now(UTC)
         async with self._uow as uow:
             await uow.set_tenant_context(
                 principal.organization_id,
@@ -263,7 +296,6 @@ class MeetingService:
                 principal.organization_id,
                 principal.subscription_id,
                 meeting_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             meeting = await self._authorizer.require_meeting_access(
@@ -278,15 +310,36 @@ class MeetingService:
                 meeting.completion_status = completion_status
             meeting.__post_init__()
             await uow.meetings.save(meeting)
+            if completion_status == MeetingCompletionStatus.CANCELLED:
+                await uow.bookings.cancel_by_internal_meeting(
+                    organization_id=principal.organization_id,
+                    subscription_id=principal.subscription_id,
+                    internal_meeting_id=meeting.id,
+                    now=effective_now,
+                )
             await uow.commit()
-            return meeting
+
+        if (
+            completion_status == MeetingCompletionStatus.CANCELLED
+            and self._google_meet is not None
+            and meeting.external_calendar_id
+            and meeting.external_event_id
+        ):
+            try:
+                await self._google_meet.delete_calendar_event(
+                    principal,
+                    external_calendar_id=meeting.external_calendar_id,
+                    external_event_id=meeting.external_event_id,
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to delete cancelled Google event %s",
+                    meeting.external_event_id,
+                )
+        return meeting
 
     async def delete_meeting(
-        self,
-        principal: AuthPrincipal,
-        *,
-        meeting_id: UUID,
-        now: datetime,
+        self, principal: AuthPrincipal, *, meeting_id: UUID, now: datetime
     ) -> None:
         async with self._uow as uow:
             await uow.set_tenant_context(
@@ -298,7 +351,6 @@ class MeetingService:
                 principal.organization_id,
                 principal.subscription_id,
                 meeting_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             meeting = await self._authorizer.require_meeting_access(
@@ -309,6 +361,13 @@ class MeetingService:
             )
             meeting.soft_delete(now=now)
             await uow.meetings.save(meeting)
+            await uow.bookings.cancel_by_internal_meeting(
+                organization_id=principal.organization_id,
+                subscription_id=principal.subscription_id,
+                internal_meeting_id=meeting.id,
+                now=now,
+                reason="Meeting deleted by advisor",
+            )
             await uow.outbox.enqueue_tuple_revocations(
                 organization_id=principal.organization_id,
                 aggregate_type="meeting",
@@ -316,6 +375,23 @@ class MeetingService:
                 tuples=self._meeting_tuples(meeting),
             )
             await uow.commit()
+
+        if (
+            self._google_meet is not None
+            and meeting.external_calendar_id
+            and meeting.external_event_id
+        ):
+            try:
+                await self._google_meet.delete_calendar_event(
+                    principal,
+                    external_calendar_id=meeting.external_calendar_id,
+                    external_event_id=meeting.external_event_id,
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to delete Google event %s for deleted meeting",
+                    meeting.external_event_id,
+                )
 
     @staticmethod
     def _meeting_tuples(meeting: Meeting) -> list[AuthzTupleSpec]:

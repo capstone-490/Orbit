@@ -114,11 +114,13 @@ async def update_meeting_status(
     payload: MeetingStatusUpdateRequest,
     principal: AuthPrincipal = Depends(get_current_principal),
     service: MeetingService = Depends(get_meeting_service),
+    now: datetime = Depends(get_clock),
 ) -> MeetingResponse:
     meeting = await service.update_completion_status(
         principal,
         meeting_id=meeting_id,
         completion_status=payload.completion_status,
+        now=now,
     )
     return MeetingResponse.model_validate(meeting)
 

@@ -23,6 +23,7 @@ class NoteResponse(ResponseSchema):
     client_id: UUID
     title: str
     content: str
+    version: int
     author_membership_id: UUID | None
     author_agent_id: UUID | None
     created_at: datetime | None

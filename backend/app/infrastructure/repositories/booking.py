@@ -7,9 +7,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID, uuid7
 
-from sqlalchemy import RowMapping, func, insert, select, update
+from sqlalchemy import RowMapping, and_, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 
@@ -17,7 +18,7 @@ from app.domain.entities import Booking, MeetingType
 from app.domain.enums import BookingStatus
 from app.domain.exceptions import HoldExpiredError, SlotOverlapConflictError
 from app.domain.repositories import AbstractBookingRepository
-from app.domain.structs import TimeWindow
+from app.domain.structs import BufferConfig, TimeWindow
 from app.infrastructure.repositories.helpers import (
     BaseSqlAlchemyRepository,
     _from_pg_tstzrange,
@@ -27,9 +28,9 @@ from app.infrastructure.repositories.helpers import (
 )
 from app.infrastructure.tables import bookings_table as b
 from app.infrastructure.tables import clients_table as c
+from app.infrastructure.tables import meeting_types_table as mt
 from app.infrastructure.tables import meetings_table as m
 from app.infrastructure.tables import public_prospects_table as pp
-from app.infrastructure.tables import tasks_table as t
 
 
 class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepository):
@@ -122,23 +123,6 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
                         )
                     )
                 )
-                if booking.meeting_topic:
-                    await self._session.execute(
-                        update(t)
-                        .where(
-                            t.c.organization_id == booking.organization_id,
-                            t.c.subscription_id == booking.subscription_id,
-                            t.c.meeting_id == booking.internal_meeting_id,
-                            t.c.description.like("%Topic: General Consultation.%"),
-                        )
-                        .values(
-                            description=func.replace(
-                                t.c.description,
-                                "Topic: General Consultation.",
-                                f"Topic: {booking.meeting_topic}.",
-                            )
-                        )
-                    )
         except DBAPIError as exc:
             if _is_exclusion_violation(exc):
                 raise SlotOverlapConflictError(
@@ -231,6 +215,7 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
         meeting_type: MeetingType,
         prospect_full_name: str,
         prospect_email: str,
+        now: datetime,
     ) -> UUID:
         meeting_id = uuid7()
         try:
@@ -258,7 +243,7 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
                         b, booking.organization_id, booking.subscription_id, booking.id
                     ),
                     b.c.status == BookingStatus.HELD.value,
-                    b.c.hold_expires_at > func.now(),
+                    b.c.hold_expires_at > now,
                 )
                 .values(internal_meeting_id=meeting_id)
                 .returning(b.c.id)
@@ -313,6 +298,94 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
                     "Rescheduled slot overlaps with an existing internal meeting."
                 ) from exc
             raise
+
+    async def sync_from_internal_meeting_reschedule(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        internal_meeting_id: UUID,
+        new_slot: TimeWindow,
+    ) -> None:
+        row = await self._first(
+            select(
+                b.c.id,
+                mt.c.buffer_before_minutes,
+                mt.c.buffer_after_minutes,
+            )
+            .join(
+                mt,
+                and_(
+                    mt.c.organization_id == b.c.organization_id,
+                    mt.c.subscription_id == b.c.subscription_id,
+                    mt.c.id == b.c.meeting_type_id,
+                ),
+            )
+            .where(
+                b.c.organization_id == organization_id,
+                b.c.subscription_id == subscription_id,
+                b.c.internal_meeting_id == internal_meeting_id,
+                b.c.status.in_(
+                    (BookingStatus.HELD.value, BookingStatus.CONFIRMED.value)
+                ),
+            )
+            .with_for_update(of=b)
+        )
+        if row is None:
+            return
+        buffers = BufferConfig(
+            before_minutes=int(row["buffer_before_minutes"]),
+            after_minutes=int(row["buffer_after_minutes"]),
+        )
+        reserved_window = buffers.expand(new_slot)
+        try:
+            await self._session.execute(
+                update(b)
+                .where(
+                    subscription_pk_where(
+                        b, organization_id, subscription_id, row["id"]
+                    )
+                )
+                .values(
+                    slot_range=_to_pg_tstzrange(new_slot),
+                    reserved_range=_to_pg_tstzrange(reserved_window),
+                    version=b.c.version + 1,
+                )
+            )
+        except DBAPIError as exc:
+            if _is_exclusion_violation(exc):
+                raise SlotOverlapConflictError(
+                    "The rescheduled meeting conflicts with another booking."
+                ) from exc
+            raise
+
+    async def cancel_by_internal_meeting(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        internal_meeting_id: UUID,
+        now: datetime,
+        reason: str = "Cancelled by advisor",
+    ) -> None:
+        await self._session.execute(
+            update(b)
+            .where(
+                b.c.organization_id == organization_id,
+                b.c.subscription_id == subscription_id,
+                b.c.internal_meeting_id == internal_meeting_id,
+                b.c.status.in_(
+                    (BookingStatus.HELD.value, BookingStatus.CONFIRMED.value)
+                ),
+            )
+            .values(
+                status=BookingStatus.CANCELLED.value,
+                hold_expires_at=None,
+                cancelled_at=now,
+                cancellation_reason=func.coalesce(b.c.cancellation_reason, reason),
+                version=b.c.version + 1,
+            )
+        )
 
     async def cancel_internal_meeting(
         self,
