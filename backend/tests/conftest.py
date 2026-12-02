@@ -1,4 +1,5 @@
 # No substantial AI-generated code
+
 pytest_plugins = [
     "tests.fixtures.database",
     "tests.fixtures.auth",

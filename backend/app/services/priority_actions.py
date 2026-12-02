@@ -1,5 +1,4 @@
 # Substantial AI assistance used; verified with backend unit tests.
-# 50% or more AI-generated code
 """Ranking rules for the advisor dashboard's priority actions.
 
 The criteria are documented in docs/priority-actions.md. Keep the two in sync.
