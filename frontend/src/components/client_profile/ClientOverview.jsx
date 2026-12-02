@@ -1,8 +1,17 @@
 import { useEffect, useState } from 'react'
-import { FiCreditCard } from 'react-icons/fi'
+import { getActionableIssues } from '../../services/ActionableIssuesApi'
 import { createClientGoals, deleteClientGoal, getClientGoals } from '../../services/GoalsApi'
+import {
+  createProtectionNeeds,
+  deleteProtectionNeed,
+  getProtectionNeeds,
+  updateProtectionNeed,
+} from '../../services/ProtectionApi'
+import ActionableIssuesCard from './ActionableIssuesCard'
 import GoalsCard from './GoalsCard'
 import GoalsForm from './GoalsForm'
+import ProtectionCard from './ProtectionCard'
+import ProtectionForm from './ProtectionForm'
 import '../../styles/Clients.css'
 
 function ClientOverview({ client }) {
@@ -10,6 +19,16 @@ function ClientOverview({ client }) {
   const [goalsLoading, setGoalsLoading] = useState(true)
   const [goalsError, setGoalsError] = useState('')
   const [isGoalsFormOpen, setIsGoalsFormOpen] = useState(false)
+
+  const [protectionNeeds, setProtectionNeeds] = useState([])
+  const [protectionLoading, setProtectionLoading] = useState(true)
+  const [protectionError, setProtectionError] = useState('')
+  const [isProtectionFormOpen, setIsProtectionFormOpen] = useState(false)
+  const [editingProtection, setEditingProtection] = useState(null)
+
+  const [actionableIssues, setActionableIssues] = useState([])
+  const [issuesLoading, setIssuesLoading] = useState(true)
+  const [issuesError, setIssuesError] = useState('')
 
   const clientId = client.id
 
@@ -45,6 +64,72 @@ function ClientOverview({ client }) {
     }
   }, [clientId])
 
+  useEffect(() => {
+    let active = true
+
+    async function loadProtectionNeeds() {
+      setProtectionLoading(true)
+      setProtectionError('')
+      setProtectionNeeds([])
+      setIsProtectionFormOpen(false)
+      setEditingProtection(null)
+
+      try {
+        const data = await getProtectionNeeds(clientId)
+
+        if (active) {
+          setProtectionNeeds(data)
+        }
+      } catch (error) {
+        if (active) {
+          setProtectionError(error.message)
+        }
+      } finally {
+        if (active) {
+          setProtectionLoading(false)
+        }
+      }
+    }
+
+    void loadProtectionNeeds()
+
+    return () => {
+      active = false
+    }
+  }, [clientId])
+
+  useEffect(() => {
+    let active = true
+
+    async function loadActionableIssues() {
+      setIssuesLoading(true)
+      setIssuesError('')
+      setActionableIssues([])
+
+      try {
+        const data = await getActionableIssues(clientId)
+
+        if (active) {
+          setActionableIssues(data)
+        }
+      } catch (error) {
+        if (active) {
+          setIssuesError(error.message)
+        }
+      } finally {
+        if (active) {
+          setIssuesLoading(false)
+        }
+      }
+    }
+
+    void loadActionableIssues()
+
+    return () => {
+      active = false
+    }
+  }, [clientId])
+
   // Save selected financial goals
   const handleSaveGoals = async (selectedGoals) => {
     await createClientGoals(clientId, selectedGoals)
@@ -63,6 +148,43 @@ function ClientOverview({ client }) {
     setGoals(updatedGoals)
   }
 
+  const handleAddProtection = () => {
+    setEditingProtection(null)
+    setIsProtectionFormOpen(true)
+  }
+
+  const handleEditProtection = (protectionNeed) => {
+    setEditingProtection(protectionNeed)
+    setIsProtectionFormOpen(true)
+  }
+
+  const handleCloseProtectionForm = () => {
+    setIsProtectionFormOpen(false)
+    setEditingProtection(null)
+  }
+
+  const handleSaveProtection = async (data) => {
+    if (editingProtection) {
+      const response = await updateProtectionNeed(clientId, editingProtection.id, data)
+
+      setProtectionNeeds((previous) =>
+        previous.map((need) =>
+          need.id === editingProtection.id ? response.protection_need : need,
+        ),
+      )
+    } else {
+      const response = await createProtectionNeeds(clientId, data)
+
+      setProtectionNeeds((previous) => [...previous, ...response.protection_needs])
+    }
+  }
+
+  const handleDeleteProtection = async (protectionId) => {
+    await deleteProtectionNeed(clientId, protectionId)
+
+    setProtectionNeeds((previous) => previous.filter((need) => need.id !== protectionId))
+  }
+
   const details = [
     ['Email', client.email],
     ['Phone number', client.phone_number],
@@ -71,6 +193,7 @@ function ClientOverview({ client }) {
     ['Occupation', client.occupation],
     ['Planning stage', client.timeline],
   ]
+
   const financialSummary = [
     [
       'Annual income',
@@ -86,6 +209,7 @@ function ClientOverview({ client }) {
   return (
     <>
       <h2 id="personal-information-title">Personal Information</h2>
+
       <dl className="client-profile-details">
         {details.map(([label, value]) => (
           <div className="client-profile-detail" key={label}>
@@ -94,8 +218,10 @@ function ClientOverview({ client }) {
           </div>
         ))}
       </dl>
+
       <section className="client-financial-summary" aria-labelledby="financial-summary-title">
         <h2 id="financial-summary-title">Financial summary</h2>
+
         <dl className="client-profile-details">
           {financialSummary.map(([label, value]) => (
             <div className="client-profile-detail" key={label}>
@@ -107,13 +233,14 @@ function ClientOverview({ client }) {
       </section>
 
       <div className="client-overview-grid">
-        {/* Financial Snapshot will be implemented separately. */}
-        <section className="financial-snapshot-card">
-          <div className="overview-section-header">
-            <FiCreditCard />
-            <h3>Financial Snapshot</h3>
-          </div>
-        </section>
+        <ProtectionCard
+          protectionNeeds={protectionNeeds}
+          loading={protectionLoading}
+          error={protectionError}
+          onAddDetails={handleAddProtection}
+          onEdit={handleEditProtection}
+          onDelete={handleDeleteProtection}
+        />
 
         <GoalsCard
           goals={goals}
@@ -123,6 +250,15 @@ function ClientOverview({ client }) {
           onDelete={handleDeleteGoal}
         />
       </div>
+
+      <div className="client-actionable-issues">
+        <ActionableIssuesCard
+          issues={actionableIssues}
+          loading={issuesLoading}
+          error={issuesError}
+        />
+      </div>
+
       {isGoalsFormOpen && (
         <GoalsForm
           goals={goals}
@@ -130,7 +266,16 @@ function ClientOverview({ client }) {
           onSave={handleSaveGoals}
         />
       )}
+
+      {isProtectionFormOpen && (
+        <ProtectionForm
+          protectionNeed={editingProtection}
+          onClose={handleCloseProtectionForm}
+          onSave={handleSaveProtection}
+        />
+      )}
     </>
   )
 }
+
 export default ClientOverview

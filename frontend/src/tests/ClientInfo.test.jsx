@@ -11,6 +11,17 @@ vi.mock('../services/GoalsApi', () => ({
   getGoalTypes: vi.fn().mockResolvedValue([]),
 }))
 
+vi.mock('../services/ProtectionApi', () => ({
+  getProtectionNeeds: vi.fn().mockResolvedValue([]),
+  createProtectionNeeds: vi.fn(),
+  updateProtectionNeed: vi.fn(),
+  deleteProtectionNeed: vi.fn(),
+}))
+
+vi.mock('../services/ActionableIssuesApi', () => ({
+  getActionableIssues: vi.fn().mockResolvedValue([]),
+}))
+
 const client = {
   id: 1,
   name: 'Alice Smith',
