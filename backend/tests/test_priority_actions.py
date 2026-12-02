@@ -1,4 +1,5 @@
 # Substantial AI assistance used; verified with backend unit tests.
+# 50% or more AI-generated code
 from datetime import date, timedelta
 from unittest.mock import MagicMock
 
@@ -11,6 +12,7 @@ from app.auth import get_current_advisor
 from app.main import app
 from app.services.ai_suggestions import get_suggestions
 from app.services.priority_actions import rank_priority_actions
+from tests.ai_fakes import gateway_for
 
 TODAY = date(2026, 11, 10)
 
@@ -138,7 +140,7 @@ def test_suggestions_disabled_without_provider():
 def test_suggestions_unavailable_when_provider_fails():
     provider = FakeProvider(error=TimeoutError("AI timed out"))
 
-    assert get_suggestions(ranked_sample(), provider) == {
+    assert get_suggestions(ranked_sample(), gateway_for(provider)) == {
         "status": "unavailable",
         "suggestions": [],
     }
@@ -154,7 +156,7 @@ def test_suggestions_drop_unknown_ids_and_blank_text():
         ]
     )
 
-    result = get_suggestions(ranked_sample(), provider)
+    result = get_suggestions(ranked_sample(), gateway_for(provider))
 
     assert result == {
         "status": "available",
@@ -165,7 +167,7 @@ def test_suggestions_drop_unknown_ids_and_blank_text():
 def test_suggestions_do_not_send_client_identity_to_ai():
     provider = FakeProvider()
 
-    get_suggestions(ranked_sample(), provider)
+    get_suggestions(ranked_sample(), gateway_for(provider))
 
     sent = provider.received[0]
     assert "client_name" not in sent
@@ -182,7 +184,10 @@ def test_suggestions_do_not_send_client_identity_to_ai():
 def test_suggestions_skip_ai_when_nothing_is_urgent():
     provider = FakeProvider(error=AssertionError("should not be called"))
 
-    assert get_suggestions([], provider) == {"status": "available", "suggestions": []}
+    assert get_suggestions([], gateway_for(provider)) == {
+        "status": "available",
+        "suggestions": [],
+    }
 
 
 # --------------------------------------------------------------------------
@@ -200,7 +205,7 @@ def mock_db(monkeypatch):
         priority_actions, "get_connection", lambda *args, **kwargs: conn
     )
     monkeypatch.setattr(priority_actions, "_today", lambda: TODAY)
-    monkeypatch.setattr(priority_actions, "get_ai_provider", lambda: None)
+    monkeypatch.setattr(priority_actions, "get_ai_gateway", lambda: None)
     app.dependency_overrides[get_current_advisor] = lambda: {"id": 2}
     yield cursor
     app.dependency_overrides.pop(get_current_advisor, None)
@@ -279,8 +284,8 @@ def test_suggestions_endpoint_survives_ai_failure(mock_db, client, monkeypatch):
     mock_db.fetchall.return_value = [make_follow_up(1, -1)]
     monkeypatch.setattr(
         priority_actions,
-        "get_ai_provider",
-        lambda: FakeProvider(error=RuntimeError("AI service down")),
+        "get_ai_gateway",
+        lambda: gateway_for(FakeProvider(error=RuntimeError("AI service down"))),
     )
 
     response = client.get("/priority-actions/suggestions")
@@ -293,8 +298,10 @@ def test_suggestions_endpoint_returns_ai_suggestions(mock_db, client, monkeypatc
     mock_db.fetchall.return_value = [make_follow_up(1, -1)]
     monkeypatch.setattr(
         priority_actions,
-        "get_ai_provider",
-        lambda: FakeProvider(result=[{"follow_up_id": 1, "text": "Call today."}]),
+        "get_ai_gateway",
+        lambda: gateway_for(
+            FakeProvider(result=[{"follow_up_id": 1, "text": "Call today."}])
+        ),
     )
 
     response = client.get("/priority-actions/suggestions")
@@ -380,8 +387,8 @@ def test_suggestions_endpoint_masks_and_restores_pii(mock_db, client, monkeypatc
 
     monkeypatch.setattr(
         priority_actions,
-        "get_ai_provider",
-        lambda: EchoProvider(),
+        "get_ai_gateway",
+        lambda: gateway_for(EchoProvider()),
     )
 
     response = client.get("/priority-actions/suggestions")
