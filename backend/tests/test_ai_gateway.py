@@ -153,6 +153,27 @@ def test_unmasked_personal_data_is_blocked_before_sending():
     assert provider.calls == []
 
 
+@pytest.mark.parametrize(
+    "leak",
+    ["alice@example.com", "514-555-1234", "SIN 046 454 286"],
+    ids=["email", "phone", "sin"],
+)
+def test_personal_data_in_the_system_prompt_is_blocked(leak, caplog):
+    provider = ScriptedProvider("ollama", "reply")
+
+    with caplog.at_level("WARNING"), pytest.raises(AIGatewayError):
+        make_gateway(provider).complete(
+            system_prompt=f"You are helping the client reachable at {leak}.",
+            payload=PAYLOAD,
+            masker=masker(),
+        )
+
+    assert provider.calls == []
+    blocked = [r for r in caplog.records if "AI request blocked" in r.getMessage()]
+    assert [r.role for r in blocked] == ["system"]
+    assert leak not in caplog.text
+
+
 def test_masking_failure_stops_the_request():
     class BrokenMasker:
         def mask(self, value):
@@ -526,6 +547,40 @@ def test_new_fallback_variables_win_over_legacy_names(gateway_env):
     (provider,) = build_ai_gateway().providers
 
     assert (provider.base_url, provider.model) == ("http://new/v1", "new-model")
+
+
+def test_legacy_api_key_is_never_sent_to_the_new_fallback_url(gateway_env):
+    gateway_env.setenv("AI_API_KEY", "legacy-key")
+    gateway_env.setenv("AI_FALLBACK_BASE_URL", "https://new-provider.example/v1")
+    gateway_env.setenv("AI_FALLBACK_MODEL", "new-model")
+
+    (provider,) = build_ai_gateway().providers
+
+    assert provider.base_url == "https://new-provider.example/v1"
+    assert provider.api_key == ""
+
+
+def test_new_fallback_api_key_is_never_sent_to_the_legacy_url(gateway_env):
+    gateway_env.setenv("AI_BASE_URL", "http://old/v1")
+    gateway_env.setenv("AI_MODEL", "old-model")
+    gateway_env.setenv("AI_FALLBACK_API_KEY", "new-key")
+
+    assert build_ai_gateway() is None
+
+
+def test_partial_new_fallback_group_does_not_borrow_legacy_values(gateway_env, caplog):
+    gateway_env.setenv("AI_BASE_URL", "http://old/v1")
+    gateway_env.setenv("AI_MODEL", "old-model")
+    gateway_env.setenv("AI_API_KEY", "legacy-key")
+    gateway_env.setenv("AI_FALLBACK_MODEL", "new-model")
+    gateway_env.setenv("AI_OLLAMA_BASE_URL", "http://ollama:11434")
+    gateway_env.setenv("AI_OLLAMA_MODEL", "llama3.2")
+
+    with caplog.at_level("WARNING"):
+        gateway = build_ai_gateway()
+
+    assert [provider.name for provider in gateway.providers] == ["ollama"]
+    assert "fallback provider is disabled" in caplog.text
 
 
 @pytest.mark.parametrize("value", ["abc", "", "0", "-3", "nan", "inf"])

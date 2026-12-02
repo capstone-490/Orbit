@@ -6,8 +6,10 @@ Every request to an AI model must go through ``AIGateway.complete``. The
 gateway guarantees three things:
 
 1. Masking is always applied. Callers must pass a masker; the payload is
-   masked before it is serialized, and a final PII check refuses to send
-   anything that still looks like an email, phone number or SIN.
+   masked before it is serialized, and a final PII check on every message
+   (system prompt and payload) refuses to send anything that still looks
+   like an email, phone number or SIN. Client data belongs in the payload,
+   never in the system prompt.
 2. Providers are tried in order. Ollama is the main provider and an
    OpenAI-compatible API is the fallback. Transient failures (timeouts,
    connection errors, 429 and 5xx responses) are retried before moving on.
@@ -205,14 +207,19 @@ class AIGateway:
 
         user_content = json.dumps(masker.mask(payload))
 
-        if PII_PATTERN.search(user_content):
-            logger.warning("AI request blocked: unmasked personal data detected")
-            raise AIGatewayError("Refusing to send an unmasked AI request.")
-
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
+
+        # Backstop on every message that leaves Orbit, not only the payload.
+        for message in messages:
+            if PII_PATTERN.search(message["content"]):
+                logger.warning(
+                    "AI request blocked: unmasked personal data detected",
+                    extra={"role": message["role"]},
+                )
+                raise AIGatewayError("Refusing to send an unmasked AI request.")
 
         for index, provider in enumerate(self.providers):
             if index > 0:
@@ -315,21 +322,36 @@ def max_retries_from_env() -> int:
     return min(max(retries, 0), MAX_RETRIES_LIMIT)
 
 
-def providers_from_env() -> list[ChatProvider]:
-    """Ollama first (if configured), then the OpenAI-compatible fallback.
+def _fallback_settings() -> tuple[str, str, str]:
+    """URL, model and key of the fallback, all read from ONE group.
 
-    The fallback reads AI_FALLBACK_*; the older AI_BASE_URL / AI_MODEL /
-    AI_API_KEY names are still accepted so existing .env files keep working.
+    If any AI_FALLBACK_* variable is set, only that group is used. Otherwise
+    the older AI_BASE_URL / AI_MODEL / AI_API_KEY group is used, so existing
+    .env files keep working. The groups are never mixed, so a key configured
+    for one server is never sent to another.
     """
+    url = _env("AI_FALLBACK_BASE_URL")
+    model = _env("AI_FALLBACK_MODEL")
+    key = _env("AI_FALLBACK_API_KEY")
+    if url or model or key:
+        if not (url and model):
+            logger.warning(
+                "AI_FALLBACK_BASE_URL and AI_FALLBACK_MODEL must both be set; "
+                "the fallback provider is disabled"
+            )
+        return url, model, key
+    return _env("AI_BASE_URL"), _env("AI_MODEL"), _env("AI_API_KEY")
+
+
+def providers_from_env() -> list[ChatProvider]:
+    """Ollama first (if configured), then the OpenAI-compatible fallback."""
     providers: list[ChatProvider] = []
 
     ollama_url, ollama_model = _env("AI_OLLAMA_BASE_URL"), _env("AI_OLLAMA_MODEL")
     if ollama_url and ollama_model:
         providers.append(OllamaProvider(ollama_url, ollama_model))
 
-    fallback_url = _env("AI_FALLBACK_BASE_URL") or _env("AI_BASE_URL")
-    fallback_model = _env("AI_FALLBACK_MODEL") or _env("AI_MODEL")
-    fallback_key = _env("AI_FALLBACK_API_KEY") or _env("AI_API_KEY")
+    fallback_url, fallback_model, fallback_key = _fallback_settings()
     if fallback_url and fallback_model:
         providers.append(
             OpenAICompatibleProvider(fallback_url, fallback_model, fallback_key)
