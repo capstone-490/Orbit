@@ -64,6 +64,7 @@ async def update_note(
     payload: NoteUpdateRequest,
     principal: AuthPrincipal = Depends(get_current_principal),
     service: NoteService = Depends(get_note_service),
+    now: datetime = Depends(get_clock),
 ) -> NoteResponse:
     sent = payload.model_fields_set
     note = await service.update_note(
@@ -71,6 +72,7 @@ async def update_note(
         note_id=note_id,
         title=payload.title if "title" in sent else None,
         content=payload.content if "content" in sent else None,
+        now=now,
     )
     return NoteResponse.model_validate(note)
 

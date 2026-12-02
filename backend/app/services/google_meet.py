@@ -264,6 +264,83 @@ class GoogleMeetService:
             calendar_link=event.get("htmlLink"),
         )
 
+    async def update_calendar_event(
+        self,
+        principal: AuthPrincipal,
+        *,
+        external_calendar_id: str,
+        external_event_id: str,
+        window: TimeWindow,
+    ) -> None:
+        creds, _ = await self._get_valid_credentials(principal)
+
+        def _patch_sync() -> None:
+            calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
+            calendar.events().patch(
+                calendarId=external_calendar_id,
+                eventId=external_event_id,
+                body={
+                    "start": {"dateTime": window.start_at.isoformat()},
+                    "end": {"dateTime": window.end_at.isoformat()},
+                },
+                sendUpdates="all",
+            ).execute()
+
+        try:
+            await asyncio.to_thread(_patch_sync)
+        except HttpError as exc:
+            if exc.resp.status in (404, 410):
+                logger.warning(
+                    "Google Calendar event %s already removed", external_event_id
+                )
+                return
+            logger.exception("Google Calendar event update failed")
+            raise ExternalIntegrationError(
+                "Could not update Google Calendar event."
+            ) from exc
+
+    async def delete_calendar_event(
+        self,
+        principal: AuthPrincipal,
+        *,
+        external_calendar_id: str,
+        external_event_id: str,
+    ) -> None:
+        creds, _ = await self._get_valid_credentials(principal)
+
+        def _delete_sync() -> None:
+            calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
+            calendar.events().delete(
+                calendarId=external_calendar_id,
+                eventId=external_event_id,
+                sendUpdates="all",
+            ).execute()
+
+        try:
+            await asyncio.to_thread(_delete_sync)
+        except HttpError as exc:
+            if exc.resp.status in (404, 410):
+                return
+            logger.exception("Google Calendar event deletion failed")
+            raise ExternalIntegrationError(
+                "Could not delete Google Calendar event."
+            ) from exc
+
+    async def _mark_needs_reconnect(self, principal: AuthPrincipal) -> None:
+        async with self._uow as uow:
+            await uow.set_tenant_context(
+                principal.organization_id,
+                actor_id=principal.actor_id,
+                actor_type=principal.actor_type,
+            )
+            await uow.calendar_connections.update_status(
+                principal.organization_id,
+                principal.membership_id,
+                CalendarProvider.GOOGLE,
+                CalendarConnectionStatus.NEEDS_RECONNECT,
+            )
+            await uow.commit()
+
     async def _load_connection(
         self, principal: AuthPrincipal
     ) -> ExternalCalendarConnection | None:
@@ -305,13 +382,17 @@ class GoogleMeetService:
         conn = await self._load_connection(principal)
         if conn is None:
             raise IntegrationNotConnectedError("Google account not connected.")
+        if conn.status != CalendarConnectionStatus.ACTIVE:
+            raise IntegrationNotConnectedError("Google account must be reconnected.")
         creds = self._decrypt_credentials(conn.credentials_ciphertext)
         if creds is None:
+            await self._mark_needs_reconnect(principal)
             raise IntegrationNotConnectedError("Google account must be reconnected.")
         if not creds.valid:
             try:
                 await asyncio.to_thread(creds.refresh, GoogleRequest())
             except RefreshError as exc:
+                await self._mark_needs_reconnect(principal)
                 raise IntegrationNotConnectedError(
                     "Google account must be reconnected."
                 ) from exc

@@ -1,6 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
+import hmac
 import os
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
@@ -64,7 +65,12 @@ async def google_oauth2callback(
         raise HTTPException(status_code=403, detail="Google authorization denied.")
     if error:
         raise HTTPException(status_code=400, detail="Google authorization failed.")
-    if not code or not state or not stored_state or state != stored_state:
+    if (
+        not code
+        or not state
+        or not stored_state
+        or not hmac.compare_digest(state, stored_state)
+    ):
         raise HTTPException(status_code=400, detail="Invalid OAuth state.")
 
     await service.complete_oauth_callback(

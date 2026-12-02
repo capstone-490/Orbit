@@ -149,6 +149,48 @@ def upgrade() -> None:
             ON SEQUENCES TO {role};
         """)
 
+        op.execute(f"""
+            REVOKE UPDATE, DELETE, TRUNCATE 
+            ON TABLE public.note_history FROM PUBLIC, {role};
+            
+            GRANT SELECT, INSERT 
+            ON TABLE public.note_history 
+            TO {role};
+        """)
+
+        op.execute(f"""
+            REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.goal_types FROM PUBLIC, {role};
+            GRANT SELECT ON TABLE public.goal_types TO {role};
+        """)
+
+        # Restrict partition maintenance function from non-owner roles
+        op.execute("""
+            REVOKE ALL ON FUNCTION public.ensure_audit_events_partitions(INT) FROM PUBLIC;
+        """)
+
+        # Revoke all direct privileges on existing audit_events child partitions
+        # App roles access audit data solely
+        # through the parent table so parent RLS and append-only grants always apply.
+        op.execute("""
+            DO $$
+            DECLARE
+                part REGCLASS;
+                role_name TEXT;
+            BEGIN
+                FOR part IN
+                    SELECT inhrelid::regclass
+                    FROM pg_inherits
+                    WHERE inhparent = 'public.audit_events'::regclass
+                LOOP
+                    EXECUTE format('REVOKE ALL ON TABLE %s FROM PUBLIC', part);
+                    FOREACH role_name IN ARRAY ARRAY['orbit_app', 'orbit_test'] LOOP
+                        EXECUTE format('REVOKE ALL ON TABLE %s FROM %I', part, role_name);
+                    END LOOP;
+                END LOOP;
+            END
+            $$;
+        """)
+
 
 def downgrade() -> None:
     # Do not DROP ROLE or DROP OWNED here.

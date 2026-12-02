@@ -148,14 +148,13 @@ def build_task_response(
     timezone_zi: ZoneInfo,
     now: datetime | None = None,
 ) -> TaskResponse:
-
-    urgency = compute_urgency(status=row[4], due_date=row[5], tz=timezone_zi, now=now)
-
+    normalized_status = "completed" if row[4] == "Resolved" else row[4]
+    urgency = compute_urgency(
+        status=normalized_status, due_date=row[5], tz=timezone_zi, now=now
+    )
     last_contact_date_user_zi = None
-
     if row[6] is not None:
         last_contact_date_user_zi = force_timezone_on_DB_return(row[6], timezone_zi)
-
     return TaskResponse(
         id=row[0],
         title=row[1],

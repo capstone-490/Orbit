@@ -52,4 +52,8 @@ async def verify_password_async(password: str, stored_hash: str) -> bool:
 
 
 # constant-time dummy hash used on unknown-email logins to prevent timing enumeration.
-DUMMY_PASSWORD_HASH = hash_password("orbit-dummy-constant-time-check-only")
+DUMMY_PASSWORD_HASH = (
+    f"pbkdf2_sha256${PASSWORD_HASH_ITERATIONS}"
+    f"${_encode(b'\x00' * 16)}"
+    f"${_encode(b'\x00' * 32)}"
+)

@@ -21,18 +21,18 @@ from googleapiclient.errors import HttpError
 from psycopg.errors import UniqueViolation
 from pydantic import AwareDatetime, BaseModel, EmailStr, Field
 
+from app.api.v1.booking_emails import (
+    notify_advisor_booking,
+    notify_advisor_rescheduled,
+    notify_client_rescheduled,
+    send_booking_confirmation,
+)
 from app.api.versions import APIVersion, api_prefix
 from app.auth import get_current_advisor
 from app.core.config import settings
 from app.core.security.token_cipher import InvalidToken, decrypt_token, encrypt_token
 from app.dependencies.db import get_connection
 from app.observability.logging_config import get_logger
-from app.services.booking_emails import (
-    notify_advisor_booking,
-    notify_advisor_rescheduled,
-    notify_client_rescheduled,
-    send_booking_confirmation,
-)
 
 logger = get_logger("google_meet_integration")
 

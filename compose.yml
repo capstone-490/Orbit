@@ -7,18 +7,23 @@ x-logging: &default-logging
     max-file: "5"
     compress: "true"
 
+x-backend-build: &backend-build
+  context: ./backend
+  dockerfile: Dockerfile
+  target: runtime
+
 services:
   db:
     image: postgres:19.0-alpine3.24
     restart: unless-stopped
+    shm_size: 256m
+    stop_grace_period: 30s
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"
     volumes:
-      - orbit_postgres19_data:/var/lib/postgresql
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
@@ -29,10 +34,7 @@ services:
     logging: *default-logging
 
   migration:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: runtime
+    build: *backend-build
     command:
       - sh
       - -c
@@ -44,7 +46,7 @@ services:
       - .env
     environment:
       DB_HOST: db
-      DB_PORT: 5432
+      DB_PORT: "5432"
     depends_on:
       db:
         condition: service_healthy
@@ -54,14 +56,12 @@ services:
     logging: *default-logging
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: runtime
+    build: *backend-build
     env_file:
       - .env
     environment:
       DB_HOST: db
+      DB_PORT: "5432"
       ENVIRONMENT: production
       DEBUG: "false"
       ENABLE_DEBUG_ROUTES: "false"
@@ -87,15 +87,15 @@ services:
     logging: *default-logging
 
   financial-deletion-worker:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: runtime
+    build: *backend-build
     command: ["python", "-m", "scripts.financial_deletion_worker"]
     env_file:
       - .env
     environment:
       DB_HOST: db
+      DB_PORT: "5432"
+      ENVIRONMENT: production
+      DEBUG: "false"
     depends_on:
       db:
         condition: service_healthy
@@ -105,6 +105,7 @@ services:
       - backend_net
     restart: unless-stopped
     init: true
+    stop_grace_period: 30s
     logging: *default-logging
 
   frontend:
@@ -133,5 +134,5 @@ networks:
     driver: bridge
 
 volumes:
-  orbit_postgres19_data:
-    name: orbit_postgres19_data
+  # project-scoped (auto-named orbit_postgres_data) to prevent cross-project collisions
+  postgres_data:

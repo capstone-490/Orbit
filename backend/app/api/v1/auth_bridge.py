@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import HTTPException
-from sqlalchemy.exc import SQLAlchemyError
+from psycopg import Error as PsycopgError
 
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
@@ -19,7 +19,7 @@ def _lookup_v1_email_by_id(advisor_id: int) -> str | None:
             )
             row = cur.fetchone()
             return str(row[0]).strip().lower() if row and row[0] else None
-    except SQLAlchemyError:
+    except PsycopgError:
         return None
 
 
@@ -32,7 +32,7 @@ def _lookup_v1_advisor_id_by_email(email: str) -> int | None:
             )
             row = cur.fetchone()
             return int(row[0]) if row and row[0] is not None else None
-    except SQLAlchemyError:
+    except PsycopgError:
         return None
 
 

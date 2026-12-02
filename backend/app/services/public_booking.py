@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
-from app.domain.entities import Booking, MeetingType, PublicBookingLink
+from app.domain.entities import AuthzTupleSpec, Booking, MeetingType, PublicBookingLink
 from app.domain.enums import BookingStatus
 from app.domain.exceptions import (
     BookingLinkInvalidError,
@@ -359,11 +359,10 @@ class PublicBookingService:
                 meeting_type=meeting_type,
                 prospect_full_name=full_name,
                 prospect_email=email,
+                now=now,
             )
-
             raw_cancel_token = secrets.token_urlsafe(32)
             token_hash = hash_cancel_token(raw_cancel_token)
-
             booking.confirm(
                 prospect_id=prospect_id,
                 client_id=client_id,
@@ -375,6 +374,55 @@ class PublicBookingService:
             )
             await uow.bookings.save(booking)
 
+            if client_id is not None:
+                await uow.outbox.enqueue_tuple_upserts(
+                    organization_id=link.organization_id,
+                    aggregate_type="client",
+                    aggregate_id=client_id,
+                    tuples=[
+                        AuthzTupleSpec(
+                            user_key=f"subscription:{link.subscription_id}",
+                            relation="subscription",
+                            object_key=f"client:{client_id}",
+                        ),
+                        AuthzTupleSpec(
+                            user_key=f"membership:{meeting_type.advisor_membership_id}",
+                            relation="primary_advisor",
+                            object_key=f"client:{client_id}",
+                        ),
+                    ],
+                )
+            meeting_tuples = [
+                AuthzTupleSpec(
+                    user_key=f"subscription:{link.subscription_id}",
+                    relation="subscription",
+                    object_key=f"meeting:{internal_meeting_id}",
+                ),
+                AuthzTupleSpec(
+                    user_key=f"membership:{meeting_type.advisor_membership_id}",
+                    relation="advisor",
+                    object_key=f"meeting:{internal_meeting_id}",
+                ),
+                AuthzTupleSpec(
+                    user_key=f"membership:{meeting_type.advisor_membership_id}",
+                    relation="organizer_membership",
+                    object_key=f"meeting:{internal_meeting_id}",
+                ),
+            ]
+            if client_id is not None:
+                meeting_tuples.append(
+                    AuthzTupleSpec(
+                        user_key=f"client:{client_id}",
+                        relation="client",
+                        object_key=f"meeting:{internal_meeting_id}",
+                    )
+                )
+            await uow.outbox.enqueue_tuple_upserts(
+                organization_id=link.organization_id,
+                aggregate_type="meeting",
+                aggregate_id=internal_meeting_id,
+                tuples=meeting_tuples,
+            )
             await uow.commit()
             return ConfirmedBookingResult(
                 booking=booking, cancel_token=raw_cancel_token
@@ -407,7 +455,12 @@ class PublicBookingService:
             booking = await uow.bookings.get_by_cancel_token_hash(
                 token_hash, for_update=True
             )
-            if booking is None or booking.organization_id != link.organization_id:
+            if (
+                booking is None
+                or booking.organization_id != link.organization_id
+                or booking.booking_link_id != link.id
+                or booking.meeting_type_id != meeting_type.id
+            ):
                 raise InvalidCancellationTokenError(
                     "Invalid or unknown management token."
                 )

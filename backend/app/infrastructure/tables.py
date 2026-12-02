@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Integer,
     MetaData,
+    Numeric,
     SmallInteger,
     String,
     Table,
@@ -17,7 +18,6 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB, TSTZRANGE, UUID
 
 metadata = MetaData()
-
 
 feature_flags_table = Table(
     "feature_flags",
@@ -93,7 +93,6 @@ organizations_table = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("deleted_at", DateTime(timezone=True)),
 )
-
 
 memberships_table = Table(
     "memberships",
@@ -202,6 +201,120 @@ clients_table = Table(
     Column("deleted_at", DateTime(timezone=True)),
 )
 
+client_financial_summaries_table = Table(
+    "client_financial_summaries",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("annual_income", Numeric(14, 2)),
+    Column("risk_tolerance", Text),
+    Column("target_retirement_age", SmallInteger),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
+client_financial_snapshots_table = Table(
+    "client_financial_snapshots",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("version_number", Integer, nullable=False),
+    Column("as_of_date", Date, nullable=False),
+    Column("label", Text),
+    Column("annual_income", Numeric(14, 2)),
+    Column("risk_tolerance", Text),
+    Column("target_retirement_age", SmallInteger),
+    Column("created_by_membership_id", UUID(as_uuid=True)),
+    Column("created_by_agent_id", UUID(as_uuid=True)),
+    Column("status", Text, nullable=False),
+    Column("finalized_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
+client_expenses_table = Table(
+    "client_expenses",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("snapshot_id", UUID(as_uuid=True), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("amount", Numeric(14, 2), nullable=False),
+    Column("frequency", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
+client_incomes_table = Table(
+    "client_incomes",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("snapshot_id", UUID(as_uuid=True), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("amount", Numeric(14, 2), nullable=False),
+    Column("frequency", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
+client_assets_table = Table(
+    "client_assets",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("snapshot_id", UUID(as_uuid=True), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("value", Numeric(14, 2), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
+client_debts_table = Table(
+    "client_debts",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("snapshot_id", UUID(as_uuid=True), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("balance", Numeric(14, 2), nullable=False),
+    Column("interest_rate", Numeric(5, 2), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
+goal_types_table = Table(
+    "goal_types",
+    metadata,
+    Column("code", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("duration", Text, nullable=False),
+    Column("category", Text, nullable=False),
+)
+
 goals_table = Table(
     "goals",
     metadata,
@@ -212,6 +325,7 @@ goals_table = Table(
     Column("name", Text, nullable=False),
     Column("duration", Text),
     Column("goal_type", Text),
+    Column("category", Text),
     Column("status", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
@@ -229,9 +343,26 @@ notes_table = Table(
     Column("content", Text, nullable=False),
     Column("author_membership_id", UUID(as_uuid=True)),
     Column("author_agent_id", UUID(as_uuid=True)),
+    Column("version", Integer, nullable=False),
     Column("deleted_at", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+note_history_table = Table(
+    "note_history",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("note_id", UUID(as_uuid=True), nullable=False),
+    Column("version_number", Integer, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("edited_by_membership_id", UUID(as_uuid=True)),
+    Column("edited_by_agent_id", UUID(as_uuid=True)),
+    Column("version_updated_at", DateTime(timezone=True), nullable=False),
+    Column("archived_at", DateTime(timezone=True), nullable=False),
 )
 
 folders_table = Table(
@@ -441,6 +572,7 @@ bookings_table = Table(
     Column("slot_range", TSTZRANGE, nullable=False),
     Column("reserved_range", TSTZRANGE, nullable=False),
     Column("prospect_timezone", Text, nullable=False),
+    Column("reschedule_token_hash", Text),
     Column("meeting_topic", Text),
     Column("prospect_notes", Text),
     Column("hold_expires_at", DateTime(timezone=True)),
@@ -529,8 +661,8 @@ agent_delegations_table = Table(
     Column("target_subscription_id", UUID(as_uuid=True), nullable=False),
     Column("target_resource_type", Text),
     Column("target_resource_id", UUID(as_uuid=True)),
-    Column("capabilities", Text, nullable=False),
-    Column("permitted_tools", Text, nullable=False),
+    Column("capabilities", ARRAY(Text), nullable=False),
+    Column("permitted_tools", ARRAY(Text), nullable=False),
     Column("status", Text, nullable=False),
     Column("granted_by_membership_id", UUID(as_uuid=True), nullable=False),
     Column("version", Integer, nullable=False),
@@ -608,6 +740,8 @@ audit_events_table = Table(
     Column("actor_type", Text, nullable=False),
     Column("actor_id", Text),
     Column("effective_subject_id", Text),
+    Column("delegation_id", UUID(as_uuid=True)),
+    Column("approval_request_id", UUID(as_uuid=True)),
     Column("event_source", Text, nullable=False),
     Column("action_type", Text, nullable=False),
     Column("resource_type", Text, nullable=False),

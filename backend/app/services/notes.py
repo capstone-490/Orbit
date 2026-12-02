@@ -1,7 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 from app.dependencies.authentication import AuthPrincipal
@@ -65,7 +65,6 @@ class NoteService:
                 principal.organization_id,
                 principal.subscription_id,
                 note_id,
-                advisor_membership_id=principal.membership_id,
             )
             note, client_advisor_id = found if found is not None else (None, None)
             return await self._authorizer.require_note_access(
@@ -128,7 +127,9 @@ class NoteService:
         note_id: UUID,
         title: str | None = None,
         content: str | None = None,
+        now: datetime | None = None,
     ) -> Note:
+        effective_now = now or datetime.now(UTC)
         async with self._uow as uow:
             await uow.set_tenant_context(
                 principal.organization_id,
@@ -139,7 +140,6 @@ class NoteService:
                 principal.organization_id,
                 principal.subscription_id,
                 note_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             fetched, client_advisor_id = found if found is not None else (None, None)
@@ -150,13 +150,33 @@ class NoteService:
                 client_advisor_membership_id=client_advisor_id,
                 relation="can_edit",
             )
+
+            prev_version = note.version
+            prev_title = note.title
+            prev_content = note.content
+            prev_updated_at = note.updated_at or note.created_at or effective_now
+
             if title is not None:
                 note.title = title
             if content is not None:
                 note.content = content
             note.__post_init__()
-            await uow.notes.save(note)
-            await uow.commit()
+
+            if note.title != prev_title or note.content != prev_content:
+                await uow.notes.archive_version(
+                    organization_id=note.organization_id,
+                    subscription_id=note.subscription_id,
+                    note_id=note.id,
+                    version_number=prev_version,
+                    title=prev_title,
+                    content=prev_content,
+                    edited_by_membership_id=principal.membership_id,
+                    edited_by_agent_id=None,
+                    version_updated_at=prev_updated_at,
+                )
+                note.version = prev_version + 1
+                await uow.notes.save(note)
+                await uow.commit()
             return note
 
     async def delete_note(
@@ -176,7 +196,6 @@ class NoteService:
                 principal.organization_id,
                 principal.subscription_id,
                 note_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             fetched, client_advisor_id = found if found is not None else (None, None)

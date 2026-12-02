@@ -2,8 +2,8 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from psycopg import Error as PsycopgError
 from pydantic import BaseModel, EmailStr
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.auth_bridge import lookup_v1_advisor_id
 from app.auth import create_access_token, get_current_advisor
@@ -29,7 +29,7 @@ def login(credentials: LoginRequest, response: Response):
                 (str(credentials.email),),
             )
             advisor = cur.fetchone()
-    except SQLAlchemyError as exc:
+    except PsycopgError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",

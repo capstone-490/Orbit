@@ -70,7 +70,7 @@ def register_routers(application: FastAPI) -> None:
                 "Debug routes cannot be enabled in staging or production"
             )
 
-        from app.api.v1.routers.debug import router as debug_router
+        from app.debug.router import router as debug_router
 
         application.include_router(debug_router)
         logger.warning("Debug routes enabled")

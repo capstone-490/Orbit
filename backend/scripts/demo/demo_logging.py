@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.v1.routers.debug import router as debug_router
+from app.debug.router import router as debug_router
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.observability.logging_config import configure_logging
 

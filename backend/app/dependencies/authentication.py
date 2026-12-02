@@ -83,14 +83,19 @@ def decode_access_token(token: str) -> AuthPrincipal:
 
 
 async def get_optional_principal(
+    authorization: str | None = Header(default=None),
     session_token: str | None = Cookie(
         default=None, alias=settings.V2_SESSION_COOKIE_NAME
     ),
 ) -> AuthPrincipal | None:
-    if not session_token:
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+    elif session_token:
+        token = session_token
+    else:
         return None
     try:
-        return decode_access_token(session_token)  # reuse your existing token decoder
+        return decode_access_token(token)
     except AuthenticationError:
         return None
 
@@ -114,13 +119,6 @@ def get_current_principal(
 get_current_advisor = get_current_principal
 
 
-def _secret() -> bytes:
-    secret = settings.ORBIT_AUTH_SECRET.encode()
-    if len(secret) < 32:
-        raise RuntimeError("ORBIT_AUTH_SECRET must contain at least 32 bytes")
-    return secret
-
-
 def _encode(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
 
@@ -131,3 +129,13 @@ def _decode(value: str) -> bytes:
 
 def _encode_json(value: Mapping[str, object]) -> str:
     return _encode(json.dumps(value, separators=(",", ":"), sort_keys=True).encode())
+
+
+def validate_auth_secret() -> bytes:
+    secret = settings.ORBIT_AUTH_SECRET.encode()
+    if len(secret) < 32:
+        raise RuntimeError("ORBIT_AUTH_SECRET must contain at least 32 bytes")
+    return secret
+
+
+_secret = validate_auth_secret
