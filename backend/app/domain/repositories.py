@@ -27,6 +27,7 @@ from app.domain.entities import (
     Task,
 )
 from app.domain.enums import (
+    CalendarConnectionStatus,
     CalendarProvider,
     MeetingCompletionStatus,
     TaskPriority,
@@ -266,8 +267,21 @@ class AbstractBookingRepository(ABC):
         meeting_type: MeetingType,
         prospect_full_name: str,
         prospect_email: str,
+        now: datetime,
     ) -> UUID:
-        """Creates the advisor's private meetings row and pre-meeting task."""
+        """Creates the advisor's private meetings row linked to the booking."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def sync_from_internal_meeting_reschedule(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        internal_meeting_id: UUID,
+        new_slot: TimeWindow,
+    ) -> None:
+        """Updates any linked HELD/CONFIRMED booking when an advisor reschedules a meeting."""
         raise NotImplementedError
 
     @abstractmethod
@@ -291,6 +305,19 @@ class AbstractBookingRepository(ABC):
         internal_meeting_id: UUID,
     ) -> None:
         """Sets meetings.status = cancelled, is_busy = false, and cancels pending agent tasks."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def cancel_by_internal_meeting(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        internal_meeting_id: UUID,
+        now: datetime,
+        reason: str = "Cancelled by advisor",
+    ) -> None:
+        """Cancels any linked HELD/CONFIRMED booking when an advisor cancels/deletes a meeting."""
         raise NotImplementedError
 
 
@@ -438,6 +465,23 @@ class AbstractNoteRepository(ABC):
     async def save(self, note: Note) -> None:
         raise NotImplementedError
 
+    @abstractmethod
+    async def archive_version(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        note_id: UUID,
+        version_number: int,
+        title: str,
+        content: str,
+        edited_by_membership_id: UUID | None,
+        edited_by_agent_id: UUID | None,
+        version_updated_at: datetime,
+    ) -> None:
+        """Appends an immutable version snapshot to note_history."""
+        raise NotImplementedError
+
 
 class AbstractMeetingRepository(ABC):
     @abstractmethod
@@ -550,6 +594,16 @@ class AbstractCalendarConnectionRepository(ABC):
         advisor_membership_id: UUID,
         provider: CalendarProvider,
         external_calendar_id: str,
+    ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_status(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        provider: CalendarProvider,
+        status: CalendarConnectionStatus,
     ) -> None:
         raise NotImplementedError
 

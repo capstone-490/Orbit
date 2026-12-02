@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
 from app.api.v2.schemas.base import RequestSchema, ResponseSchema
 from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus, TaskType
@@ -21,6 +21,22 @@ class TaskCreateRequest(RequestSchema):
     due_at: AwareDatetime | None = None
     task_status: TaskStatus = TaskStatus.TODO
     last_contacted_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_follow_up_fields(self) -> TaskCreateRequest:
+        if self.task_type == TaskType.FOLLOW_UP:
+            missing = [
+                name
+                for name, val in (
+                    ("client_id", self.client_id),
+                    ("onboarding_stage", self.onboarding_stage),
+                    ("due_at", self.due_at),
+                )
+                if val is None
+            ]
+            if missing:
+                raise ValueError(f"Follow-up tasks require: {', '.join(missing)}.")
+        return self
 
 
 class TaskUpdateRequest(RequestSchema):

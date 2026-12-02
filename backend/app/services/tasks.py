@@ -1,6 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, time, timedelta
 from uuid import UUID, uuid7
 
@@ -84,7 +85,6 @@ class TaskService:
                 principal.organization_id,
                 principal.subscription_id,
                 task_id,
-                advisor_membership_id=principal.membership_id,
             )
             return await self._authorizer.require_task_access(
                 actor_membership_id=principal.membership_id,
@@ -202,7 +202,6 @@ class TaskService:
                 principal.organization_id,
                 principal.subscription_id,
                 task_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             task = await self._authorizer.require_task_access(
@@ -252,7 +251,6 @@ class TaskService:
                 principal.organization_id,
                 principal.subscription_id,
                 task_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             task = await self._authorizer.require_task_access(
@@ -357,7 +355,9 @@ class TaskService:
                     "urgency_reason": action.urgency_reason,
                 }
             )
-        return get_suggestions(suggestion_inputs, get_ai_provider())
+        return await asyncio.to_thread(
+            get_suggestions, suggestion_inputs, get_ai_provider()
+        )
 
     @staticmethod
     def _task_tuples(task: Task) -> list[AuthzTupleSpec]:

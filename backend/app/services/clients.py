@@ -8,6 +8,7 @@ from app.dependencies.authentication import AuthPrincipal
 from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
 from app.domain.entities import AuthzTupleSpec, Client
 from app.domain.enums import ClientStatus, OnboardingStage
+from app.domain.exceptions import ValidationDomainError
 from app.domain.uow import AbstractUnitOfWork
 
 UNSET = object()
@@ -59,7 +60,6 @@ class ClientService:
                 principal.organization_id,
                 principal.subscription_id,
                 client_id,
-                advisor_membership_id=principal.membership_id,
             )
             return await self._authorizer.require_client_access(
                 actor_membership_id=principal.membership_id,
@@ -135,7 +135,6 @@ class ClientService:
                 principal.organization_id,
                 principal.subscription_id,
                 client_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             client = await self._authorizer.require_client_access(
@@ -161,7 +160,11 @@ class ClientService:
                 client.onboarding_stage = onboarding_stage  # type: ignore[assignment]
             if last_contacted_at is not UNSET:
                 client.last_contacted_at = last_contacted_at  # type: ignore[assignment]
-            if status is not None and status != ClientStatus.DELETED:
+            if status is not None:
+                if status == ClientStatus.DELETED:
+                    raise ValidationDomainError(
+                        "Cannot set status='deleted' via update; use DELETE /clients/{client_id}."
+                    )
                 client.status = status
 
             client.__post_init__()
@@ -186,7 +189,6 @@ class ClientService:
                 principal.organization_id,
                 principal.subscription_id,
                 client_id,
-                advisor_membership_id=principal.membership_id,
                 for_update=True,
             )
             client = await self._authorizer.require_client_access(

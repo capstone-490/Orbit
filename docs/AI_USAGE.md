@@ -81,7 +81,7 @@ This document specifies how AI tools, assistants, and generative models are util
   redaction, a UUID `x-request-id` per request, request logging (method, path,
   status code, duration), and safe 500 error handling.
 - Source files: `backend/app/logging_config.py`,
-  `backend/app/middleware/request_logging.py`, `backend/app/routers/debug.py`,
+  `backend/app/middleware/request_logging.py`, `backend/app/debug/router.py`,
   `backend/test/observability/test_structured_logging.py`, and
   `backend/demo/demo_logging.py`.
 - AI assistance: substantial assistance was used to implement the logger,

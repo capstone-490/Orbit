@@ -236,8 +236,14 @@ class FeatureFlagService:
         rollout_overrides = parse_rollout_overrides()
         bool_overrides = parse_env_overrides()
         if name in rollout_overrides:
+            async with self._uow as uow:
+                existing = await uow.feature_flags.get_by_name(name)
             record: FeatureFlagRecord | None = FeatureFlagRecord(
-                name=name, enabled=True, rollout_percent=rollout_overrides[name]
+                name=name,
+                enabled=True,
+                rollout_percent=rollout_overrides[name],
+                salt=existing.salt if existing is not None else "",
+                description=existing.description if existing is not None else None,
             )
             return evaluate_record(record, flag_name=name, subject_key=subject_key)
         if name in bool_overrides:
@@ -258,7 +264,6 @@ class FeatureFlagService:
                 if record is not None and record.enabled
                 else []
             )
-
         identity_map, org_map = _index_overrides(overrides)
         return evaluate_record(
             record,
