@@ -111,3 +111,19 @@ class ExternalIntegrationError(DomainError):
 
 class IntegrationNotConfiguredError(DomainError):
     """503 Service Unavailable: integration secrets or config missing on server."""
+
+
+class ProtectionNeedNotFoundError(ResourceNotFoundError):
+    """404 Not Found: protection need does not exist or is not accessible."""
+
+
+class FinancialSnapshotNotFoundError(ResourceNotFoundError):
+    """404 Not Found: financial snapshot does not exist or is not accessible."""
+
+
+class SnapshotFinalizedError(InvalidStateTransitionError):
+    """409 Conflict: finalized financial snapshots are immutable."""
+
+
+class DraftSnapshotAlreadyExistsError(ConflictError):
+    """409 Conflict: client already has an active draft financial snapshot."""

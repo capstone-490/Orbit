@@ -346,6 +346,7 @@ async def test_advisor_isolation_resources_returns_404(
             "client_id": client_id,
             "meeting_id": meeting_id,
             "priority": "high",
+            "onboarding_stage": "financial_plan",
             "due_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
         },
         headers=headers_a,

@@ -16,10 +16,14 @@ from app.infrastructure.repositories.calendar_connection import (
 )
 from app.infrastructure.repositories.client import SqlAlchemyClientRepository
 from app.infrastructure.repositories.feature_flag import SqlAlchemyFeatureFlagRepository
+from app.infrastructure.repositories.financial import SqlAlchemyFinancialRepository
 from app.infrastructure.repositories.identity import SqlAlchemyIdentityRepository
 from app.infrastructure.repositories.meeting import SqlAlchemyMeetingRepository
 from app.infrastructure.repositories.note import SqlAlchemyNoteRepository
 from app.infrastructure.repositories.outbox import SqlAlchemyOutboxRepository
+from app.infrastructure.repositories.protection_need import (
+    SqlAlchemyProtectionNeedRepository,
+)
 from app.infrastructure.repositories.schedule import SqlAlchemyScheduleRepository
 from app.infrastructure.repositories.task import SqlAlchemyTaskRepository
 
@@ -61,6 +65,9 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         self.notes = SqlAlchemyNoteRepository(self._session)
         self.outbox = SqlAlchemyOutboxRepository(self._session)
         self.tasks = SqlAlchemyTaskRepository(self._session)
+        self.financials = SqlAlchemyFinancialRepository(self._session)
+        self.protection_needs = SqlAlchemyProtectionNeedRepository(self._session)
+
         return self
 
     async def __aexit__(

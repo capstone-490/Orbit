@@ -10,7 +10,7 @@ import pytest
 from app.dependencies.authentication import AuthPrincipal
 from app.domain.entities import Client
 from app.domain.enums import ClientStatus, OnboardingStage
-from app.domain.exceptions import ResourceNotFoundError
+from app.domain.exceptions import ResourceNotFoundError, ValidationDomainError
 from app.services.clients import ClientService
 
 ORG_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -91,9 +91,7 @@ async def test_list_and_get_client_scope_to_principal(
     mock_uow.clients.list_by_subscription.assert_awaited_once_with(
         ORG_ID, SUB_ID, advisor_membership_id=MEM_ID, limit=20, offset=10
     )
-    mock_uow.clients.get_by_id.assert_awaited_once_with(
-        ORG_ID, SUB_ID, CLIENT_ID, advisor_membership_id=MEM_ID
-    )
+    mock_uow.clients.get_by_id.assert_awaited_once_with(ORG_ID, SUB_ID, CLIENT_ID)
     mock_uow.set_tenant_context.assert_awaited_with(
         ORG_ID, actor_id=MEM_ID, actor_type="membership"
     )
@@ -164,7 +162,7 @@ async def test_delete_client_soft_deletes_and_revokes_authz_tuples(
 
 
 @pytest.mark.asyncio
-async def test_update_client_explicit_none_clears_fields_and_ignores_deleted_status(
+async def test_update_client_explicit_none_clears_fields_and_rejects_deleted_status(
     service: ClientService,
     mock_uow: MagicMock,
 ):
@@ -176,13 +174,21 @@ async def test_update_client_explicit_none_clears_fields_and_ignores_deleted_sta
         client_id=CLIENT_ID,
         email=None,
         phone=None,
-        status=ClientStatus.DELETED,
     )
-
     assert client.email is None
     assert client.phone is None
-    assert client.status == ClientStatus.ACTIVE  # PATCH cannot soft-delete
+    assert client.status == ClientStatus.ACTIVE
     mock_uow.clients.save.assert_awaited_once_with(client)
+
+    with pytest.raises(ValidationDomainError, match="DELETE"):
+        await service.update_client(
+            PRINCIPAL,
+            client_id=CLIENT_ID,
+            status=ClientStatus.DELETED,
+        )
+    assert client.status == ClientStatus.ACTIVE
+    assert mock_uow.clients.save.await_count == 1
+    assert mock_uow.commit.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -215,9 +221,7 @@ async def test_update_client_invalid_data_raises_without_saving(
     mock_uow: MagicMock,
 ):
     mock_uow.clients.get_by_id.return_value = make_client()
-
-    with pytest.raises(ValueError, match="display_name"):
+    with pytest.raises(ValidationDomainError, match="display_name"):
         await service.update_client(PRINCIPAL, client_id=CLIENT_ID, display_name="   ")
-
     mock_uow.clients.save.assert_not_awaited()
     mock_uow.commit.assert_not_awaited()

@@ -562,6 +562,48 @@ def upgrade() -> None:
                 ON t_client_debts(client_id, id);
         """)
 
+    op.create_table(
+        "t_protection_needs",
+        sa.Column(
+            "id",
+            sa.BigInteger(),
+            sa.Identity(),
+            primary_key=True,
+        ),
+        sa.Column("client_id", sa.BigInteger(), nullable=False),
+        sa.Column("type", sa.Text(), nullable=False),
+        sa.Column("amount", sa.Numeric(14, 2), nullable=False),
+        sa.Column("secured", sa.Boolean(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["client_id"],
+            ["t_clients.id"],
+            name="fk_t_protection_needs_client",
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint(
+            "amount >= 0",
+            name="t_protection_needs_amount_check",
+        ),
+    )
+
+    op.create_index(
+        "idx_t_protection_needs_client_id",
+        "t_protection_needs",
+        ["client_id"],
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""

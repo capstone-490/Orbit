@@ -17,10 +17,12 @@ from app.domain.repositories import (
     AbstractCalendarConnectionRepository,
     AbstractClientRepository,
     AbstractFeatureFlagRepository,
+    AbstractFinancialRepository,
     AbstractIdentityRepository,
     AbstractMeetingRepository,
     AbstractNoteRepository,
     AbstractOutboxRepository,
+    AbstractProtectionNeedRepository,
     AbstractScheduleRepository,
     AbstractTaskRepository,
 )
@@ -42,6 +44,8 @@ class AbstractUnitOfWork(ABC):
     outbox: AbstractOutboxRepository
     schedules: AbstractScheduleRepository
     tasks: AbstractTaskRepository
+    financials: AbstractFinancialRepository
+    protection_needs: AbstractProtectionNeedRepository
 
     async def __aenter__(self) -> Self:
         """return this object when entering the async with block"""

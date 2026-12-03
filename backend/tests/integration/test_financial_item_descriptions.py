@@ -4,12 +4,6 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from scripts.synthetic.generator import generate
-from scripts.synthetic.writer import (
-    configure_transaction_context,
-    insert_synthetic_rows,
-)
-
 ITEMS = [
     ("client_expenses", "amount, frequency", "100, 'weekly'"),
     ("client_incomes", "amount, frequency", "100, 'weekly'"),
@@ -20,29 +14,87 @@ ITEMS = [
 BLANK_STRINGS = ("", " ", "\t\n\r", "\u00a0", "\u2003\u202f", "\x1c")
 
 
-async def setup_item(session, table, columns, values, description):
-    data = generate(7860, organizations=1, advisors_per_org=1, clients_per_advisor=1)
-    client = data["clients"][0]
-    params = {
-        "id": uuid4(),
-        "snapshot_id": uuid4(),
-        "organization_id": client["organization_id"],
-        "subscription_id": client["subscription_id"],
-        "client_id": client["id"],
-        "description": description,
-        "version": 1,
-        "creator_member_id": uuid4(),
-    }
-    await configure_transaction_context(session)
-    await insert_synthetic_rows(session, data)
+async def _seed_client_and_draft_snapshot(session) -> dict:
+    identity_id = uuid4()
+    org_id = uuid4()
+    sub_id = uuid4()
+    membership_id = uuid4()
+    client_id = uuid4()
+    snapshot_id = uuid4()
+
     await session.execute(
         text("""
-            INSERT INTO client_financial_snapshots
-                (id, organization_id, subscription_id, client_id, version_number, created_by_membership_id)
-            VALUES (:snapshot_id, :organization_id, :subscription_id, :client_id, :version_number, :created_by_membership_id)
-        """),
-        params,
+            SELECT
+                set_config('app.bypass_rls', 'on', true),
+                set_config('app.actor_type', 'system', true),
+                set_config('app.actor_id', 'test-financial-descriptions', true)
+        """)
     )
+    await session.execute(
+        text("""
+            INSERT INTO identities (id, issuer, subject, status)
+            VALUES (:id, 'local', :subject, 'active')
+        """),
+        {"id": identity_id, "subject": str(identity_id)},
+    )
+    await session.execute(
+        text("""
+            INSERT INTO organizations (id, name, owner_identity_id, status)
+            VALUES (:id, 'Test Org', :owner_id, 'active')
+        """),
+        {"id": org_id, "owner_id": identity_id},
+    )
+    await session.execute(
+        text("""
+            INSERT INTO subscriptions (id, organization_id, name, purpose, is_default, status)
+            VALUES (:id, :org_id, 'Default', 'default', TRUE, 'active')
+        """),
+        {"id": sub_id, "org_id": org_id},
+    )
+    await session.execute(
+        text("""
+            INSERT INTO memberships (id, organization_id, identity_id, status)
+            VALUES (:id, :org_id, :identity_id, 'active')
+        """),
+        {"id": membership_id, "org_id": org_id, "identity_id": identity_id},
+    )
+    await session.execute(
+        text("""
+            INSERT INTO clients (id, organization_id, subscription_id, display_name, status)
+            VALUES (:id, :org_id, :sub_id, 'Test Client', 'active')
+        """),
+        {"id": client_id, "org_id": org_id, "sub_id": sub_id},
+    )
+    await session.execute(
+        text("""
+            INSERT INTO client_financial_snapshots (
+                id, organization_id, subscription_id, client_id,
+                version_number, created_by_membership_id, status
+            )
+            VALUES (
+                :snapshot_id, :organization_id, :subscription_id, :client_id,
+                1, :membership_id, 'draft'
+            )
+        """),
+        {
+            "snapshot_id": snapshot_id,
+            "organization_id": org_id,
+            "subscription_id": sub_id,
+            "client_id": client_id,
+            "membership_id": membership_id,
+        },
+    )
+    return {
+        "organization_id": org_id,
+        "subscription_id": sub_id,
+        "client_id": client_id,
+        "snapshot_id": snapshot_id,
+    }
+
+
+async def setup_item(session, table, columns, values, description):
+    base = await _seed_client_and_draft_snapshot(session)
+    params = {**base, "id": uuid4(), "description": description}
     insert = text(f"""
         INSERT INTO {table}
             (id, organization_id, subscription_id, client_id, snapshot_id,
@@ -84,7 +136,6 @@ async def test_item_descriptions_reject_blank_and_overlong_values(
             await session.execute(
                 insert, {**params, "id": uuid4(), "description": "x" * 120}
             )
-
             assert (
                 await session.scalar(
                     text(f"SELECT description FROM {table} WHERE id = :id"), params

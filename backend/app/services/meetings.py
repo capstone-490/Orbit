@@ -8,12 +8,23 @@ from app.dependencies.authentication import AuthPrincipal
 from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
 from app.domain.entities import AuthzTupleSpec, Meeting, Note
 from app.domain.enums import MeetingCompletionStatus, MeetingMode
-from app.domain.exceptions import ValidationDomainError
+from app.domain.exceptions import (
+    ExternalIntegrationError,
+    IntegrationNotConfiguredError,
+    IntegrationNotConnectedError,
+    ValidationDomainError,
+)
 from app.domain.structs import MeetingListItem, TimeWindow
 from app.domain.uow import AbstractUnitOfWork
 from app.observability.logging_config import get_logger
 from app.services.google_meet import GoogleMeetService
 
+_GOOGLE_SYNC_ERRORS = (
+    ExternalIntegrationError,
+    IntegrationNotConnectedError,
+    IntegrationNotConfiguredError,
+    OSError,
+)
 logger = get_logger("app.services.meetings")
 
 
@@ -215,7 +226,7 @@ class MeetingService:
                         external_calendar_id=ext_cal_id,
                         external_event_id=ext_event_id,
                     )
-                except Exception:
+                except _GOOGLE_SYNC_ERRORS:
                     logger.warning(
                         "Failed to clean up orphaned Google Calendar event %s after DB error",
                         ext_event_id,
@@ -270,7 +281,7 @@ class MeetingService:
                     external_event_id=meeting.external_event_id,
                     window=new_window,
                 )
-            except Exception:
+            except _GOOGLE_SYNC_ERRORS:
                 logger.warning(
                     "Failed to sync rescheduled Google event %s",
                     meeting.external_event_id,
@@ -331,7 +342,7 @@ class MeetingService:
                     external_calendar_id=meeting.external_calendar_id,
                     external_event_id=meeting.external_event_id,
                 )
-            except Exception:
+            except _GOOGLE_SYNC_ERRORS:
                 logger.warning(
                     "Failed to delete cancelled Google event %s",
                     meeting.external_event_id,
@@ -387,7 +398,7 @@ class MeetingService:
                     external_calendar_id=meeting.external_calendar_id,
                     external_event_id=meeting.external_event_id,
                 )
-            except Exception:
+            except _GOOGLE_SYNC_ERRORS:
                 logger.warning(
                     "Failed to delete Google event %s for deleted meeting",
                     meeting.external_event_id,

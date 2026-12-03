@@ -487,8 +487,11 @@ CREATE TABLE client_financial_snapshots (
     deleted_at TIMESTAMPTZ,
     CONSTRAINT chk_client_financial_snapshots_single_creator
         CHECK (num_nonnulls(created_by_membership_id, created_by_agent_id) = 1),
-    CONSTRAINT chk_client_financial_snapshots_finalized
-        CHECK ((status = 'finalized') = (finalized_at IS NOT NULL)),
+    CONSTRAINT chk_client_financial_snapshots_finalized CHECK (
+        (status = 'finalized' AND finalized_at IS NOT NULL)
+        OR (status = 'draft' AND finalized_at IS NULL)
+        OR (status = 'deleted')
+    ),
     CONSTRAINT chk_client_financial_snapshots_soft_delete
         CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
     UNIQUE (organization_id, subscription_id, id),
@@ -702,6 +705,43 @@ BEGIN
     END LOOP;
 END;
 $$;
+
+CREATE TABLE client_protection_needs (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    client_id UUID NOT NULL,
+    need_type TEXT NOT NULL
+        CHECK (need_type IN (
+            'debt_repayment',
+            'income_replacement',
+            'mortgage_repayment',
+            'education_funding',
+            'final_expenses',
+            'emergency_fund'
+        )),
+    amount NUMERIC(14, 2) NOT NULL
+        CHECK (amount >= 0),
+    is_secured BOOLEAN NOT NULL DEFAULT FALSE,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_protection_needs_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    UNIQUE (organization_id, subscription_id, id),
+    FOREIGN KEY (organization_id, subscription_id, client_id)
+        REFERENCES clients(organization_id, subscription_id, id)
+);
+
+CREATE INDEX idx_client_protection_needs_client_active
+    ON client_protection_needs (organization_id, subscription_id, client_id, created_at ASC)
+    WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_client_protection_needs_updated_at
+    BEFORE UPDATE ON client_protection_needs
+    FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
 
 CREATE TABLE goal_types (
     code TEXT PRIMARY KEY
@@ -2108,7 +2148,7 @@ DECLARE
         'advisor_profiles', 'staff_profiles', 'subscriptions', 'agents',
         'clients', 'client_financial_summaries', 'client_financial_snapshots',
         'client_expenses', 'client_incomes', 'client_assets', 'client_debts',
-        'goals', 'notes', 'folders', 'documents',
+        'client_protection_needs', 'goals', 'notes', 'folders', 'documents',
         'meeting_types', 'meetings', 'tasks', 'public_booking_links', 
         'availability_rules', 'availability_overrides', 'public_prospects', 
         'bookings', 'groups', 'group_members', 'role_definitions', 
@@ -2145,7 +2185,8 @@ DECLARE
         'memberships', 'advisor_profiles', 'staff_profiles', 'external_calendar_connections',
         'subscriptions', 'agents', 'clients', 'client_financial_summaries',
         'client_financial_snapshots', 'client_expenses', 'client_incomes',
-        'client_assets', 'client_debts', 'goals', 'notes', 'note_history', 'folders', 'documents',
+        'client_assets', 'client_debts', 'client_protection_needs',
+        'goals', 'notes', 'note_history', 'folders', 'documents',
         'meeting_types', 'meetings', 'tasks', 'public_booking_links', 'availability_rules', 
         'availability_overrides', 'public_prospects', 'bookings', 'groups', 'group_members',
         'role_definitions', 'role_assignments', 'agent_delegations', 'approval_requests',
