@@ -168,6 +168,9 @@ This document specifies how AI tools, assistants, and generative models are util
   passed.
 
 <<<<<<< HEAD
+<<<<<<< HEAD
+=======
+>>>>>>> 6fce4d7f7b8c2b87dfb666f4afc025ea13f95473
 
 ## Advisor availability API
 
@@ -213,7 +216,10 @@ This document specifies how AI tools, assistants, and generative models are util
   - Fixed MyPy errors in `advisor.py` by keeping the database row and the
     returned ids in separate variables.
   - A test meeting failed a database check until it was given an organizer.
+<<<<<<< HEAD
 =======
+=======
+>>>>>>> 6fce4d7f7b8c2b87dfb666f4afc025ea13f95473
 ## AI Gateway (Ollama with OpenAI-compatible fallback)
 
 - Feature: one AI gateway that every model call goes through. It masks the
@@ -277,5 +283,3 @@ Corrections made to AI output:
 - Changed the emergency fund calculation to use actual savings and monthly expenses from the financial snapshot
 - Identified and fixed test failures caused by integrating the new API services into the existing client overview page
 - Adjusted the protection needs form and cards to match the original UI mockup and existing components
-
->>>>>>> c6e4170fc76fa28a184523b4b8323b726297b7eb
