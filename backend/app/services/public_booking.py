@@ -1,13 +1,17 @@
 # 50 or more AI-generated code
 from __future__ import annotations
 
+import asyncio
 import calendar
 import hashlib
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from urllib.parse import quote
 from uuid import UUID
 
+from app.core.config import settings
 from app.domain.entities import AuthzTupleSpec, Booking, MeetingType, PublicBookingLink
 from app.domain.enums import BookingStatus
 from app.domain.exceptions import (
@@ -18,6 +22,7 @@ from app.domain.exceptions import (
 )
 from app.domain.structs import BookableSlot, DailyAvailabilitySummary, TimeWindow
 from app.domain.uow import AbstractUnitOfWork
+from app.services import booking_emails
 from app.services.availability import AvailabilityDomainService
 
 
@@ -71,6 +76,20 @@ class ConfirmedBookingResult:
 
 def hash_cancel_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+
+
+def _build_manage_url(public_token: str, raw_cancel_token: str) -> str:
+    base = settings.FRONTEND_URL.rstrip("/")
+    token_path = quote(public_token, safe="")
+    cancel_fragment = quote(raw_cancel_token, safe="")
+    return (
+        f"{base}/book-meeting/{token_path}?action=manage#cancel_token={cancel_fragment}"
+    )
+
+
+async def _dispatch_emails(tasks: list[Callable[[], None]]) -> None:
+    for fn in tasks:
+        await asyncio.to_thread(fn)
 
 
 class PublicBookingService:
@@ -423,10 +442,48 @@ class PublicBookingService:
                 aggregate_id=internal_meeting_id,
                 tuples=meeting_tuples,
             )
-            await uow.commit()
-            return ConfirmedBookingResult(
-                booking=booking, cancel_token=raw_cancel_token
+
+            notif = await uow.bookings.get_notification_context(
+                organization_id=link.organization_id,
+                subscription_id=link.subscription_id,
+                booking_id=booking.id,
             )
+            await uow.commit()
+
+        clean_email = email.strip().lower()
+        clean_name = full_name.strip()
+        manage_url = _build_manage_url(link.public_token, raw_cancel_token)
+        meeting_url = notif.meeting_url if notif is not None else None
+
+        email_tasks: list[Callable[[], None]] = [
+            lambda: booking_emails.send_booking_confirmation(
+                to=clean_email,
+                recipient_name=clean_name,
+                start=booking.start_at,
+                timezone=booking.prospect_timezone,
+                meeting_url=meeting_url,
+                manage_url=manage_url,
+            )
+        ]
+        if notif is not None and notif.advisor_email:
+            advisor_email = notif.advisor_email
+            advisor_name = notif.advisor_name
+            advisor_tz = notif.advisor_timezone
+            email_tasks.append(
+                lambda: booking_emails.send_advisor_booking_notice(
+                    advisor_email=advisor_email,
+                    advisor_name=advisor_name,
+                    client_name=clean_name,
+                    client_email=clean_email,
+                    start=booking.start_at,
+                    advisor_timezone=advisor_tz,
+                    meeting_url=meeting_url,
+                    rescheduled=False,
+                )
+            )
+        await _dispatch_emails(email_tasks)
+
+        return ConfirmedBookingResult(booking=booking, cancel_token=raw_cancel_token)
 
     async def reschedule_booking(
         self,
@@ -490,8 +547,48 @@ class PublicBookingService:
                     new_slot=new_slot_window,
                 )
 
+            notif = await uow.bookings.get_notification_context(
+                organization_id=booking.organization_id,
+                subscription_id=booking.subscription_id,
+                booking_id=booking.id,
+            )
             await uow.commit()
-            return booking
+
+        if notif is not None:
+            manage_url = _build_manage_url(link.public_token, raw_cancel_token)
+            email_tasks: list[Callable[[], None]] = []
+            if notif.prospect_email:
+                prospect_email = notif.prospect_email
+                prospect_name = notif.prospect_name or "there"
+                email_tasks.append(
+                    lambda: booking_emails.send_reschedule_notice(
+                        to=prospect_email,
+                        recipient_name=prospect_name,
+                        new_start=booking.start_at,
+                        timezone=booking.prospect_timezone,
+                        meeting_url=notif.meeting_url,
+                        manage_url=manage_url,
+                    )
+                )
+            if notif.advisor_email:
+                advisor_email = notif.advisor_email
+                advisor_name = notif.advisor_name
+                advisor_tz = notif.advisor_timezone
+                email_tasks.append(
+                    lambda: booking_emails.send_advisor_booking_notice(
+                        advisor_email=advisor_email,
+                        advisor_name=advisor_name,
+                        client_name=notif.prospect_name or "Client",
+                        client_email=notif.prospect_email or "",
+                        start=booking.start_at,
+                        advisor_timezone=advisor_tz,
+                        meeting_url=notif.meeting_url,
+                        rescheduled=True,
+                    )
+                )
+            await _dispatch_emails(email_tasks)
+
+        return booking
 
     async def cancel_booking(
         self,
@@ -531,8 +628,45 @@ class PublicBookingService:
                     internal_meeting_id=booking.internal_meeting_id,
                 )
 
+            notif = await uow.bookings.get_notification_context(
+                organization_id=booking.organization_id,
+                subscription_id=booking.subscription_id,
+                booking_id=booking.id,
+            )
             await uow.commit()
-            return booking
+
+        if notif is not None:
+            email_tasks: list[Callable[[], None]] = []
+            if notif.prospect_email:
+                prospect_email = notif.prospect_email
+                prospect_name = notif.prospect_name or "there"
+                email_tasks.append(
+                    lambda: booking_emails.send_cancellation_notice(
+                        to=prospect_email,
+                        recipient_name=prospect_name,
+                        start=booking.start_at,
+                        timezone=booking.prospect_timezone,
+                        reason=reason,
+                    )
+                )
+            if notif.advisor_email:
+                advisor_email = notif.advisor_email
+                advisor_name = notif.advisor_name
+                advisor_tz = notif.advisor_timezone
+                email_tasks.append(
+                    lambda: booking_emails.send_advisor_cancellation_notice(
+                        advisor_email=advisor_email,
+                        advisor_name=advisor_name,
+                        client_name=notif.prospect_name or "Client",
+                        client_email=notif.prospect_email,
+                        start=booking.start_at,
+                        advisor_timezone=advisor_tz,
+                        reason=reason,
+                    )
+                )
+            await _dispatch_emails(email_tasks)
+
+        return booking
 
     @staticmethod
     async def _verify_slot_within_working_hours(

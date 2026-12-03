@@ -283,3 +283,15 @@ class FinancialSnapshotBundle:
             ],
             "totals": self.totals.to_actionable_dict(),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class BookingNotificationContext:
+    """Contact and meeting metadata needed to send booking lifecycle emails."""
+
+    advisor_email: str | None
+    advisor_name: str
+    advisor_timezone: str
+    prospect_email: str | None
+    prospect_name: str | None
+    meeting_url: str | None = None

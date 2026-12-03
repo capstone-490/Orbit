@@ -82,6 +82,56 @@ def send_booking_confirmation(
     )
 
 
+def send_cancellation_notice(
+    *,
+    to: str,
+    recipient_name: str,
+    start: datetime,
+    timezone: str | None = None,
+    reason: str | None = None,
+) -> None:
+    lines = [
+        f"Hi {recipient_name}, your meeting has been cancelled.",
+        "",
+        f"Originally scheduled for: {_format_start(start, timezone)}",
+    ]
+    if reason:
+        lines.append(f"Reason: {reason}")
+    _send(to, "Your meeting was cancelled", "\n".join(lines), "cancellation notice")
+
+
+def send_advisor_cancellation_notice(
+    *,
+    advisor_email: str,
+    advisor_name: str,
+    client_name: str,
+    client_email: str | None,
+    start: datetime,
+    advisor_timezone: str | None = None,
+    reason: str | None = None,
+) -> None:
+    client_line = (
+        f"Client: {client_name} ({client_email})"
+        if client_email
+        else f"Client: {client_name}"
+    )
+    lines = [
+        f"Hi {advisor_name},",
+        "",
+        "A client cancelled their meeting with you.",
+        client_line,
+        f"Originally scheduled for: {_format_start(start, advisor_timezone)}",
+    ]
+    if reason:
+        lines.append(f"Reason: {reason}")
+    _send(
+        advisor_email,
+        "A client cancelled a meeting",
+        "\n".join(lines),
+        "advisor cancellation notice",
+    )
+
+
 def send_reschedule_notice(
     *,
     to: str,
