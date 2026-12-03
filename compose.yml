@@ -18,7 +18,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql
+      - orbit_postgres19_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
@@ -65,6 +65,9 @@ services:
       ENVIRONMENT: production
       DEBUG: "false"
       ENABLE_DEBUG_ROUTES: "false"
+# Lets the AI gateway reach Ollama on the host on Linux too (built in on Docker Desktop)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
@@ -81,6 +84,27 @@ services:
     restart: unless-stopped
     init: true
     stop_grace_period: 30s
+    logging: *default-logging
+
+  financial-deletion-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: runtime
+    command: ["python", "-m", "scripts.financial_deletion_worker"]
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - backend_net
+    restart: unless-stopped
+    init: true
     logging: *default-logging
 
   frontend:
@@ -109,4 +133,5 @@ networks:
     driver: bridge
 
 volumes:
-  pgdata:
+  orbit_postgres19_data:
+    name: orbit_postgres19_data

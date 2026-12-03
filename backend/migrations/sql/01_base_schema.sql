@@ -327,6 +327,171 @@ CREATE TABLE clients (
         REFERENCES memberships(organization_id, id)
 );
 
+CREATE TABLE client_financial_summaries (
+    client_id UUID PRIMARY KEY,
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    annual_income NUMERIC(14, 2)
+        CHECK (annual_income IS NULL OR annual_income >= 0),
+    risk_tolerance TEXT
+        CHECK (risk_tolerance IS NULL OR risk_tolerance IN (
+            'conservative', 'moderate', 'aggressive'
+        )),
+    target_retirement_age SMALLINT
+        CHECK (target_retirement_age IS NULL OR target_retirement_age BETWEEN 0 AND 130),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_financial_summaries_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    FOREIGN KEY (organization_id, subscription_id, client_id)
+        REFERENCES clients(organization_id, subscription_id, id)
+);
+
+CREATE TRIGGER trg_client_financial_summaries_updated_at
+BEFORE UPDATE ON client_financial_summaries
+FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
+CREATE TABLE client_financial_snapshots (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    client_id UUID NOT NULL,
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_financial_snapshots_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    CONSTRAINT uq_snapshots_tenant_client_id
+        UNIQUE (organization_id, subscription_id, client_id, id),
+    FOREIGN KEY (organization_id, subscription_id, client_id)
+        REFERENCES clients(organization_id, subscription_id, id)
+);
+
+CREATE TRIGGER trg_client_financial_snapshots_updated_at
+BEFORE UPDATE ON client_financial_snapshots
+FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
+
+-- The trim sets cover Unicode whitespace independently of the database locale.
+CREATE TABLE client_expenses (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    client_id UUID NOT NULL,
+    snapshot_id UUID NOT NULL,
+    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_expenses_description_nonblank
+        CHECK (length(btrim(description,
+            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
+            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
+            || U&'\2028\2029\202F\205F\3000')) > 0),
+    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    frequency TEXT NOT NULL
+        CHECK (frequency IN ('weekly', 'monthly', 'annually')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_expenses_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    CONSTRAINT fk_client_expenses_snapshot
+    FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
+        REFERENCES client_financial_snapshots(
+            organization_id, subscription_id, client_id, id
+        )
+);
+
+CREATE INDEX idx_client_expenses_client_id
+    ON client_expenses(organization_id, subscription_id, client_id);
+CREATE INDEX idx_client_expenses_snapshot_id ON client_expenses(snapshot_id);
+
+CREATE TABLE client_incomes (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    client_id UUID NOT NULL,
+    snapshot_id UUID NOT NULL,
+    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_incomes_description_nonblank
+        CHECK (length(btrim(description,
+            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
+            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
+            || U&'\2028\2029\202F\205F\3000')) > 0),
+    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    frequency TEXT NOT NULL
+        CHECK (frequency IN ('weekly', 'monthly', 'annually')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_incomes_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    CONSTRAINT fk_client_incomes_snapshot
+    FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
+        REFERENCES client_financial_snapshots(
+            organization_id, subscription_id, client_id, id
+        )
+);
+
+CREATE INDEX idx_client_incomes_client_id
+    ON client_incomes(organization_id, subscription_id, client_id);
+CREATE INDEX idx_client_incomes_snapshot_id ON client_incomes(snapshot_id);
+
+CREATE TABLE client_assets (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    client_id UUID NOT NULL,
+    snapshot_id UUID NOT NULL,
+    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_assets_description_nonblank
+        CHECK (length(btrim(description,
+            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
+            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
+            || U&'\2028\2029\202F\205F\3000')) > 0),
+    value NUMERIC(14, 2) NOT NULL CHECK (value > 0),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_assets_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    CONSTRAINT fk_client_assets_snapshot
+    FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
+        REFERENCES client_financial_snapshots(
+            organization_id, subscription_id, client_id, id
+        )
+);
+
+CREATE INDEX idx_client_assets_client_id
+    ON client_assets(organization_id, subscription_id, client_id);
+CREATE INDEX idx_client_assets_snapshot_id ON client_assets(snapshot_id);
+
+CREATE TABLE client_debts (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    organization_id UUID NOT NULL,
+    subscription_id UUID NOT NULL,
+    client_id UUID NOT NULL,
+    snapshot_id UUID NOT NULL,
+    description VARCHAR(120) NOT NULL CONSTRAINT ck_client_debts_description_nonblank
+        CHECK (length(btrim(description,
+            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
+            || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
+            || U&'\2028\2029\202F\205F\3000')) > 0),
+    balance NUMERIC(14, 2) NOT NULL CHECK (balance > 0),
+    interest_rate NUMERIC(5, 2) NOT NULL CHECK (interest_rate >= 0),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'deleted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_client_debts_soft_delete
+        CHECK ((status = 'deleted') = (deleted_at IS NOT NULL)),
+    CONSTRAINT fk_client_debts_snapshot
+    FOREIGN KEY (organization_id, subscription_id, client_id, snapshot_id)
+        REFERENCES client_financial_snapshots(
+            organization_id, subscription_id, client_id, id
+        )
+);
+
+CREATE INDEX idx_client_debts_client_id
+    ON client_debts(organization_id, subscription_id, client_id);
+CREATE INDEX idx_client_debts_snapshot_id ON client_debts(snapshot_id);
+
 -- deduplicate active client emails within the same subscription
 CREATE UNIQUE INDEX uq_clients_subscription_email
     ON clients (organization_id, subscription_id, lower(email))
@@ -1691,7 +1856,9 @@ DECLARE
     t TEXT;
     tenant_tables TEXT[] := ARRAY[
         'memberships', 'advisor_profiles', 'staff_profiles', 'subscriptions',
-        'agents', 'clients', 'goals', 'notes', 'folders',
+        'agents', 'clients', 'client_financial_summaries',
+        'client_financial_snapshots', 'client_expenses', 'client_incomes',
+        'client_assets', 'client_debts', 'goals', 'notes', 'folders',
         'documents', 'meetings', 'tasks', 'meeting_types',
         'public_booking_links', 'availability_rules', 'availability_overrides',
         'public_prospects', 'bookings', 'groups', 'group_members',

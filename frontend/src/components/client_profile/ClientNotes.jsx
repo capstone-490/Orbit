@@ -1,6 +1,23 @@
+// Substantial AI assistance used.
+// AI was used to assist with React component development, state management,
+// note editing, version history, deletion confirmation dialogs,
+// API integration, accessibility, and error handling.
+// The implementation was reviewed, adapted, and manually tested by me.
+
 import { useEffect, useRef, useState } from 'react'
-import { createClientNote, getClientNotes } from '../../services/NotesApi'
+import {
+  createClientNote,
+  deleteClientNote,
+  getClientNoteHistory,
+  getClientNotes,
+  updateClientNote,
+} from '../../services/NotesApi'
+
 import '../../styles/ClientNotes.css'
+import ClientNoteCard from './ClientNoteCard'
+import ClientNoteDeleteDialog from './ClientNoteDeleteDialog'
+import ClientNoteFormDialog from './ClientNoteFormDialog'
+import ClientNoteHistoryDialog from './ClientNoteHistoryDialog'
 
 function ClientNotes(props) {
   return <ClientNotesContent key={props.clientId} {...props} />
@@ -14,8 +31,19 @@ function ClientNotesContent({ client, clientId }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
+  const [editingNote, setEditingNote] = useState(null)
+  const [selectedNote, setSelectedNote] = useState(null)
+  const [history, setHistory] = useState([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
   const dialogRef = useRef(null)
   const requestGenerationRef = useRef(0)
+  const historyDialogRef = useRef(null)
+  const historyRequestRef = useRef(0)
+  const [noteToDelete, setNoteToDelete] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const deleteDialogRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -49,8 +77,16 @@ function ClientNotesContent({ client, clientId }) {
   }, [clientId])
 
   const openDialog = () => {
+    setEditingNote(null)
     setTitle('')
     setContent('')
+    setFormError('')
+    dialogRef.current?.showModal()
+  }
+  const openEditDialog = (note) => {
+    setEditingNote(note)
+    setTitle(note.title)
+    setContent(note.content)
     setFormError('')
     dialogRef.current?.showModal()
   }
@@ -59,27 +95,37 @@ function ClientNotesContent({ client, clientId }) {
     dialogRef.current?.close()
   }
 
-  const handleAddNote = async (event) => {
+  const handleSaveNote = async (event) => {
     event.preventDefault()
 
     if (!content.trim() || saving) return
 
     const requestGeneration = requestGenerationRef.current
 
+    const payload = {
+      title: title.trim() || 'Advisor Note',
+      content: content.trim(),
+    }
+
     setSaving(true)
     setFormError('')
 
     try {
-      const newNote = await createClientNote(clientId, {
-        title: title.trim() || 'Advisor Note',
-        content: content.trim(),
-      })
+      const savedNote = editingNote
+        ? await updateClientNote(clientId, editingNote.id, payload)
+        : await createClientNote(clientId, payload)
 
       if (requestGeneration !== requestGenerationRef.current) {
         return
       }
 
-      setNotes((previousNotes) => [newNote, ...previousNotes])
+      if (editingNote) {
+        setNotes((previousNotes) =>
+          previousNotes.map((note) => (note.id === savedNote.id ? savedNote : note)),
+        )
+      } else {
+        setNotes((previousNotes) => [savedNote, ...previousNotes])
+      }
 
       closeDialog()
     } catch (saveError) {
@@ -89,6 +135,85 @@ function ClientNotesContent({ client, clientId }) {
     } finally {
       if (requestGeneration === requestGenerationRef.current) {
         setSaving(false)
+      }
+    }
+  }
+
+  const openHistoryDialog = async (note) => {
+    const requestGeneration = requestGenerationRef.current
+    const historyRequest = ++historyRequestRef.current
+
+    const isCurrentRequest = () =>
+      requestGeneration === requestGenerationRef.current &&
+      historyRequest === historyRequestRef.current
+
+    setSelectedNote(note)
+    setHistory([])
+    setHistoryError('')
+    setHistoryLoading(true)
+
+    historyDialogRef.current?.showModal()
+
+    try {
+      const data = await getClientNoteHistory(clientId, note.id)
+
+      if (isCurrentRequest()) {
+        setHistory(data)
+      }
+    } catch (fetchError) {
+      if (isCurrentRequest()) {
+        setHistoryError(fetchError.message)
+      }
+    } finally {
+      if (isCurrentRequest()) {
+        setHistoryLoading(false)
+      }
+    }
+  }
+
+  const closeHistoryDialog = () => {
+    historyRequestRef.current += 1
+    historyDialogRef.current?.close()
+  }
+
+  const openDeleteDialog = (note) => {
+    setNoteToDelete(note)
+    setDeleteError('')
+    deleteDialogRef.current?.showModal()
+  }
+
+  const closeDeleteDialog = () => {
+    deleteDialogRef.current?.close()
+    setNoteToDelete(null)
+    setDeleteError('')
+  }
+
+  const handleDeleteNote = async () => {
+    if (!noteToDelete || deleting) return
+
+    const requestGeneration = requestGenerationRef.current
+    const noteId = noteToDelete.id
+
+    setDeleting(true)
+    setDeleteError('')
+
+    try {
+      await deleteClientNote(clientId, noteId)
+
+      if (requestGeneration !== requestGenerationRef.current) {
+        return
+      }
+
+      setNotes((previousNotes) => previousNotes.filter((note) => note.id !== noteId))
+
+      closeDeleteDialog()
+    } catch (deleteRequestError) {
+      if (requestGeneration === requestGenerationRef.current) {
+        setDeleteError(deleteRequestError.message)
+      }
+    } finally {
+      if (requestGeneration === requestGenerationRef.current) {
+        setDeleting(false)
       }
     }
   }
@@ -134,102 +259,48 @@ function ClientNotesContent({ client, clientId }) {
           </p>
 
           {notes.map((note) => (
-            <article className="client-note-card" key={note.id}>
-              <div className="client-note-header">
-                <h3>{note.title}</h3>
-
-                <time dateTime={note.created_at}>
-                  {new Date(note.created_at).toLocaleDateString()}
-                </time>
-              </div>
-
-              <p className="client-note-content">{note.content}</p>
-
-              <span className="client-note-author">
-                {note.author_type === 'Agent' ? 'AI-generated note' : 'Advisor note'}
-              </span>
-            </article>
+            <ClientNoteCard
+              key={note.id}
+              note={note}
+              onEdit={openEditDialog}
+              onDelete={openDeleteDialog}
+              onViewHistory={openHistoryDialog}
+            />
           ))}
         </div>
       )}
 
-      <dialog
-        ref={dialogRef}
-        className="client-notes-modal"
-        aria-labelledby="add-note-heading"
-        onCancel={(event) => {
-          if (saving) event.preventDefault()
-        }}
-      >
-        <form onSubmit={handleAddNote}>
-          <div className="client-notes-modal-header">
-            <h2 id="add-note-heading">Add Note</h2>
+      <ClientNoteFormDialog
+        dialogRef={dialogRef}
+        client={client}
+        editingNote={editingNote}
+        title={title}
+        content={content}
+        saving={saving}
+        formError={formError}
+        onTitleChange={setTitle}
+        onContentChange={setContent}
+        onClose={closeDialog}
+        onSave={handleSaveNote}
+      />
 
-            <button
-              type="button"
-              className="client-notes-close"
-              aria-label="Close dialog"
-              onClick={closeDialog}
-              disabled={saving}
-            >
-              ×
-            </button>
-          </div>
+      <ClientNoteHistoryDialog
+        dialogRef={historyDialogRef}
+        selectedNote={selectedNote}
+        history={history}
+        historyLoading={historyLoading}
+        historyError={historyError}
+        onClose={closeHistoryDialog}
+      />
 
-          <p>Add an advisor note for {client.name}.</p>
-
-          {formError && (
-            <p className="clients-error" role="alert">
-              {formError}
-            </p>
-          )}
-
-          <label htmlFor="note-title">Title (optional)</label>
-
-          <input
-            id="note-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="e.g. Meeting preparation"
-            maxLength={150}
-            disabled={saving}
-          />
-
-          <label htmlFor="note-content">Note content *</label>
-
-          <textarea
-            id="note-content"
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            placeholder="Write your note here..."
-            rows={6}
-            maxLength={5000}
-            required
-            disabled={saving}
-          />
-
-          <span className="client-notes-character-count">{content.length}/5000</span>
-
-          <div className="client-notes-modal-actions">
-            <button
-              type="button"
-              className="client-notes-cancel-button"
-              onClick={closeDialog}
-              disabled={saving}
-            >
-              Cancel
-            </button>
-
-            <button
-              type="submit"
-              className="client-notes-add-button"
-              disabled={!content.trim() || saving}
-            >
-              {saving ? 'Saving...' : 'Save Note'}
-            </button>
-          </div>
-        </form>
-      </dialog>
+      <ClientNoteDeleteDialog
+        dialogRef={deleteDialogRef}
+        noteToDelete={noteToDelete}
+        deleting={deleting}
+        deleteError={deleteError}
+        onClose={closeDeleteDialog}
+        onDelete={handleDeleteNote}
+      />
     </section>
   )
 }
