@@ -385,6 +385,91 @@
   font-size: 14px;
 }
 
+/* Client meetings tab */
+.client-meetings {
+  display: grid;
+  gap: 24px;
+  padding: 24px 0;
+}
+
+.client-meetings h2 {
+  margin: 0 0 10px;
+  color: #152238;
+  font-size: 16px;
+}
+
+.client-meetings-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #dbe3ef;
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.client-meetings-time {
+  margin: 0;
+  color: #152238;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.client-meetings-next a {
+  color: #2563eb;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.client-meetings-empty {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.client-meetings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.client-meetings-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e5eaf2;
+  color: #152238;
+  font-size: 14px;
+}
+
+.client-meetings-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.client-meetings-badge-completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.client-meetings-badge-cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.client-meetings-badge-scheduled {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 /*Adding Clients Button*/
 .client-modal-overlay {
   position: fixed;

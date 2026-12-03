@@ -243,7 +243,7 @@ def list_meetings_for_client(
         cur.execute(
             """
                 SELECT id, client_id, advisor_id, meeting_date, completion_status,
-                       meeting_uri, meeting_code
+                       meeting_uri, meeting_code, duration_minutes
                 FROM t_meetings
                 WHERE advisor_id = %(advisor_id)s AND client_id = %(client_id)s
                 ORDER BY meeting_date DESC, id DESC

@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ClientInfo from '../pages/ClientInfo'
 import { API_BASE_URL } from '../services/AuthApi'
+import { getClientMeetings } from '../services/MeetingApi'
+
+vi.mock('../services/AuthApi', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getCurrentAdvisor: vi.fn().mockResolvedValue({ id: 9 }),
+}))
+vi.mock('../services/MeetingApi', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getClientMeetings: vi.fn().mockResolvedValue([]),
+}))
 
 const client = {
   id: 1,
@@ -120,7 +130,10 @@ describe('Client information page', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Client-specific tasks')
 
     fireEvent.click(screen.getByRole('tab', { name: 'Meetings' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Meetings for this client')
+    expect(
+      await within(screen.getByRole('tabpanel')).findByRole('heading', { name: 'Next meeting' }),
+    ).toBeInTheDocument()
+    expect(getClientMeetings).toHaveBeenCalledWith(9, 1)
   })
 
   it('supports arrow, Home, and End keyboard navigation between sections', async () => {
