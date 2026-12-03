@@ -18,7 +18,7 @@ from app.domain.entities import Booking, MeetingType
 from app.domain.enums import BookingStatus
 from app.domain.exceptions import HoldExpiredError, SlotOverlapConflictError
 from app.domain.repositories import AbstractBookingRepository
-from app.domain.structs import BufferConfig, TimeWindow
+from app.domain.structs import BookingNotificationContext, BufferConfig, TimeWindow
 from app.infrastructure.repositories.helpers import (
     BaseSqlAlchemyRepository,
     _from_pg_tstzrange,
@@ -26,10 +26,13 @@ from app.infrastructure.repositories.helpers import (
     _to_pg_tstzrange,
     subscription_pk_where,
 )
+from app.infrastructure.tables import advisor_profiles_table as ap
 from app.infrastructure.tables import bookings_table as b
 from app.infrastructure.tables import clients_table as c
+from app.infrastructure.tables import identities_table as i
 from app.infrastructure.tables import meeting_types_table as mt
 from app.infrastructure.tables import meetings_table as m
+from app.infrastructure.tables import memberships_table as mem
 from app.infrastructure.tables import public_prospects_table as pp
 
 
@@ -68,6 +71,82 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
             stmt = stmt.with_for_update()
         row = await self._first(stmt)
         return self._row_to_entity(row) if row is not None else None
+
+    async def get_notification_context(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        booking_id: UUID,
+    ) -> BookingNotificationContext | None:
+        stmt = (
+            select(
+                i.c.email.label("advisor_email"),
+                func.coalesce(ap.c.display_name, "Financial Advisor").label(
+                    "advisor_name"
+                ),
+                func.coalesce(ap.c.timezone, "America/Toronto").label(
+                    "advisor_timezone"
+                ),
+                func.coalesce(pp.c.email, c.c.email).label("prospect_email"),
+                func.coalesce(pp.c.full_name, c.c.display_name).label("prospect_name"),
+                m.c.meeting_url.label("meeting_url"),
+            )
+            .select_from(b)
+            .outerjoin(
+                mem,
+                and_(
+                    mem.c.organization_id == b.c.organization_id,
+                    mem.c.id == b.c.advisor_membership_id,
+                ),
+            )
+            .outerjoin(i, i.c.id == mem.c.identity_id)
+            .outerjoin(
+                ap,
+                and_(
+                    ap.c.organization_id == b.c.organization_id,
+                    ap.c.membership_id == b.c.advisor_membership_id,
+                ),
+            )
+            .outerjoin(
+                pp,
+                and_(
+                    pp.c.organization_id == b.c.organization_id,
+                    pp.c.subscription_id == b.c.subscription_id,
+                    pp.c.id == b.c.prospect_id,
+                ),
+            )
+            .outerjoin(
+                c,
+                and_(
+                    c.c.organization_id == b.c.organization_id,
+                    c.c.subscription_id == b.c.subscription_id,
+                    c.c.id == b.c.client_id,
+                ),
+            )
+            .outerjoin(
+                m,
+                and_(
+                    m.c.organization_id == b.c.organization_id,
+                    m.c.subscription_id == b.c.subscription_id,
+                    m.c.id == b.c.internal_meeting_id,
+                ),
+            )
+            .where(
+                subscription_pk_where(b, organization_id, subscription_id, booking_id)
+            )
+        )
+        row = await self._first(stmt)
+        if row is None:
+            return None
+        return BookingNotificationContext(
+            advisor_email=row["advisor_email"],
+            advisor_name=str(row["advisor_name"]),
+            advisor_timezone=str(row["advisor_timezone"]),
+            prospect_email=row["prospect_email"],
+            prospect_name=row["prospect_name"],
+            meeting_url=row["meeting_url"],
+        )
 
     async def add(self, booking: Booking) -> None:
         stmt = insert(b).values(

@@ -43,6 +43,7 @@ from app.domain.enums import (
 )
 from app.domain.structs import (
     AdvisorBookingLinkSummary,
+    BookingNotificationContext,
     FeatureFlagOverride,
     FeatureFlagRecord,
     FlagTargetType,
@@ -236,6 +237,17 @@ class AbstractBookingRepository(ABC):
         for_update: bool = False,
     ) -> Booking | None:
         """Looks up a CONFIRMED booking using the hash of the cancellation token."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_notification_context(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        booking_id: UUID,
+    ) -> BookingNotificationContext | None:
+        """Resolves advisor, prospect/client, and meeting link details for emails."""
         raise NotImplementedError
 
     @abstractmethod

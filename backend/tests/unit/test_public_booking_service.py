@@ -27,7 +27,7 @@ from app.domain.repositories import (
     AbstractBookingRepository,
     AbstractScheduleRepository,
 )
-from app.domain.structs import BufferConfig, TimeWindow
+from app.domain.structs import BookingNotificationContext, BufferConfig, TimeWindow
 from app.domain.uow import AbstractUnitOfWork
 from app.services.public_booking import PublicBookingService, hash_cancel_token
 
@@ -309,6 +309,15 @@ class FakeBookingRepository(AbstractBookingRepository):
         now: datetime,
         reason: str = "Cancelled by advisor",
     ) -> None:
+        return None
+
+    async def get_notification_context(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        booking_id: UUID,
+    ) -> BookingNotificationContext | None:
         return None
 
 
