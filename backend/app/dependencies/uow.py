@@ -11,9 +11,11 @@ from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.advisors import AdvisorService
 from app.services.auth import AuthService
 from app.services.clients import ClientService
+from app.services.financial_snapshots import FinancialSnapshotService
 from app.services.google_meet import GoogleMeetService
 from app.services.meetings import MeetingService
 from app.services.notes import NoteService
+from app.services.protection_needs import ProtectionNeedService
 from app.services.public_booking import PublicBookingService
 from app.services.tasks import TaskService
 
@@ -84,3 +86,17 @@ def get_task_service(
     authorizer: AbstractAuthorizer = Depends(get_authorizer),
 ) -> TaskService:
     return TaskService(uow, authorizer)
+
+
+def get_protection_need_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> ProtectionNeedService:
+    return ProtectionNeedService(uow, authorizer)
+
+
+def get_financial_snapshot_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> FinancialSnapshotService:
+    return FinancialSnapshotService(uow, authorizer)

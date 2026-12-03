@@ -76,6 +76,7 @@ def mock_uow() -> MagicMock:
         list_by_client=AsyncMock(return_value=[]),
         add=AsyncMock(),
         save=AsyncMock(),
+        archive_version=AsyncMock(),
     )
     uow.outbox = MagicMock(
         enqueue_tuple_upserts=AsyncMock(),
@@ -148,10 +149,12 @@ async def test_update_and_delete_note_preserve_unset_fields_and_revoke_tuples(
     mock_uow.notes.get_by_id.return_value = (note, MEM_ID)
 
     updated = await service.update_note(
-        PRINCIPAL, note_id=NOTE_ID, title="  Updated Title  "
+        PRINCIPAL, note_id=NOTE_ID, title="  Updated Title  ", now=NOW
     )
     assert updated.title == "Updated Title"
     assert updated.content == "Moderate risk tolerance; retiring in 15 years."
+    assert updated.version == 2
+    mock_uow.notes.archive_version.assert_awaited_once()
     mock_uow.notes.save.assert_awaited_with(note)
 
     await service.delete_note(PRINCIPAL, note_id=NOTE_ID, now=NOW)

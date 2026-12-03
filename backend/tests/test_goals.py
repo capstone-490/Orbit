@@ -289,7 +289,7 @@ def test_create_invalid_goal(
 
     assert "FROM public.goal_types" in query
     assert params["code"] == goal_type
-    assert params["duration"] == duration
+    assert params["duration"] == duration.lower().replace("-", "_")
 
 
 def test_delete_goal(goals_client, mock_db):

@@ -11,7 +11,7 @@ from app.domain.entities import AuthzTupleSpec, Task
 from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus, TaskType
 from app.domain.structs import PriorityActionCandidate, TaskListItem
 from app.domain.uow import AbstractUnitOfWork
-from app.services.ai_suggestions import get_ai_provider, get_suggestions
+from app.services.ai_suggestions import get_ai_gateway, get_suggestions
 from app.services.priority_actions import (
     ACTIVE_STATUSES,
     HIGH_PRIORITY_WINDOW_DAYS,
@@ -356,7 +356,7 @@ class TaskService:
                 }
             )
         return await asyncio.to_thread(
-            get_suggestions, suggestion_inputs, get_ai_provider()
+            get_suggestions, suggestion_inputs, get_ai_gateway()
         )
 
     @staticmethod

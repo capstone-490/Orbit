@@ -76,6 +76,38 @@ class OnboardingStage(StrEnum):
     FINANCIAL_PLAN = "financial_plan"
 
 
+class RecordStatus(StrEnum):
+    ACTIVE = "active"
+    DELETED = "deleted"
+
+
+class ProtectionNeedType(StrEnum):
+    DEBT_REPAYMENT = "debt_repayment"
+    INCOME_REPLACEMENT = "income_replacement"
+    MORTGAGE_REPAYMENT = "mortgage_repayment"
+    EDUCATION_FUNDING = "education_funding"
+    FINAL_EXPENSES = "final_expenses"
+    EMERGENCY_FUND = "emergency_fund"
+
+
+class RiskTolerance(StrEnum):
+    CONSERVATIVE = "conservative"
+    MODERATE = "moderate"
+    AGGRESSIVE = "aggressive"
+
+
+class CashFlowFrequency(StrEnum):
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    ANNUALLY = "annually"
+
+
+class FinancialSnapshotStatus(StrEnum):
+    DRAFT = "draft"
+    FINALIZED = "finalized"
+    DELETED = "deleted"
+
+
 class TaskType(StrEnum):
     GENERAL = "general"
     FOLLOW_UP = "follow_up"

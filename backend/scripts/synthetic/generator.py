@@ -535,7 +535,6 @@ def create_meeting(
         "organizer_membership_id": advisor_id,
         # Half-open [start, end): required by the scheduled_range CHECK.
         "scheduled_range": Range(start, end, bounds="[)"),
-        "status": "active",
         "completion_status": completion_status,
         "created_at": created_at,
         "updated_at": created_at,

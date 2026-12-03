@@ -433,6 +433,7 @@ async def test_booking_full_lifecycle_persists_and_syncs_internal_meeting(
             meeting_type=mt,
             prospect_full_name="Alex Prospect",
             prospect_email="alex.prospect@example.com",
+            now=now,
         )
         booking.confirm(
             prospect_id=p1,

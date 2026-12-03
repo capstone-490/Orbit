@@ -19,6 +19,13 @@ from app.domain.entities import (
     AvailabilityRule,
     Booking,
     Client,
+    ClientAsset,
+    ClientDebt,
+    ClientExpense,
+    ClientFinancialSnapshot,
+    ClientFinancialSummary,
+    ClientIncome,
+    ClientProtectionNeed,
     ExternalCalendarConnection,
     Meeting,
     MeetingType,
@@ -267,7 +274,7 @@ class AbstractBookingRepository(ABC):
         meeting_type: MeetingType,
         prospect_full_name: str,
         prospect_email: str,
-        now: datetime,
+        now: datetime | None = None,
     ) -> UUID:
         """Creates the advisor's private meetings row linked to the booking."""
         raise NotImplementedError
@@ -641,5 +648,157 @@ class AbstractOutboxRepository(ABC):
         aggregate_id: UUID,
         tuples: list[AuthzTupleSpec],
         aggregate_version: int = 1,
+    ) -> None:
+        raise NotImplementedError
+
+
+class AbstractProtectionNeedRepository(ABC):
+    @abstractmethod
+    async def list_by_client(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+    ) -> list[ClientProtectionNeed]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_by_id(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        need_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> ClientProtectionNeed | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def add_many(self, needs: list[ClientProtectionNeed]) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def save(self, need: ClientProtectionNeed) -> None:
+        raise NotImplementedError
+
+
+class AbstractFinancialRepository(ABC):
+    @abstractmethod
+    async def get_active_summary(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> ClientFinancialSummary | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def upsert_summary(self, summary: ClientFinancialSummary) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_snapshots_by_client(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[ClientFinancialSnapshot]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_snapshot_by_id(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        snapshot_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> ClientFinancialSnapshot | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_latest_snapshot(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+    ) -> ClientFinancialSnapshot | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_active_draft(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> ClientFinancialSnapshot | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_next_version_number(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+    ) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def add_snapshot(self, snapshot: ClientFinancialSnapshot) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def save_snapshot(self, snapshot: ClientFinancialSnapshot) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_snapshot_items(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        snapshot_id: UUID,
+    ) -> tuple[
+        list[ClientExpense],
+        list[ClientIncome],
+        list[ClientAsset],
+        list[ClientDebt],
+    ]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def replace_draft_items(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        snapshot_id: UUID,
+        expenses: list[ClientExpense],
+        incomes: list[ClientIncome],
+        assets: list[ClientAsset],
+        debts: list[ClientDebt],
+        now: datetime,
+    ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def soft_delete_snapshot_items(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        snapshot_id: UUID,
+        now: datetime,
     ) -> None:
         raise NotImplementedError

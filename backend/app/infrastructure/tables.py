@@ -306,6 +306,22 @@ client_debts_table = Table(
     Column("deleted_at", DateTime(timezone=True)),
 )
 
+client_protection_needs_table = Table(
+    "client_protection_needs",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("client_id", UUID(as_uuid=True), nullable=False),
+    Column("need_type", Text, nullable=False),
+    Column("amount", Numeric(14, 2), nullable=False),
+    Column("is_secured", Boolean, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
+)
+
 goal_types_table = Table(
     "goal_types",
     metadata,

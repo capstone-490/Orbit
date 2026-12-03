@@ -10,10 +10,10 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
+from app.api.v1 import booking_emails
 from app.api.v1.routers import google_meet_integration as gmi
 from app.api.versions import APIVersion, api_prefix
 from app.main import app
-from app.services import booking_emails
 
 PREFIX = f"{api_prefix(APIVersion.V1)}/google-meet-integration"
 public_client = TestClient(app)

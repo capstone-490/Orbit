@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 from sqlalchemy import RowMapping, and_, func, insert, select, update
@@ -215,8 +215,9 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
         meeting_type: MeetingType,
         prospect_full_name: str,
         prospect_email: str,
-        now: datetime,
+        now: datetime | None = None,
     ) -> UUID:
+        effective_now = now or datetime.now(UTC)
         meeting_id = uuid7()
         try:
             await self._session.execute(
@@ -243,7 +244,7 @@ class SqlAlchemyBookingRepository(BaseSqlAlchemyRepository, AbstractBookingRepos
                         b, booking.organization_id, booking.subscription_id, booking.id
                     ),
                     b.c.status == BookingStatus.HELD.value,
-                    b.c.hold_expires_at > now,
+                    b.c.hold_expires_at > effective_now,
                 )
                 .values(internal_meeting_id=meeting_id)
                 .returning(b.c.id)
