@@ -166,3 +166,49 @@ This document specifies how AI tools, assistants, and generative models are util
   both returned success. The focused backend suite passed (117 tests), Ruff
   lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
   passed.
+
+
+## Advisor availability API
+
+- Feature: v2 routes under `/api/v2/availability` that let advisors set when
+  they can be booked. There are no new tables: everything is stored in the
+  existing `availability_rules` and `availability_overrides` tables.
+  - A default weekly scheme (for example weekdays 9:00–12:00 and 12:30–17:00)
+    with no start or end date: `GET` and `PUT /default`.
+  - Different hours for a whole month or week: `PUT` and `DELETE
+    /months/{YYYY-MM}` and `/weeks/{date}`.
+  - Different hours for a single day: `PUT` and `DELETE /days/{date}`.
+  - A ready-made vacation preset that can be applied to a day, week or month.
+  - One-off breaks within a day: `POST` and `DELETE /days/{date}/breaks`.
+  - `GET /availability?start&end` returns the advisor's hours for up to 93
+    days as a list of groups such as
+    `{type: "normal", availability: [[9, 12], [12.5, 17]], dates: [...]}`.
+    Dates with the same hours are grouped together, and each group's type is
+    `default`, `normal` (custom hours) or `vacation`.
+  - Precedence: a day's own settings win over a week, a week wins over a
+    month, and a month wins over the default.
+  - Time already taken by booked meetings is removed from the returned hours.
+  - Changes to dates in the past are rejected with a 422.
+- Source files: `backend/app/api/v2/routers/availability.py` (new),
+  `backend/app/services/availability.py` (new `rules_for_date`, which picks
+  the scheme that applies to a date), `backend/app/api/v2/router.py` (adds the
+  router), and `backend/app/dependencies/advisor.py` (new
+  `get_current_membership`, which links a v1 advisor login to a v2
+  organization and membership, creating them on first use).
+- Test files: `backend/tests/integration/test_availability_api.py` (new).
+- AI assistance: substantial assistance (Claude) was used to design the
+  storage approach and to write the routes, the service change, the advisor
+  dependency and the tests.
+- Verification evidence:
+  - All 815 backend tests passed against a PostgreSQL test database, at 93.97%
+    coverage. Ruff lint, Ruff format and MyPy passed.
+  - Checked manually in the local dev stack by setting default hours, a
+    vacation day and custom hours for a day, then reading them back.
+- Corrections made to AI output:
+  - The first version only worked with v2 logins, so the v1 advisor login
+    returned an error. `get_current_membership` was added to fix this.
+  - Replaced a `zip` over neighbouring items with `itertools.pairwise`
+    (Ruff RUF007).
+  - Fixed MyPy errors in `advisor.py` by keeping the database row and the
+    returned ids in separate variables.
+  - A test meeting failed a database check until it was given an organizer.
