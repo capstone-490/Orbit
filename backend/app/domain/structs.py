@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
@@ -11,7 +12,15 @@ from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus
 from app.domain.exceptions import InvalidTimeWindowError
 
 if TYPE_CHECKING:
-    from app.domain.entities import Meeting, Task
+    from app.domain.entities import (
+        ClientAsset,
+        ClientDebt,
+        ClientExpense,
+        ClientFinancialSnapshot,
+        ClientIncome,
+        Meeting,
+        Task,
+    )
 
 FlagTargetType = Literal["organization", "identity"]
 
@@ -189,3 +198,88 @@ class FlagEvaluation:
     name: str
     enabled: bool  # True when caller receives treatment ("B")
     variant: Literal["A", "B"]
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodTotals:
+    weekly_total: Decimal
+    monthly_total: Decimal
+    annual_total: Decimal
+
+    def to_dict(self) -> dict[str, Decimal]:
+        return {
+            "weekly_total": self.weekly_total,
+            "monthly_total": self.monthly_total,
+            "annual_total": self.annual_total,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FinancialSnapshotTotals:
+    expenses: PeriodTotals
+    income: PeriodTotals
+    revenue: PeriodTotals
+    assets_total: Decimal
+    debts_total: Decimal
+    net_worth: Decimal
+
+    def to_actionable_dict(self) -> dict[str, object]:
+        return {
+            "expenses": self.expenses.to_dict(),
+            "income": self.income.to_dict(),
+            "revenue": self.revenue.to_dict(),
+            "assets": {"total": self.assets_total},
+            "debts": {"total": self.debts_total},
+            "net_worth": self.net_worth,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FinancialSnapshotBundle:
+    snapshot: ClientFinancialSnapshot
+    expenses: tuple[ClientExpense, ...]
+    incomes: tuple[ClientIncome, ...]
+    assets: tuple[ClientAsset, ...]
+    debts: tuple[ClientDebt, ...]
+    totals: FinancialSnapshotTotals
+
+    def to_actionable_snapshot_dict(self) -> dict[str, object]:
+        """Normalized structure consumed by app.services.actionable_issues."""
+        return {
+            "expenses": [
+                {
+                    "id": item.id,
+                    "description": item.description,
+                    "amount": item.amount,
+                    "frequency": item.frequency.value,
+                }
+                for item in self.expenses
+            ],
+            "income": [
+                {
+                    "id": item.id,
+                    "description": item.description,
+                    "amount": item.amount,
+                    "frequency": item.frequency.value,
+                }
+                for item in self.incomes
+            ],
+            "assets": [
+                {
+                    "id": item.id,
+                    "description": item.description,
+                    "value": item.value,
+                }
+                for item in self.assets
+            ],
+            "debts": [
+                {
+                    "id": item.id,
+                    "description": item.description,
+                    "balance": item.balance,
+                    "interest_rate": item.interest_rate,
+                }
+                for item in self.debts
+            ],
+            "totals": self.totals.to_actionable_dict(),
+        }

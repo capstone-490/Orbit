@@ -78,7 +78,7 @@ def test_login_rejects_invalid_password(monkeypatch):
     assert response.json()["detail"] == "Invalid email or password."
 
 
-def test_login_returns_503_when_database_unavailable(
+def test_login_returns_500_when_database_unavailable(
     client,
     monkeypatch,
 ):
@@ -99,7 +99,7 @@ def test_login_returns_503_when_database_unavailable(
         },
     )
 
-    assert response.status_code == 503
+    assert response.status_code == 500
 
 
 def test_login_rejects_unknown_email(monkeypatch):

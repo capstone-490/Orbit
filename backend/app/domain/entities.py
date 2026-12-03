@@ -1,17 +1,23 @@
 # Below 50% AI-generated code
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid7
 
 from app.domain.enums import (
     BookingStatus,
     CalendarConnectionStatus,
     CalendarProvider,
+    CashFlowFrequency,
     ClientStatus,
+    FinancialSnapshotStatus,
     IdentityStatus,
     MeetingCompletionStatus,
     MeetingMode,
     OnboardingStage,
+    ProtectionNeedType,
+    RecordStatus,
+    RiskTolerance,
     TaskPriority,
     TaskStatus,
     TaskType,
@@ -23,9 +29,23 @@ from app.domain.exceptions import (
     InvalidSlotSelectionError,
     InvalidStateTransitionError,
     InvalidTimeWindowError,
+    SnapshotFinalizedError,
     ValidationDomainError,
 )
 from app.domain.structs import BufferConfig, TimeWindow
+
+MAX_FINANCIAL_ITEM_DESCRIPTION_LEN = 120
+
+
+def _validate_item_description(raw: str, label: str) -> str:
+    clean = raw.strip()
+    if not clean:
+        raise ValidationDomainError(f"{label} description cannot be blank.")
+    if len(clean) > MAX_FINANCIAL_ITEM_DESCRIPTION_LEN:
+        raise ValidationDomainError(
+            f"{label} description cannot exceed {MAX_FINANCIAL_ITEM_DESCRIPTION_LEN} characters."
+        )
+    return clean
 
 
 @dataclass(slots=True)
@@ -630,3 +650,220 @@ class ExternalCalendarConnection:
     status: CalendarConnectionStatus = CalendarConnectionStatus.ACTIVE
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+@dataclass(slots=True)
+class ClientProtectionNeed:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    need_type: ProtectionNeedType
+    amount: Decimal
+    is_secured: bool = False
+    status: RecordStatus = RecordStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.amount < Decimal(0):
+            raise ValidationDomainError("Protection need amount must be non-negative.")
+        if (self.status == RecordStatus.DELETED) != (self.deleted_at is not None):
+            raise ValidationDomainError(
+                "status='deleted' requires deleted_at timestamp (and vice versa)."
+            )
+
+    def soft_delete(self, *, now: datetime) -> None:
+        self.status = RecordStatus.DELETED
+        self.deleted_at = now
+
+
+@dataclass(slots=True)
+class ClientFinancialSummary:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    annual_income: Decimal | None = None
+    risk_tolerance: RiskTolerance | None = None
+    target_retirement_age: int | None = None
+    status: RecordStatus = RecordStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.annual_income is not None and self.annual_income < Decimal(0):
+            raise ValidationDomainError("annual_income must be non-negative.")
+        if self.target_retirement_age is not None and not (
+            0 <= self.target_retirement_age <= 130
+        ):
+            raise ValidationDomainError(
+                "target_retirement_age must be between 0 and 130."
+            )
+        if (self.status == RecordStatus.DELETED) != (self.deleted_at is not None):
+            raise ValidationDomainError(
+                "status='deleted' requires deleted_at timestamp (and vice versa)."
+            )
+
+
+@dataclass(slots=True)
+class ClientFinancialSnapshot:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    version_number: int
+    as_of_date: date
+    label: str | None = None
+    annual_income: Decimal | None = None
+    risk_tolerance: RiskTolerance | None = None
+    target_retirement_age: int | None = None
+    created_by_membership_id: UUID | None = None
+    created_by_agent_id: UUID | None = None
+    status: FinancialSnapshotStatus = FinancialSnapshotStatus.DRAFT
+    finalized_at: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.version_number < 1:
+            raise ValidationDomainError("version_number must be >= 1.")
+        if self.label is not None:
+            self.label = self.label.strip() or None
+        if self.annual_income is not None and self.annual_income < Decimal(0):
+            raise ValidationDomainError("annual_income must be non-negative.")
+        if self.target_retirement_age is not None and not (
+            0 <= self.target_retirement_age <= 130
+        ):
+            raise ValidationDomainError(
+                "target_retirement_age must be between 0 and 130."
+            )
+        if (self.created_by_membership_id is None) == (
+            self.created_by_agent_id is None
+        ):
+            raise ValidationDomainError(
+                "Snapshot must have exactly one creator (membership or agent)."
+            )
+        if (
+            self.status == FinancialSnapshotStatus.FINALIZED
+            and self.finalized_at is None
+        ):
+            raise ValidationDomainError("Finalized snapshot requires finalized_at.")
+        if (
+            self.status == FinancialSnapshotStatus.DRAFT
+            and self.finalized_at is not None
+        ):
+            raise ValidationDomainError("Draft snapshot cannot have finalized_at.")
+        if (self.status == FinancialSnapshotStatus.DELETED) != (
+            self.deleted_at is not None
+        ):
+            raise ValidationDomainError(
+                "status='deleted' requires deleted_at timestamp (and vice versa)."
+            )
+
+    def ensure_editable(self) -> None:
+        if self.status == FinancialSnapshotStatus.FINALIZED:
+            raise SnapshotFinalizedError(
+                "Finalized financial snapshots cannot be modified."
+            )
+        if self.status != FinancialSnapshotStatus.DRAFT:
+            raise InvalidStateTransitionError(
+                f"Financial snapshot cannot be edited from status '{self.status}'."
+            )
+
+    def finalize(self, *, now: datetime) -> None:
+        self.ensure_editable()
+        self.status = FinancialSnapshotStatus.FINALIZED
+        self.finalized_at = now
+
+    def soft_delete(self, *, now: datetime) -> None:
+        self.status = FinancialSnapshotStatus.DELETED
+        self.deleted_at = now
+
+
+@dataclass(slots=True)
+class ClientExpense:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    snapshot_id: UUID
+    description: str
+    amount: Decimal
+    frequency: CashFlowFrequency
+    status: RecordStatus = RecordStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.description = _validate_item_description(self.description, "Expense")
+        if self.amount <= Decimal(0):
+            raise ValidationDomainError("Expense amount must be strictly positive.")
+
+
+@dataclass(slots=True)
+class ClientIncome:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    snapshot_id: UUID
+    description: str
+    amount: Decimal
+    frequency: CashFlowFrequency
+    status: RecordStatus = RecordStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.description = _validate_item_description(self.description, "Income")
+        if self.amount <= Decimal(0):
+            raise ValidationDomainError("Income amount must be strictly positive.")
+
+
+@dataclass(slots=True)
+class ClientAsset:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    snapshot_id: UUID
+    description: str
+    value: Decimal
+    status: RecordStatus = RecordStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.description = _validate_item_description(self.description, "Asset")
+        if self.value <= Decimal(0):
+            raise ValidationDomainError("Asset value must be strictly positive.")
+
+
+@dataclass(slots=True)
+class ClientDebt:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    snapshot_id: UUID
+    description: str
+    balance: Decimal
+    interest_rate: Decimal
+    status: RecordStatus = RecordStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.description = _validate_item_description(self.description, "Debt")
+        if self.balance <= Decimal(0):
+            raise ValidationDomainError("Debt balance must be strictly positive.")
+        if self.interest_rate < Decimal(0):
+            raise ValidationDomainError("Debt interest_rate must be non-negative.")

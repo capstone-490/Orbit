@@ -104,6 +104,10 @@ def mock_uow() -> MagicMock:
         add=AsyncMock(),
         save=AsyncMock(),
     )
+    uow.bookings = MagicMock(
+        sync_from_internal_meeting_reschedule=AsyncMock(),
+        cancel_by_internal_meeting=AsyncMock(),
+    )
     uow.outbox = MagicMock(
         enqueue_tuple_upserts=AsyncMock(),
         enqueue_tuple_revocations=AsyncMock(),
@@ -123,6 +127,8 @@ def mock_google_meet() -> MagicMock:
             calendar_link="https://calendar.google.com/event?eid=456",
         )
     )
+    gm.update_calendar_event = AsyncMock()
+    gm.delete_calendar_event = AsyncMock()
     return gm
 
 
@@ -194,17 +200,25 @@ async def test_reschedule_cancel_and_delete_meeting(
     )
     assert rescheduled.scheduled_window == RESCHEDULED_WINDOW
     assert rescheduled.completion_status == MeetingCompletionStatus.RESCHEDULED
+    mock_uow.bookings.sync_from_internal_meeting_reschedule.assert_awaited_once_with(
+        organization_id=ORG_ID,
+        subscription_id=SUB_ID,
+        internal_meeting_id=MEETING_ID,
+        new_slot=RESCHEDULED_WINDOW,
+    )
 
     cancelled = await service.update_completion_status(
         PRINCIPAL,
         meeting_id=MEETING_ID,
         completion_status=MeetingCompletionStatus.CANCELLED,
+        now=NOW,
     )
     assert cancelled.completion_status == MeetingCompletionStatus.CANCELLED
     assert cancelled.is_busy is False
 
     await service.delete_meeting(PRINCIPAL, meeting_id=MEETING_ID, now=NOW)
     assert meeting.deleted_at == NOW
+    assert mock_uow.bookings.cancel_by_internal_meeting.await_count == 2
     mock_uow.outbox.enqueue_tuple_revocations.assert_awaited_once()
     assert mock_uow.commit.await_count == 3
 

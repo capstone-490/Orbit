@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -25,6 +26,7 @@ from app.domain.exceptions import (
     ValidationDomainError,
 )
 from app.domain.structs import PriorityActionCandidate, TaskListItem, TimeWindow
+from app.services.ai_gateway import AIGateway
 from app.services.tasks import TaskService
 
 ORG_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -180,6 +182,7 @@ async def test_create_task_persists_updates_client_contact_and_enqueues_tuples(
         client_id=CLIENT_ID,
         meeting_id=MEETING_ID,
         priority=TaskPriority.HIGH,
+        onboarding_stage=OnboardingStage.TAX_EDUCATION,
         due_at=NOW + timedelta(days=1),
         last_contacted_at=NOW,
         now=NOW,
@@ -187,6 +190,7 @@ async def test_create_task_persists_updates_client_contact_and_enqueues_tuples(
 
     assert created.title == "Follow up on tax docs"
     assert created.advisor_membership_id == MEM_ID
+    assert created.onboarding_stage == OnboardingStage.TAX_EDUCATION
     assert client.last_contacted_at == NOW
     mock_uow.tasks.add.assert_awaited_once_with(created)
     mock_uow.clients.save.assert_awaited_once_with(client)
@@ -258,12 +262,28 @@ async def test_priority_actions_rank_in_advisor_timezone_and_strip_pii_for_ai(
 
     captured: list[dict] = []
 
-    class StubProvider:
-        def suggest(self, items: list[dict]) -> list[dict]:
-            captured.extend(items)
-            return [{"follow_up_id": str(overdue_id), "text": "Call client for KYC."}]
+    class StubChatProvider:
+        name = "stub"
+        model = "stub-model"
 
-    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: StubProvider())
+        def complete(
+            self, messages: list[dict], timeout: float, json_mode: bool = False
+        ) -> str:
+            captured.extend(json.loads(messages[1]["content"]))
+            return json.dumps(
+                {
+                    "suggestions": [
+                        {
+                            "follow_up_id": str(overdue_id),
+                            "text": "Call client for KYC.",
+                        }
+                    ]
+                }
+            )
+
+    monkeypatch.setattr(
+        tasks_module, "get_ai_gateway", lambda: AIGateway([StubChatProvider()])
+    )
 
     result = await service.get_priority_action_suggestions(PRINCIPAL, now=NOW)
     assert result["status"] == "available"
@@ -280,7 +300,11 @@ async def test_update_task_reopening_clears_completed_at_and_explicit_none_clear
     service: TaskService,
     mock_uow: MagicMock,
 ):
-    task = _make_mask(task_status=TaskStatus.COMPLETED, completed_at=NOW)
+    task = _make_mask(
+        task_type=TaskType.GENERAL,
+        task_status=TaskStatus.COMPLETED,
+        completed_at=NOW,
+    )
     mock_uow.tasks.get_by_id.return_value = task
 
     await service.update_task(

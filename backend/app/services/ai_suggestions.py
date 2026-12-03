@@ -1,5 +1,7 @@
-# Substantial AI assistance used; verified with backend unit tests.
-# 50% or more AI-generated code
+# 50% or more AI-generated code ;  verified with backend unit tests.
+# The business logic was designed and
+# implemented by me with AI assistance. All AI-generated code was
+# manually reviewed, adapted, and tested to ensure correctness.
 """Optional AI suggestions for the advisor's priority actions.
 
 AI is strictly best-effort: if it is disabled, misconfigured, slow, or returns
@@ -37,7 +39,6 @@ SYSTEM_PROMPT = (
 
 class PerItemMasker:
     """Masks item ``i`` of a list with its own context.
-
     Each follow-up gets its own placeholder namespace, so the model cannot
     move one client's details into another follow-up's suggestion.
     """
@@ -49,7 +50,7 @@ class PerItemMasker:
         if not isinstance(value, list) or len(value) != len(self.contexts):
             raise ValueError("PerItemMasker expects one item per context.")
         return [
-            context.mask(item)
+            {k: v if k == "follow_up_id" else context.mask(v) for k, v in item.items()}
             for context, item in zip(self.contexts, value, strict=True)
         ]
 
@@ -148,7 +149,8 @@ def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
             follow_up_id = suggestion.get("follow_up_id")
             text = suggestion.get("text")
             if (
-                type(follow_up_id) is not int
+                isinstance(follow_up_id, bool)
+                or not isinstance(follow_up_id, (int, str))
                 or follow_up_id not in context_by_id
                 or not isinstance(text, str)
             ):

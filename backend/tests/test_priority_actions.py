@@ -1,6 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
@@ -16,6 +17,7 @@ from app.domain.entities import AdvisorProfile
 from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus
 from app.domain.structs import PriorityActionCandidate
 from app.main import create_application
+from app.services.ai_gateway import AIGateway
 from app.services.ai_suggestions import get_suggestions
 from app.services.priority_actions import rank_priority_actions
 
@@ -66,17 +68,29 @@ def make_candidate(
     )
 
 
-class FakeProvider:
+class FakeChatProvider:
+    name = "fake"
+    model = "fake-model"
+
     def __init__(self, result=None, error: Exception | None = None):
         self.result = result or []
         self.error = error
         self.received: list[dict] | None = None
 
-    def suggest(self, items: list[dict]) -> list[dict]:
-        self.received = items
+    def complete(
+        self, messages: list[dict], timeout: float, json_mode: bool = False
+    ) -> str:
+        self.received = json.loads(messages[1]["content"])
         if self.error:
             raise self.error
-        return self.result
+        return json.dumps({"suggestions": self.result})
+
+
+def make_gateway(
+    result=None, error: Exception | None = None
+) -> tuple[AIGateway, FakeChatProvider]:
+    provider = FakeChatProvider(result=result, error=error)
+    return AIGateway([provider], max_retries=0), provider
 
 
 # --------------------------------------------------------------------------
@@ -184,11 +198,10 @@ def sample_suggestion_inputs() -> list[dict]:
 def test_suggestions_handles_disabled_empty_and_provider_failures():
     items = sample_suggestion_inputs()
     assert get_suggestions(items, None) == {"status": "disabled", "suggestions": []}
-    assert get_suggestions([], FakeProvider(error=AssertionError("unused"))) == {
-        "status": "available",
-        "suggestions": [],
-    }
-    assert get_suggestions(items, FakeProvider(error=TimeoutError("timeout"))) == {
+    unused_gw, _ = make_gateway(error=AssertionError("unused"))
+    assert get_suggestions([], unused_gw) == {"status": "available", "suggestions": []}
+    failing_gw, _ = make_gateway(error=TimeoutError("timeout"))
+    assert get_suggestions(items, failing_gw) == {
         "status": "unavailable",
         "suggestions": [],
     }
@@ -196,7 +209,7 @@ def test_suggestions_handles_disabled_empty_and_provider_failures():
 
 def test_suggestions_filters_hallucinated_ids_blank_text_and_strips_pii():
     valid_id = str(task_uuid(1))
-    provider = FakeProvider(
+    gateway, provider = make_gateway(
         result=[
             {"follow_up_id": valid_id, "text": "  Call the client today.  "},
             {"follow_up_id": str(task_uuid(999)), "text": "Hallucinated item"},
@@ -205,7 +218,7 @@ def test_suggestions_filters_hallucinated_ids_blank_text_and_strips_pii():
         ]
     )
 
-    result = get_suggestions(sample_suggestion_inputs(), provider)
+    result = get_suggestions(sample_suggestion_inputs(), gateway)
 
     assert result == {
         "status": "available",
@@ -258,7 +271,7 @@ def unauth_client(mock_uow: MagicMock):
 
 @pytest.fixture
 def auth_client(mock_uow: MagicMock, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: None)
+    monkeypatch.setattr(tasks_module, "get_ai_gateway", lambda: None)
     test_app = create_application()
     test_app.dependency_overrides[get_uow] = lambda: mock_uow
     test_app.dependency_overrides[get_clock] = lambda: NOW
@@ -313,17 +326,17 @@ def test_list_priority_actions_rejects_invalid_query_params(
 
 
 @pytest.mark.parametrize(
-    ("provider", "expected"),
+    ("gateway", "expected"),
     [
         (None, {"status": "disabled", "suggestions": []}),
         (
-            FakeProvider(error=RuntimeError("AI down")),
+            make_gateway(error=RuntimeError("AI down"))[0],
             {"status": "unavailable", "suggestions": []},
         ),
         (
-            FakeProvider(
+            make_gateway(
                 result=[{"follow_up_id": str(task_uuid(1)), "text": "Call today."}]
-            ),
+            )[0],
             {
                 "status": "available",
                 "suggestions": [
@@ -338,13 +351,13 @@ def test_suggestions_endpoint_outcomes(
     auth_client: TestClient,
     mock_uow: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
-    provider: FakeProvider | None,
+    gateway: AIGateway | None,
     expected: dict,
 ):
     mock_uow.tasks.list_priority_action_candidates.return_value = [
         make_candidate(1, -1)
     ]
-    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: provider)
+    monkeypatch.setattr(tasks_module, "get_ai_gateway", lambda: gateway)
 
     resp = auth_client.get("/priority-actions/suggestions")
 
@@ -354,7 +367,7 @@ def test_suggestions_endpoint_outcomes(
 
 def test_suggestions_drop_unknown_placeholders():
     valid_id = str(task_uuid(1))
-    provider = FakeProvider(
+    gateway, _ = make_gateway(
         result=[
             {
                 "follow_up_id": valid_id,
@@ -362,7 +375,7 @@ def test_suggestions_drop_unknown_placeholders():
             }
         ]
     )
-    result = get_suggestions(sample_suggestion_inputs(), provider)
+    result = get_suggestions(sample_suggestion_inputs(), gateway)
     assert result == {"status": "available", "suggestions": []}
 
 
@@ -411,8 +424,14 @@ def test_suggestions_endpoint_masks_and_restores_pii(
     )
     mock_uow.tasks.list_priority_action_candidates.return_value = [candidate]
 
-    class EchoProvider:
-        def suggest(self, items: list[dict]) -> list[dict]:
+    class EchoChatProvider:
+        name = "echo"
+        model = "echo-model"
+
+        def complete(
+            self, messages: list[dict], timeout: float, json_mode: bool = False
+        ) -> str:
+            items = json.loads(messages[1]["content"])
             payload = repr(items)
             for secret in (
                 "Alice Smith",
@@ -421,15 +440,23 @@ def test_suggestions_endpoint_masks_and_restores_pii(
                 "123 Main Street",
             ):
                 assert secret not in payload
-                assert items[0]["follow_up_id"] == str(task_uuid(1))
-            return [
+            assert items[0]["follow_up_id"] == str(task_uuid(1))
+            return json.dumps(
                 {
-                    "follow_up_id": items[0]["follow_up_id"],
-                    "text": items[0]["reason"],
+                    "suggestions": [
+                        {
+                            "follow_up_id": items[0]["follow_up_id"],
+                            "text": items[0]["reason"],
+                        }
+                    ]
                 }
-            ]
+            )
 
-    monkeypatch.setattr(tasks_module, "get_ai_provider", lambda: EchoProvider())
+    monkeypatch.setattr(
+        tasks_module,
+        "get_ai_gateway",
+        lambda: AIGateway([EchoChatProvider()], max_retries=0),
+    )
 
     resp = auth_client.get("/priority-actions/suggestions")
     assert resp.status_code == 200
