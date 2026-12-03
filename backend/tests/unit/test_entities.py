@@ -18,6 +18,7 @@ from app.domain.exceptions import (
     InvalidCancellationTokenError,
     InvalidSlotSelectionError,
     InvalidTimeWindowError,
+    ValidationDomainError,
 )
 from app.domain.structs import BufferConfig, TimeWindow
 
@@ -105,7 +106,7 @@ def test_availability_rule_validation() -> None:
     assert rule.day_of_week == 1
 
     # invalid day_of_week raises
-    with pytest.raises(ValueError, match="day_of_week"):
+    with pytest.raises(ValidationDomainError, match="day_of_week"):
         AvailabilityRule(
             id=uuid7(),
             organization_id=org_id,
@@ -130,7 +131,7 @@ def test_availability_rule_validation() -> None:
 
 
 def test_availability_override_requires_window_when_available() -> None:
-    with pytest.raises(ValueError, match="custom_window"):
+    with pytest.raises(ValidationDomainError, match="custom_window"):
         AvailabilityOverride(
             id=uuid7(),
             organization_id=uuid7(),

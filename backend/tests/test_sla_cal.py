@@ -139,12 +139,13 @@ def test_end_date_before_start_count_timedelta_between_date():
     assert result == timedelta(0)
 
 
-def test_resolved_compute_urgency():
+@pytest.mark.parametrize("status", ["completed", "cancelled", "failed"])
+def test_resolved_compute_urgency(status):
     tz = ZoneInfo("UTC")
     now = datetime(2026, 1, 5, 12, 0, tzinfo=UTC)
     due_date = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
 
-    result = compute_urgency("Resolved", due_date, tz, now)
+    result = compute_urgency(status=status, due_date=due_date, tz=tz, now=now)
 
     assert result == UrgencyState.RESOLVED
 

@@ -1,139 +1,141 @@
-"""Tests for the password recovery flow.
+"""Tests for the v2 password recovery flow.
 
-These run against an in-memory fake of the database layer, so they need no
-Postgres. They exercise the real router, real token hashing and real Argon2
+Runs against an in-memory Unit of Work stand-in, so no Postgres is required.
+Exercises the real v2 router, AuthService, SHA-256 token hashing, and PBKDF2
 password hashing.
 """
 
+from __future__ import annotations
+
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Self
+from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.v1.routers import password_reset
-from app.security.passwords import hash_password, verify_password
+from app.api.exception_handlers import register_domain_exception_handlers
+from app.api.v2.routers import auth as auth_router
+from app.core.security.passwords import hash_password, verify_password
+from app.dependencies.uow import get_clock, get_uow
+from app.domain.entities import AdvisorSessionRecord
+from app.services import auth as auth_service_module
 
 OLD_PASSWORD = "OldPassword123!"
 NEW_PASSWORD = "BrandNewPass456!"
 EMAIL = "advisor@example.com"
+BASE_NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+
+IDENTITY_ID = UUID("11111111-1111-4111-8111-111111111111")
+ORG_ID = UUID("22222222-2222-4222-8222-222222222222")
+SUB_ID = UUID("33333333-3333-4333-8333-333333333333")
+MEM_ID = UUID("44444444-4444-4444-8444-444444444444")
+PROFILE_ID = UUID("55555555-5555-4555-8555-555555555555")
 
 
-class FakeDB:
-    """Minimal in-memory stand-in for the two tables the flow touches."""
+class FakeIdentityRepository:
+    """In-memory stand-in for identities + local_credentials + password_reset_tokens."""
 
-    def __init__(self):
-        self.advisors = [
-            {
-                "id": 1,
-                "username": "advisor",
-                "email": EMAIL,
-                "password_hash": hash_password(OLD_PASSWORD),
-            }
-        ]
-        self.tokens = []
-        self._next_id = 1
+    def __init__(self) -> None:
+        self.advisor = AdvisorSessionRecord(
+            identity_id=IDENTITY_ID,
+            organization_id=ORG_ID,
+            subscription_id=SUB_ID,
+            membership_id=MEM_ID,
+            advisor_profile_id=PROFILE_ID,
+            email=EMAIL,
+            display_name="Advisor One",
+            timezone="America/Toronto",
+            password_hash=hash_password(OLD_PASSWORD),
+        )
+        self.tokens: list[dict] = []
 
-    # connection protocol
-    def __enter__(self):
-        return self
+    async def get_local_advisor_by_email(
+        self, email: str
+    ) -> AdvisorSessionRecord | None:
+        if email.strip().lower() == self.advisor.email.lower():
+            return self.advisor
+        return None
 
-    def __exit__(self, *exc):
-        return False
-
-    def cursor(self):
-        return FakeCursor(self)
-
-
-class FakeCursor:
-    def __init__(self, db):
-        self.db = db
-        self._row = None
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def fetchone(self):
-        return self._row
-
-    def execute(self, sql, params=()):
-        sql = " ".join(sql.split())
+    async def replace_password_reset_token(
+        self, *, identity_id: UUID, token_hash: str, expires_at: datetime
+    ) -> None:
         now = datetime.now(UTC)
-        self._row = None
+        for token in self.tokens:
+            if token["identity_id"] == identity_id and token["used_at"] is None:
+                token["used_at"] = now
+        self.tokens.append(
+            {
+                "identity_id": identity_id,
+                "token_hash": token_hash,
+                "expires_at": expires_at,
+                "used_at": None,
+            }
+        )
 
-        if sql.startswith("SELECT id, username FROM t_advisors WHERE email"):
-            for advisor in self.db.advisors:
-                if advisor["email"] == params[0]:
-                    self._row = (advisor["id"], advisor["username"])
+    async def is_reset_token_valid(self, *, token_hash: str, now: datetime) -> bool:
+        return any(
+            token["token_hash"] == token_hash
+            and token["used_at"] is None
+            and token["expires_at"] > now
+            for token in self.tokens
+        )
 
-        elif sql.startswith(
-            "UPDATE password_reset_tokens SET used_at = now() WHERE advisor_id"
-        ):
-            for token in self.db.tokens:
-                if token["advisor_id"] == params[0] and token["used_at"] is None:
-                    token["used_at"] = now
+    async def consume_reset_token_and_update_password(
+        self, *, token_hash: str, new_password_hash: str, now: datetime
+    ) -> UUID | None:
+        for token in self.tokens:
+            if (
+                token["token_hash"] == token_hash
+                and token["used_at"] is None
+                and token["expires_at"] > now
+            ):
+                token["used_at"] = now
+                self.advisor = replace(self.advisor, password_hash=new_password_hash)
+                return token["identity_id"]
+        return None
 
-        elif sql.startswith("INSERT INTO password_reset_tokens"):
-            advisor_id, token_hash, expires_at = params
-            self.db.tokens.append(
-                {
-                    "id": self.db._next_id,
-                    "advisor_id": advisor_id,
-                    "token_hash": token_hash,
-                    "expires_at": expires_at,
-                    "used_at": None,
-                }
-            )
-            self.db._next_id += 1
 
-        elif sql.startswith("SELECT 1 FROM password_reset_tokens"):
-            for token in self.db.tokens:
-                if (
-                    token["token_hash"] == params[0]
-                    and token["used_at"] is None
-                    and token["expires_at"] > now
-                ):
-                    self._row = (1,)
+class FakeUnitOfWork:
+    def __init__(self) -> None:
+        self.identities = FakeIdentityRepository()
+        self.committed = 0
 
-        elif sql.startswith(
-            "UPDATE password_reset_tokens SET used_at = now() WHERE token_hash"
-        ):
-            for token in self.db.tokens:
-                if (
-                    token["token_hash"] == params[0]
-                    and token["used_at"] is None
-                    and token["expires_at"] > now
-                ):
-                    token["used_at"] = now
-                    self._row = (token["advisor_id"],)
-                    break
+    async def __aenter__(self) -> Self:
+        return self
 
-        elif sql.startswith("UPDATE t_advisors SET password_hash"):
-            password_hash, advisor_id = params
-            for advisor in self.db.advisors:
-                if advisor["id"] == advisor_id:
-                    advisor["password_hash"] = password_hash
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        if exc_type is not None:
+            await self.rollback()
 
-        else:  # pragma: no cover - guards against silently ignoring new queries
-            raise AssertionError(f"Unexpected SQL in test: {sql}")
+    async def set_tenant_context(self, *args, **kwargs) -> None:
+        return None
+
+    async def commit(self) -> None:
+        self.committed += 1
+
+    async def rollback(self) -> None:
+        return None
 
 
 @pytest.fixture
-def db(monkeypatch):
-    fake = FakeDB()
-    monkeypatch.setattr(password_reset, "get_connection", lambda: fake)
-    return fake
+def fake_uow() -> FakeUnitOfWork:
+    return FakeUnitOfWork()
 
 
 @pytest.fixture
-def sent_emails(monkeypatch):
-    sent = []
+def clock() -> dict[str, datetime]:
+    return {"now": BASE_NOW}
+
+
+@pytest.fixture
+def sent_emails(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
+    sent: list[dict[str, str]] = []
     monkeypatch.setattr(
-        password_reset,
+        auth_service_module,
         "send_email",
         lambda to, subject, body: sent.append(
             {"to": to, "subject": subject, "body": body}
@@ -143,19 +145,29 @@ def sent_emails(monkeypatch):
 
 
 @pytest.fixture
-def client(db, sent_emails):
+def client(
+    fake_uow: FakeUnitOfWork,
+    clock: dict[str, datetime],
+    sent_emails: list[dict[str, str]],
+) -> TestClient:
     app = FastAPI()
-    app.include_router(password_reset.router, prefix="/api/v1")
+    register_domain_exception_handlers(app)
+    app.include_router(auth_router.router, prefix="/api/v2")
+    app.dependency_overrides[get_uow] = lambda: fake_uow
+    app.dependency_overrides[get_clock] = lambda: clock["now"]
     return TestClient(app)
 
 
-def request_reset(client, sent_emails, email=EMAIL):
-    response = client.post("/api/v1/auth/forgot-password", json={"email": email})
+def request_reset(
+    client: TestClient, sent_emails: list[dict[str, str]], email: str = EMAIL
+) -> str | None:
+    response = client.post("/api/v2/auth/forgot-password", json={"email": email})
     assert response.status_code == 200
     return sent_emails[-1]["body"] if sent_emails else None
 
 
-def extract_token(body):
+def extract_token(body: str | None) -> str:
+    assert body is not None
     match = re.search(r"token=([\w\-]+)", body)
     assert match, "reset link with token not found in email body"
     return match.group(1)
@@ -165,7 +177,7 @@ def extract_token(body):
 
 
 def test_forgot_password_sends_reset_link_to_registered_email(client, sent_emails):
-    response = client.post("/api/v1/auth/forgot-password", json={"email": EMAIL})
+    response = client.post("/api/v2/auth/forgot-password", json={"email": EMAIL})
 
     assert response.status_code == 200
     assert len(sent_emails) == 1
@@ -175,43 +187,44 @@ def test_forgot_password_sends_reset_link_to_registered_email(client, sent_email
 
 def test_forgot_password_is_case_insensitive(client, sent_emails):
     response = client.post(
-        "/api/v1/auth/forgot-password", json={"email": "Advisor@Example.COM"}
+        "/api/v2/auth/forgot-password", json={"email": "Advisor@Example.COM"}
     )
 
     assert response.status_code == 200
     assert len(sent_emails) == 1
 
 
-def test_forgot_password_gives_same_response_for_unknown_email(client, sent_emails, db):
-    known = client.post("/api/v1/auth/forgot-password", json={"email": EMAIL})
+def test_forgot_password_gives_same_response_for_unknown_email(
+    client, sent_emails, fake_uow
+):
+    known = client.post("/api/v2/auth/forgot-password", json={"email": EMAIL})
     unknown = client.post(
-        "/api/v1/auth/forgot-password", json={"email": "nobody@example.com"}
+        "/api/v2/auth/forgot-password", json={"email": "nobody@example.com"}
     )
 
     assert unknown.status_code == known.status_code == 200
     assert unknown.json() == known.json()
-    # Only the known account produced an email and a token.
     assert len(sent_emails) == 1
-    assert len(db.tokens) == 1
+    assert len(fake_uow.identities.tokens) == 1
 
 
 @pytest.mark.parametrize(
     "bad_email", ["", "not-an-email", "missing@tld", "@example.com"]
 )
 def test_forgot_password_rejects_invalid_email(client, sent_emails, bad_email):
-    response = client.post("/api/v1/auth/forgot-password", json={"email": bad_email})
+    response = client.post("/api/v2/auth/forgot-password", json={"email": bad_email})
 
     assert response.status_code == 422
     assert sent_emails == []
 
 
-def test_only_token_hash_is_stored(client, sent_emails, db):
-    body = request_reset(client, sent_emails)
-    token = extract_token(body)
+def test_only_token_hash_is_stored(client, sent_emails, fake_uow):
+    token = extract_token(request_reset(client, sent_emails))
 
-    assert len(db.tokens) == 1
-    assert token != db.tokens[0]["token_hash"]
-    assert token not in db.tokens[0]["token_hash"]
+    assert len(fake_uow.identities.tokens) == 1
+    stored_hash = fake_uow.identities.tokens[0]["token_hash"]
+    assert token != stored_hash
+    assert token not in stored_hash
 
 
 def test_new_request_invalidates_previous_link(client, sent_emails):
@@ -221,13 +234,13 @@ def test_new_request_invalidates_previous_link(client, sent_emails):
     assert first != second
     assert (
         client.get(
-            "/api/v1/auth/reset-password/validate", params={"token": first}
+            "/api/v2/auth/reset-password/validate", params={"token": first}
         ).status_code
         == 400
     )
     assert (
         client.get(
-            "/api/v1/auth/reset-password/validate", params={"token": second}
+            "/api/v2/auth/reset-password/validate", params={"token": second}
         ).status_code
         == 200
     )
@@ -240,7 +253,7 @@ def test_validate_accepts_fresh_token(client, sent_emails):
     token = extract_token(request_reset(client, sent_emails))
 
     response = client.get(
-        "/api/v1/auth/reset-password/validate", params={"token": token}
+        "/api/v2/auth/reset-password/validate", params={"token": token}
     )
 
     assert response.status_code == 200
@@ -248,19 +261,19 @@ def test_validate_accepts_fresh_token(client, sent_emails):
 
 def test_validate_rejects_unknown_token(client):
     response = client.get(
-        "/api/v1/auth/reset-password/validate", params={"token": "x" * 43}
+        "/api/v2/auth/reset-password/validate", params={"token": "x" * 43}
     )
 
     assert response.status_code == 400
-    assert "invalid or has expired" in response.json()["detail"]
+    assert "invalid or has expired" in response.text.lower()
 
 
-def test_validate_rejects_expired_token(client, sent_emails, db):
+def test_validate_rejects_expired_token(client, sent_emails, clock):
     token = extract_token(request_reset(client, sent_emails))
-    db.tokens[0]["expires_at"] = datetime.now(UTC) - timedelta(minutes=1)
+    clock["now"] = BASE_NOW + timedelta(minutes=31)
 
     response = client.get(
-        "/api/v1/auth/reset-password/validate", params={"token": token}
+        "/api/v2/auth/reset-password/validate", params={"token": token}
     )
 
     assert response.status_code == 400
@@ -269,67 +282,74 @@ def test_validate_rejects_expired_token(client, sent_emails, db):
 # ---------- reset-password ----------
 
 
-def test_reset_password_updates_password_so_new_one_works(client, sent_emails, db):
+def test_reset_password_updates_password_so_new_one_works(
+    client, sent_emails, fake_uow
+):
     token = extract_token(request_reset(client, sent_emails))
 
     response = client.post(
-        "/api/v1/auth/reset-password", json={"token": token, "password": NEW_PASSWORD}
+        "/api/v2/auth/reset-password", json={"token": token, "password": NEW_PASSWORD}
     )
 
     assert response.status_code == 200
-    stored_hash = db.advisors[0]["password_hash"]
+    stored_hash = fake_uow.identities.advisor.password_hash
+    assert stored_hash is not None
     assert verify_password(NEW_PASSWORD, stored_hash)
     assert not verify_password(OLD_PASSWORD, stored_hash)
 
 
-def test_reset_token_cannot_be_used_twice(client, sent_emails, db):
+def test_reset_token_cannot_be_used_twice(client, sent_emails, fake_uow):
     token = extract_token(request_reset(client, sent_emails))
 
     first = client.post(
-        "/api/v1/auth/reset-password", json={"token": token, "password": NEW_PASSWORD}
+        "/api/v2/auth/reset-password", json={"token": token, "password": NEW_PASSWORD}
     )
     second = client.post(
-        "/api/v1/auth/reset-password",
+        "/api/v2/auth/reset-password",
         json={"token": token, "password": "AnotherPass789!!"},
     )
 
     assert first.status_code == 200
     assert second.status_code == 400
-    # The second attempt must not have changed the password.
-    assert verify_password(NEW_PASSWORD, db.advisors[0]["password_hash"])
+    assert fake_uow.identities.advisor.password_hash is not None
+    assert verify_password(NEW_PASSWORD, fake_uow.identities.advisor.password_hash)
 
 
-def test_reset_rejects_expired_token(client, sent_emails, db):
+def test_reset_rejects_expired_token(client, sent_emails, fake_uow, clock):
     token = extract_token(request_reset(client, sent_emails))
-    db.tokens[0]["expires_at"] = datetime.now(UTC) - timedelta(seconds=1)
+    clock["now"] = BASE_NOW + timedelta(minutes=31)
 
     response = client.post(
-        "/api/v1/auth/reset-password", json={"token": token, "password": NEW_PASSWORD}
+        "/api/v2/auth/reset-password", json={"token": token, "password": NEW_PASSWORD}
     )
 
     assert response.status_code == 400
-    assert verify_password(OLD_PASSWORD, db.advisors[0]["password_hash"])
+    assert fake_uow.identities.advisor.password_hash is not None
+    assert verify_password(OLD_PASSWORD, fake_uow.identities.advisor.password_hash)
 
 
-def test_reset_rejects_unknown_token(client, db):
+def test_reset_rejects_unknown_token(client, fake_uow):
     response = client.post(
-        "/api/v1/auth/reset-password",
+        "/api/v2/auth/reset-password",
         json={"token": "z" * 43, "password": NEW_PASSWORD},
     )
 
     assert response.status_code == 400
-    assert verify_password(OLD_PASSWORD, db.advisors[0]["password_hash"])
+    assert fake_uow.identities.advisor.password_hash is not None
+    assert verify_password(OLD_PASSWORD, fake_uow.identities.advisor.password_hash)
 
 
 @pytest.mark.parametrize("bad_password", ["short", "a" * 11, "a" * 129])
-def test_reset_enforces_password_requirements(client, sent_emails, db, bad_password):
+def test_reset_enforces_password_requirements(
+    client, sent_emails, fake_uow, bad_password
+):
     token = extract_token(request_reset(client, sent_emails))
 
     response = client.post(
-        "/api/v1/auth/reset-password", json={"token": token, "password": bad_password}
+        "/api/v2/auth/reset-password", json={"token": token, "password": bad_password}
     )
 
     assert response.status_code == 422
-    # A rejected password must not burn the token; the advisor can retry.
-    assert db.tokens[0]["used_at"] is None
-    assert verify_password(OLD_PASSWORD, db.advisors[0]["password_hash"])
+    assert fake_uow.identities.tokens[0]["used_at"] is None
+    assert fake_uow.identities.advisor.password_hash is not None
+    assert verify_password(OLD_PASSWORD, fake_uow.identities.advisor.password_hash)

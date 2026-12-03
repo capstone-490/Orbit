@@ -4,16 +4,16 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
+from app.api.v1.booking_emails import notify_client_rescheduled
 from app.api.v1.routers.google_meet_integration import update_calendar_event_time
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
-from app.services.booking_emails import notify_client_rescheduled
 
 CONTINUING_SESSION_DURATION = timedelta(hours=1)
 
 router = APIRouter(
     prefix="/meetings",
-    tags=["Meetings"],
+    tags=["meetings"],
     dependencies=[Depends(get_current_advisor)],
 )
 

@@ -63,18 +63,18 @@ TABLE_ORDER = (
 # Fixed text instead of Faker, so goals can never contain personal data
 # and each duration always fits its goal.
 GOAL_TEMPLATES: tuple[tuple[str, str, str], ...] = (
-    ("Build a 6-month emergency fund", "short_term", "Savings"),
-    ("Pay off credit card balance", "short_term", "Debt reduction"),
-    ("Review life insurance coverage", "short_term", "Insurance"),
-    ("Plan a family vacation budget", "short_term", "Savings"),
-    ("Save for a home down payment", "medium_term", "Home"),
-    ("Maximize annual TFSA contributions", "medium_term", "Investment"),
-    ("Replace the family vehicle", "medium_term", "Savings"),
-    ("Create a business continuity plan", "medium_term", "Business planning"),
-    ("Fund a child's RESP", "long_term", "Education"),
-    ("Grow RRSP savings", "long_term", "Retirement"),
-    ("Build a retirement income plan", "long_term", "Retirement"),
-    ("Plan charitable giving", "long_term", "Estate planning"),
+    ("Build a 6-month emergency fund", "short_term", "emergency_fund"),
+    ("Pay off credit card balance", "short_term", "debt_payoff"),
+    ("Review life insurance coverage", "short_term", "aging_parents"),
+    ("Plan a family vacation budget", "short_term", "major_purchase"),
+    ("Save for a home down payment", "medium_term", "buy_home"),
+    ("Maximize annual TFSA contributions", "medium_term", "alternative_income"),
+    ("Replace the family vehicle", "medium_term", "emergency_fund"),
+    ("Create a business continuity plan", "medium_term", "major_purchase"),
+    ("Fund a child's RESP", "long_term", "education"),
+    ("Grow RRSP savings", "long_term", "retirement"),
+    ("Build a retirement income plan", "long_term", "retirement"),
+    ("Plan charitable giving", "long_term", "legacy_estate"),
 )
 
 # Weighted statuses; never "deleted" (that would require deleted_at).
@@ -437,7 +437,6 @@ def create_note(
         "content": content,
         # Exactly one author (chk_notes_single_author): the client's advisor.
         "author_membership_id": client["primary_advisor_membership_id"],
-        "status": "active",
         "created_at": created_at,
         "updated_at": created_at,
     }
@@ -536,7 +535,6 @@ def create_meeting(
         "organizer_membership_id": advisor_id,
         # Half-open [start, end): required by the scheduled_range CHECK.
         "scheduled_range": Range(start, end, bounds="[)"),
-        "status": "active",
         "completion_status": completion_status,
         "created_at": created_at,
         "updated_at": created_at,

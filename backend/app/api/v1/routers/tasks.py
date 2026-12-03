@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Error as PsycopgError
 
 from app.api.v1.schemas.task import TaskCreate, TaskResponse
@@ -20,11 +20,10 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 @router.get("", response_model=list[TaskResponse])
 def get_tasks(
-    client_id: int,
-    user_timezone: str = "UTC",
+    client_id: int = Query(..., gt=0),
+    user_timezone: str = Query(default="UTC"),
     advisor: dict[str, int] = Depends(get_current_advisor),
 ):
-
     try:
         timezone_zi = get_timezone(user_timezone)
 
@@ -66,7 +65,7 @@ def get_tasks(
 @router.post("", response_model=TaskResponse, status_code=201)
 def create_task(
     task: TaskCreate,
-    user_timezone: str = "UTC",
+    user_timezone: str = Query(default="UTC"),
     advisor: dict[str, int] = Depends(get_current_advisor),
 ):
 
@@ -149,14 +148,13 @@ def build_task_response(
     timezone_zi: ZoneInfo,
     now: datetime | None = None,
 ) -> TaskResponse:
-
-    urgency = compute_urgency(status=row[4], due_date=row[5], tz=timezone_zi, now=now)
-
+    normalized_status = "completed" if row[4] == "Resolved" else row[4]
+    urgency = compute_urgency(
+        status=normalized_status, due_date=row[5], tz=timezone_zi, now=now
+    )
     last_contact_date_user_zi = None
-
     if row[6] is not None:
         last_contact_date_user_zi = force_timezone_on_DB_return(row[6], timezone_zi)
-
     return TaskResponse(
         id=row[0],
         title=row[1],

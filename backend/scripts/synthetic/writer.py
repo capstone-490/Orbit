@@ -317,18 +317,19 @@ async def write_synthetic_data(
         async with session_factory() as session, session.begin():
             await configure_transaction_context(session)
             await acquire_seed_lock(session)
-
             if await has_existing_synthetic_data(session):
                 raise SyntheticDataAlreadyPresentError(
                     "Synthetic data already exists in the database. "
                     "Run `make clean` to reset the database before seeding again."
                 )
-
             inserted_counts = await insert_synthetic_rows(
                 session,
                 generated_data,
             )
-
+            # Validate deferred triggers now, then restore DEFERRED mode so
+            # outer savepoint-wrapped test transactions can still tear down cleanly.
+            await session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+            await session.execute(text("SET CONSTRAINTS ALL DEFERRED"))
         # Exiting session.begin() commits the transaction.
         # Deferred database constraints are checked at this point.
     except DBAPIError as exc:

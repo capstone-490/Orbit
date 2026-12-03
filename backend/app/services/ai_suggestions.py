@@ -1,5 +1,7 @@
-# Substantial AI assistance used; verified with backend unit tests.
-# 50% or more AI-generated code
+# 50% or more AI-generated code ;  verified with backend unit tests.
+# The business logic was designed and
+# implemented by me with AI assistance. All AI-generated code was
+# manually reviewed, adapted, and tested to ensure correctness.
 """Optional AI suggestions for the advisor's priority actions.
 
 AI is strictly best-effort: if it is disabled, misconfigured, slow, or returns
@@ -29,7 +31,7 @@ SYSTEM_PROMPT = (
     "list of urgent follow-ups. For the most important ones, write one short, "
     "concrete next step each (max 25 words). Do not invent facts that are not "
     'in the input. Reply with JSON only, in the form {"suggestions": '
-    '[{"follow_up_id": <int>, "text": "<next step>"}]}.'
+    '[{"follow_up_id": "<uuid>", "text": "<next step>"}]}.'
     " Preserve any personal-information placeholders exactly as "
     "provided. Do not modify or invent placeholders."
 )
@@ -37,7 +39,6 @@ SYSTEM_PROMPT = (
 
 class PerItemMasker:
     """Masks item ``i`` of a list with its own context.
-
     Each follow-up gets its own placeholder namespace, so the model cannot
     move one client's details into another follow-up's suggestion.
     """
@@ -49,7 +50,7 @@ class PerItemMasker:
         if not isinstance(value, list) or len(value) != len(self.contexts):
             raise ValueError("PerItemMasker expects one item per context.")
         return [
-            context.mask(item)
+            {k: v if k == "follow_up_id" else context.mask(v) for k, v in item.items()}
             for context, item in zip(self.contexts, value, strict=True)
         ]
 
@@ -112,19 +113,17 @@ def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
 
     if gateway is None:
         return {"status": "disabled", "suggestions": []}
-
     if not actions:
         return {"status": "available", "suggestions": []}
-
     try:
         selected = actions[:MAX_ITEMS_SENT]
-
         clients = [
             {
                 "name": action.get("client_name"),
                 "email": action.get("client_email"),
                 "phone_number": action.get("client_phone_number"),
                 "address": action.get("client_address"),
+                "occupation": action.get("client_occupation"),
             }
             for action in actions
         ]
@@ -144,23 +143,19 @@ def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
         raw_suggestions = _parse_suggestions(content)
 
         suggestions = []
-
         for suggestion in raw_suggestions:
             if not isinstance(suggestion, dict):
                 continue
-
             follow_up_id = suggestion.get("follow_up_id")
             text = suggestion.get("text")
-
             if (
-                type(follow_up_id) is not int
+                isinstance(follow_up_id, bool)
+                or not isinstance(follow_up_id, (int, str))
                 or follow_up_id not in context_by_id
                 or not isinstance(text, str)
             ):
                 continue
-
             text = text.strip()
-
             if not text:
                 continue
 
@@ -168,28 +163,22 @@ def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
 
             if context.has_unknown_placeholders(text):
                 continue
-
             text = context.restore(text)
-
             suggestions.append(
                 {
                     "follow_up_id": follow_up_id,
                     "text": text[:MAX_SUGGESTION_LENGTH],
                 }
             )
-
             if len(suggestions) == MAX_SUGGESTIONS:
                 break
-
         return {
             "status": "available",
             "suggestions": suggestions,
         }
-
     except Exception:  # noqa: BLE001
         # Fail closed without logging potentially sensitive exception details.
         logger.warning("AI suggestions unavailable")
-
         return {
             "status": "unavailable",
             "suggestions": [],

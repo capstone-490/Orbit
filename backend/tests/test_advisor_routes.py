@@ -20,6 +20,10 @@ def mock_db(monkeypatch):
     return connection, cursor
 
 
+def normalize_sql(query: str) -> str:
+    return " ".join(query.lower().split())
+
+
 def test_list_advisor_tasks_returns_client_names(mock_db, client):
     _, cursor = mock_db
     cursor.fetchall.return_value = [

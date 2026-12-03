@@ -185,5 +185,6 @@ async def test_set_flag(
         "feature_a",
         True,
         description=expected_description,
+        updated_by=expected_actor,
     )
     uow.commit.assert_awaited_once()

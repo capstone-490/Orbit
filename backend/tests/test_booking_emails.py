@@ -2,7 +2,7 @@
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
-from app.services import booking_emails
+from app.api.v1 import booking_emails
 
 START = datetime(2030, 6, 1, 13, 30, tzinfo=UTC)
 

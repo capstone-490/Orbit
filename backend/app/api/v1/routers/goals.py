@@ -17,6 +17,13 @@ router = APIRouter(
     dependencies=[Depends(get_current_advisor)],
 )
 
+_V1_TO_DB_DURATION = {
+    "Short-term": "short_term",
+    "Medium-term": "medium_term",
+    "Long-term": "long_term",
+}
+_DB_TO_V1_DURATION = {v: k for k, v in _V1_TO_DB_DURATION.items()}
+
 
 # Goal data model and validation
 class GoalCreate(BaseModel):
@@ -37,18 +44,26 @@ class GoalsCreate(BaseModel):
 @router.get("/goals/types")
 def list_goal_types():
     with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
+        cur.execute("""
             SELECT code, name, duration, category
             FROM public.goal_types
-            ORDER BY duration, name
-            """
-        )
-
+            ORDER BY
+                CASE duration
+                    WHEN 'short_term' THEN 1
+                    WHEN 'medium_term' THEN 2
+                    WHEN 'long_term' THEN 3
+                    ELSE 4
+                END,
+                name
+        """)
         columns = [column.name for column in cur.description]
         rows = cur.fetchall()
-
-    return [dict(zip(columns, row)) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(zip(columns, row))
+        item["duration"] = _DB_TO_V1_DURATION.get(item["duration"], item["duration"])
+        result.append(item)
+    return result
 
 
 # Retrieve saved goals for a client
@@ -155,7 +170,7 @@ def create_client_goals(
                     """,
                     {
                         "code": goal.type,
-                        "duration": goal.duration,
+                        "duration": _V1_TO_DB_DURATION[goal.duration],
                     },
                 )
 

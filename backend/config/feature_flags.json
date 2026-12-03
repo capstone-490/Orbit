@@ -1,16 +1,16 @@
 {
-    "flags": [
-        {
-            "name": "demo-ab",
-            "enabled": false,
-            "rollout_percent": 0,
-            "description": "Demo A/B test"
-        },
-        {
-            "name": "use_v2_workspace",
-            "enabled": false,
-            "description": "Use the v2 RLS backend and v2 frontend pages."
-        }
-
-    ]
+  "flags": [
+    {
+      "name": "demo-ab",
+      "enabled": false,
+      "rollout_percent": 0,
+      "description": "Demo A/B test"
+    },
+    {
+      "name": "use_v2_workspace",
+      "enabled": true,
+      "rollout_percent": 100,
+      "description": "Enable v2 multi-tenant advisor workspace"
+    }
+  ]
 }

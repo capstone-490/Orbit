@@ -27,7 +27,7 @@ from app.domain.repositories import (
     AbstractBookingRepository,
     AbstractScheduleRepository,
 )
-from app.domain.structs import BufferConfig, TimeWindow
+from app.domain.structs import BookingNotificationContext, BufferConfig, TimeWindow
 from app.domain.uow import AbstractUnitOfWork
 from app.services.public_booking import PublicBookingService, hash_cancel_token
 
@@ -38,6 +38,54 @@ NY_TZ = ZoneInfo("America/New_York")
 # In-Memory Fake Repositories & FakeUnitOfWork
 #    Simulates PostgreSQL tables, GiST overlap checks, and RLS context in RAM!
 # =============================================================================
+
+
+from app.domain.entities import AuthzTupleSpec
+from app.domain.repositories import AbstractOutboxRepository
+
+
+class FakeOutboxRepository(AbstractOutboxRepository):
+    def __init__(self) -> None:
+        self.upserts: list[dict[str, object]] = []
+        self.revocations: list[dict[str, object]] = []
+
+    async def enqueue_tuple_upserts(
+        self,
+        *,
+        organization_id: UUID,
+        aggregate_type: str,
+        aggregate_id: UUID,
+        tuples: list[AuthzTupleSpec],
+        aggregate_version: int = 1,
+    ) -> None:
+        self.upserts.append(
+            {
+                "organization_id": organization_id,
+                "aggregate_type": aggregate_type,
+                "aggregate_id": aggregate_id,
+                "tuples": tuples,
+                "aggregate_version": aggregate_version,
+            }
+        )
+
+    async def enqueue_tuple_revocations(
+        self,
+        *,
+        organization_id: UUID,
+        aggregate_type: str,
+        aggregate_id: UUID,
+        tuples: list[AuthzTupleSpec],
+        aggregate_version: int = 1,
+    ) -> None:
+        self.revocations.append(
+            {
+                "organization_id": organization_id,
+                "aggregate_type": aggregate_type,
+                "aggregate_id": aggregate_id,
+                "tuples": tuples,
+                "aggregate_version": aggregate_version,
+            }
+        )
 
 
 class FakeScheduleRepository(AbstractScheduleRepository):
@@ -115,6 +163,19 @@ class FakeScheduleRepository(AbstractScheduleRepository):
                 busy.append(window)
 
         return busy
+
+    async def ensure_advisor_defaults(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        display_name: str,
+        timezone: str,
+        now: datetime,
+        token_prefix: str | None = None,
+    ) -> list[str]:
+        return []
 
 
 class FakeBookingRepository(AbstractBookingRepository):
@@ -206,6 +267,7 @@ class FakeBookingRepository(AbstractBookingRepository):
         meeting_type: MeetingType,
         prospect_full_name: str,
         prospect_email: str,
+        now: datetime | None = None,
     ) -> UUID:
         return uuid4()
 
@@ -228,6 +290,36 @@ class FakeBookingRepository(AbstractBookingRepository):
     ) -> None:
         self.cancelled_meetings.append(internal_meeting_id)
 
+    async def sync_from_internal_meeting_reschedule(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        internal_meeting_id: UUID,
+        new_slot: TimeWindow,
+    ) -> None:
+        return None
+
+    async def cancel_by_internal_meeting(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        internal_meeting_id: UUID,
+        now: datetime,
+        reason: str = "Cancelled by advisor",
+    ) -> None:
+        return None
+
+    async def get_notification_context(
+        self,
+        *,
+        organization_id: UUID,
+        subscription_id: UUID,
+        booking_id: UUID,
+    ) -> BookingNotificationContext | None:
+        return None
+
 
 class FakeUnitOfWork(AbstractUnitOfWork):
     schedules: FakeScheduleRepository
@@ -236,6 +328,7 @@ class FakeUnitOfWork(AbstractUnitOfWork):
     def __init__(self) -> None:
         self.bookings = FakeBookingRepository()
         self.schedules = FakeScheduleRepository(self.bookings.bookings)
+        self.outbox = FakeOutboxRepository()
         self.committed = False
         self.rolled_back = False
         self.current_org_id: UUID | None = None

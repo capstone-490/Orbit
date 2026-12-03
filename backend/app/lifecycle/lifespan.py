@@ -3,9 +3,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.auth import _secret
 from app.core.config import settings
 from app.core.security.anonymizer import TokenStore
+from app.dependencies.authentication import validate_auth_secret
 from app.infrastructure.database import build_async_engine, build_session_factory
 from app.observability.logging_config import configure_logging, get_logger
 
@@ -18,7 +18,8 @@ async def lifespan(
 ) -> AsyncGenerator[None]:
     configure_logging()
     logger.info("Starting Orbit API")
-    _secret()
+
+    validate_auth_secret()
     TokenStore._load_secret()
 
     engine = build_async_engine(

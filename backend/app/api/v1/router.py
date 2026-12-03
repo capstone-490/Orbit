@@ -5,8 +5,6 @@ from app.api.v1.routers import (
     advisor_registrations,
     advisors,
     clients,
-    debug,
-    feature_flags,
     follow_ups,
     goals,
     google_meet_integration,
@@ -25,10 +23,8 @@ router.include_router(advisor_registrations.router)
 router.include_router(advisors.router)
 router.include_router(actionable_issues.router)
 router.include_router(clients.router)
-router.include_router(feature_flags.router)
 router.include_router(google_meet_integration.router)
 router.include_router(google_meet_integration.public_router)
-router.include_router(debug.router)
 router.include_router(follow_ups.router)
 router.include_router(goals.router)
 router.include_router(meetings.router)
