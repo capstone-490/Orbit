@@ -332,10 +332,13 @@ function MonthlySlotPicker({
 export default function BookMeeting() {
   const navigate = useNavigate()
   const { publicToken: routeToken } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const initialToken = (routeToken || searchParams.get('token') || '').trim()
-  const initialCancelToken = (searchParams.get('cancel_token') || '').trim()
+  const initialCancelToken = (() => {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    return (hashParams.get('cancel_token') || searchParams.get('cancel_token') || '').trim()
+  })()
   const initialMode =
     searchParams.get('action') === 'manage' || (!initialToken && initialCancelToken)
       ? 'manage'
@@ -397,6 +400,28 @@ export default function BookMeeting() {
   const [manageSubmitting, setManageSubmitting] = useState(false)
   const [manageError, setManageError] = useState('')
   const [manageResult, setManageResult] = useState(null)
+
+  useEffect(() => {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const hasHashToken = hashParams.has('cancel_token')
+    const hasQueryToken = searchParams.has('cancel_token')
+    if (!hasQueryToken && !hasHashToken) return
+
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('cancel_token')
+
+    if (hasHashToken) {
+      hashParams.delete('cancel_token')
+      const nextHash = hashParams.toString()
+      const nextQuery = nextParams.toString()
+      const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${nextHash ? `#${nextHash}` : ''}`
+      window.history.replaceState(window.history.state, '', cleanUrl)
+    }
+
+    if (hasQueryToken) {
+      setSearchParams(nextParams, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
 
   const currentAvailabilityKey = publicToken
     ? `${publicToken}|${monthCursor.getFullYear()}|${monthCursor.getMonth() + 1}|${viewerTimezone}|${availabilityTick}`
