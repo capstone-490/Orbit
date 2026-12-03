@@ -1,3 +1,4 @@
+# 50% or more AI-generated code
 import pytest
 
 from app.core.security.redactor import redact_data, redact_exception, redact_text

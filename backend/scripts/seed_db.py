@@ -9,12 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.dependencies.db import SessionLocal
-from scripts.synthetic.writer import (
-    SeedingNotAllowedError,
-    SyntheticDataAlreadyPresentError,
-    SyntheticSeedFailedError,
-    seed_synthetic_database,
-)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -57,6 +51,8 @@ DEMO_CLIENTS = (
         "timeline": "Insurance Education",
     },
 )
+
+DEMO_SNAPSHOT_EMAIL = "taylor.chen.demo@example.com"
 
 DEMO_TASKS = (
     ("alex.morgan.demo@example.com", "Review sample monthly budget", "TO_DO", 2),
@@ -220,6 +216,80 @@ def _insert_demo_rows(db: Session, statement: str, rows: list[dict]) -> None:
     db.execute(text(statement), rows)
 
 
+def _seed_demo_snapshot(db: Session, client_id: int) -> None:
+    created = db.execute(
+        text("""
+            INSERT INTO t_client_financial_snapshots (client_id)
+            VALUES (:client_id)
+            ON CONFLICT (client_id) DO NOTHING
+            RETURNING client_id
+        """),
+        {"client_id": client_id},
+    ).scalar_one_or_none()
+    if created is None:
+        return
+
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_income (client_id, description, amount, frequency)
+        VALUES (:client_id, :description, :amount, :frequency)
+        """,
+        [
+            {
+                "client_id": client_id,
+                "description": "Uniqlo",
+                "amount": 1500,
+                "frequency": "weekly",
+            }
+        ],
+    )
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_expenses (client_id, description, amount, frequency)
+        VALUES (:client_id, :description, :amount, :frequency)
+        """,
+        [
+            {
+                "client_id": client_id,
+                "description": "Apartment",
+                "amount": 700,
+                "frequency": "monthly",
+            },
+            {
+                "client_id": client_id,
+                "description": "Grocery",
+                "amount": 150,
+                "frequency": "weekly",
+            },
+        ],
+    )
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_assets (client_id, description, value)
+        VALUES (:client_id, :description, :value)
+        """,
+        [{"client_id": client_id, "description": "House", "value": 500000}],
+    )
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_debts (client_id, description, balance, interest_rate)
+        VALUES (:client_id, :description, :balance, :interest_rate)
+        """,
+        [
+            {
+                "client_id": client_id,
+                "description": "Coffee",
+                "balance": 7,
+                "interest_rate": 10,
+            }
+        ],
+    )
+
+
 def seed_data(db: Session) -> None:
     advisor_ids = (
         db.execute(text("SELECT id FROM t_advisors ORDER BY id")).scalars().all()
@@ -264,6 +334,8 @@ def seed_data(db: Session) -> None:
             "Demo client email is already assigned to another advisor; "
             "no demo data was added."
         )
+
+    _seed_demo_snapshot(db, client_ids[DEMO_SNAPSHOT_EMAIL])
 
     _insert_demo_rows(
         db,
@@ -546,6 +618,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run_synthetic_seed(args: argparse.Namespace) -> int:
     """Seed synthetic data and return the process exit code."""
+    # Imported here, not at module level, because the synthetic generator needs Faker,
+    # a dev-only dependency. The legacy demo seed must keep working in the
+    # runtime image, which is built with --no-dev.
+    try:
+        from scripts.synthetic.writer import (
+            SeedingNotAllowedError,
+            SyntheticDataAlreadyPresentError,
+            SyntheticSeedFailedError,
+            seed_synthetic_database,
+        )
+    except ModuleNotFoundError as exc:
+        logger.error(
+            "Synthetic seeding needs dev dependencies (%s). "
+            "Use the 'dev' image target or run 'uv sync --dev'.",
+            exc.name,
+        )
+        return 1
     try:
         counts = asyncio.run(
             seed_synthetic_database(

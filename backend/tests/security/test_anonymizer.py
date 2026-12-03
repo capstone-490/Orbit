@@ -1,3 +1,4 @@
+# 50% or more AI-generated code
 import pytest
 
 from app.api.v1.routers.clients import ClientCreate
@@ -298,3 +299,26 @@ def test_detects_foreign_placeholders():
     assert not first.has_unknown_placeholders(alice_token)
     assert first.has_unknown_placeholders(bob_token)
     assert second.has_unknown_placeholders(alice_token)
+
+
+@pytest.mark.parametrize(
+    "invented",
+    [
+        "[DATE_6b58ddb1438048f3_3]",
+        "[CLIENT_1]",
+        "[sin_abc_2]",
+        "[Account_x]",
+    ],
+)
+def test_detects_placeholders_of_kinds_it_never_creates(invented):
+    context = MaskingContext([{"name": "Alice Smith"}])
+    alice_token = context.mask("Alice Smith")
+
+    assert not context.has_unknown_placeholders(f"Call {alice_token} today")
+    assert context.has_unknown_placeholders(f"Call {alice_token} by {invented}")
+
+
+def test_plain_brackets_are_not_placeholders():
+    context = MaskingContext([])
+
+    assert not context.has_unknown_placeholders("Review [draft] and [Q4 plan]")
