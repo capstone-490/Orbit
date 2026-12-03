@@ -1,5 +1,8 @@
+import argparse
+import asyncio
 import logging
 import sys
+from collections.abc import Sequence
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -48,6 +51,8 @@ DEMO_CLIENTS = (
         "timeline": "Insurance Education",
     },
 )
+
+DEMO_SNAPSHOT_EMAIL = "taylor.chen.demo@example.com"
 
 DEMO_TASKS = (
     ("alex.morgan.demo@example.com", "Review sample monthly budget", "TO_DO", 2),
@@ -211,6 +216,80 @@ def _insert_demo_rows(db: Session, statement: str, rows: list[dict]) -> None:
     db.execute(text(statement), rows)
 
 
+def _seed_demo_snapshot(db: Session, client_id: int) -> None:
+    created = db.execute(
+        text("""
+            INSERT INTO t_client_financial_snapshots (client_id)
+            VALUES (:client_id)
+            ON CONFLICT (client_id) DO NOTHING
+            RETURNING client_id
+        """),
+        {"client_id": client_id},
+    ).scalar_one_or_none()
+    if created is None:
+        return
+
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_income (client_id, description, amount, frequency)
+        VALUES (:client_id, :description, :amount, :frequency)
+        """,
+        [
+            {
+                "client_id": client_id,
+                "description": "Uniqlo",
+                "amount": 1500,
+                "frequency": "weekly",
+            }
+        ],
+    )
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_expenses (client_id, description, amount, frequency)
+        VALUES (:client_id, :description, :amount, :frequency)
+        """,
+        [
+            {
+                "client_id": client_id,
+                "description": "Apartment",
+                "amount": 700,
+                "frequency": "monthly",
+            },
+            {
+                "client_id": client_id,
+                "description": "Grocery",
+                "amount": 150,
+                "frequency": "weekly",
+            },
+        ],
+    )
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_assets (client_id, description, value)
+        VALUES (:client_id, :description, :value)
+        """,
+        [{"client_id": client_id, "description": "House", "value": 500000}],
+    )
+    _insert_demo_rows(
+        db,
+        """
+        INSERT INTO t_client_debts (client_id, description, balance, interest_rate)
+        VALUES (:client_id, :description, :balance, :interest_rate)
+        """,
+        [
+            {
+                "client_id": client_id,
+                "description": "Coffee",
+                "balance": 7,
+                "interest_rate": 10,
+            }
+        ],
+    )
+
+
 def seed_data(db: Session) -> None:
     advisor_ids = (
         db.execute(text("SELECT id FROM t_advisors ORDER BY id")).scalars().all()
@@ -255,6 +334,8 @@ def seed_data(db: Session) -> None:
             "Demo client email is already assigned to another advisor; "
             "no demo data was added."
         )
+
+    _seed_demo_snapshot(db, client_ids[DEMO_SNAPSHOT_EMAIL])
 
     _insert_demo_rows(
         db,
@@ -468,10 +549,146 @@ def seed_data(db: Session) -> None:
     )
 
 
-def main() -> None:
+def positive_int(value: str) -> int:
+    """argparse type: an integer >= 1."""
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
+    return number
+
+
+def non_negative_int(value: str) -> int:
+    """argparse type: an integer >= 0."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"cannot be negative, got {number}")
+    return number
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m scripts.seed_db",
+        description=(
+            "Seed the database with fictional data. Without --synthetic, adds "
+            "the legacy demo clients for the single existing advisor."
+        ),
+    )
+    parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="Generate deterministic synthetic data in the multi-tenant schema.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed; the same seed always produces the same data (default: 42).",
+    )
+    parser.add_argument(
+        "--organizations",
+        type=positive_int,
+        default=2,
+        help="Number of organizations (default: 2).",
+    )
+    parser.add_argument(
+        "--advisors-per-org",
+        type=positive_int,
+        default=3,
+        help="Advisors in each organization (default: 3).",
+    )
+    parser.add_argument(
+        "--clients-per-advisor",
+        type=non_negative_int,
+        default=5,
+        help="Clients assigned to each advisor (default: 5).",
+    )
+    parser.add_argument(
+        "--allow-staging",
+        action="store_true",
+        help="Permit synthetic seeding when ENVIRONMENT=staging.",
+    )
+    parser.add_argument(
+        "--skip-if-present",
+        action="store_true",
+        help="Exit 0 instead of 1 if synthetic data is already seeded "
+        "(for deploys that run the seed on every start).",
+    )
+    return parser
+
+
+def run_synthetic_seed(args: argparse.Namespace) -> int:
+    """Seed synthetic data and return the process exit code."""
+    # Imported here, not at module level, because the synthetic generator needs Faker,
+    # a dev-only dependency. The legacy demo seed must keep working in the
+    # runtime image, which is built with --no-dev.
+    try:
+        from scripts.synthetic.writer import (
+            SeedingNotAllowedError,
+            SyntheticDataAlreadyPresentError,
+            SyntheticSeedFailedError,
+            seed_synthetic_database,
+        )
+    except ModuleNotFoundError as exc:
+        logger.error(
+            "Synthetic seeding needs dev dependencies (%s). "
+            "Use the 'dev' image target or run 'uv sync --dev'.",
+            exc.name,
+        )
+        return 1
+    try:
+        counts = asyncio.run(
+            seed_synthetic_database(
+                allow_staging=args.allow_staging,
+                seed=args.seed,
+                organizations=args.organizations,
+                advisors_per_org=args.advisors_per_org,
+                clients_per_advisor=args.clients_per_advisor,
+            )
+        )
+    except SeedingNotAllowedError as exc:
+        # Same behaviour as the production skip: not an error for Compose.
+        logger.warning("Skipping synthetic seed: %s", exc)
+        return 0
+    except SyntheticDataAlreadyPresentError as exc:
+        if args.skip_if_present:
+            logger.info("Synthetic data already present; skipping seed.")
+            return 0
+        logger.error("%s", exc)
+        return 1
+    except SyntheticSeedFailedError as exc:
+        logger.error("%s", exc)
+        return 1
+    except ValueError as exc:
+        # Generator limits (e.g. MAX_GENERATED_CLIENTS) that argparse
+        # cannot check per-flag, since they depend on combined options.
+        logger.error("Invalid synthetic seed options: %s", exc)
+        return 1
+
+    logger.info("Seeded synthetic data (seed=%d): %s", args.seed, counts)
+    return 0
+
+
+def main(argv: Sequence[str] = ()) -> None:
+    """Entry point.
+
+    argv defaults to no arguments (legacy demo seed), so calling main()
+    from tests never parses pytest's sys.argv. The __main__ block passes
+    the real command-line arguments.
+    """
     if settings.ENVIRONMENT == "production":
         logger.warning("Skipping seed_db: refusing to seed in production environment.")
         sys.exit(0)
+
+    args = build_parser().parse_args(argv)
+
+    if args.synthetic:
+        logger.info(
+            "Seeding synthetic data for environment '%s'...", settings.ENVIRONMENT
+        )
+        exit_code = run_synthetic_seed(args)
+        if exit_code != 0:
+            sys.exit(exit_code)
+        return
 
     logger.info("Seeding database for environment '%s'...", settings.ENVIRONMENT)
 
@@ -481,4 +698,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

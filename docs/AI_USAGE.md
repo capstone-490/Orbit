@@ -167,6 +167,7 @@ This document specifies how AI tools, assistants, and generative models are util
   lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
   passed.
 
+<<<<<<< HEAD
 
 ## Advisor availability API
 
@@ -212,3 +213,69 @@ This document specifies how AI tools, assistants, and generative models are util
   - Fixed MyPy errors in `advisor.py` by keeping the database row and the
     returned ids in separate variables.
   - A test meeting failed a database check until it was given an organizer.
+=======
+## AI Gateway (Ollama with OpenAI-compatible fallback)
+
+- Feature: one AI gateway that every model call goes through. It masks the
+  payload before sending, blocks requests that still contain an email, phone
+  number or SIN, tries Ollama first and an OpenAI-compatible API second,
+  retries transient errors, supports a JSON mode for structured replies, and
+  fails with a clean error and PII-free logs. Dashboard AI suggestions now go
+  through the gateway.
+- Source files: `backend/app/services/ai_gateway.py` (new),
+  `backend/app/services/ai_suggestions.py`,
+  `backend/app/api/v1/routers/priority_actions.py`,
+  `backend/app/core/security/anonymizer.py` (placeholder check), `.env.example`,
+  `compose.yml`, `backend/README.md`, `docs/priority-actions.md`.
+- Test files: `backend/tests/test_ai_gateway.py` (new),
+  `backend/tests/ai_fakes.py` (new), `backend/tests/test_ai_suggestions.py`,
+  `backend/tests/test_priority_actions.py`,
+  `backend/tests/security/test_anonymizer.py`.
+- AI assistance: substantial assistance (Claude) was used for the gateway,
+  the AI suggestions refactor, the placeholder check fix, the tests and the
+  docs. All code was reviewed and verified as below.
+- Verification evidence:
+  - Full backend suite (`make test-be`): 759 passed. Ruff check and ruff
+    format pass.
+  - A test scans `backend/app` and fails if any module other than the gateway
+    calls a model endpoint or imports a model SDK.
+  - Live end-to-end test with Ollama (llama3.2): the captured outgoing request
+    contained only placeholders; dashboard suggestions showed real client
+    details restored; fallback to the OpenAI-compatible provider, timeout
+    handling and "both providers down" were confirmed in the logs and UI; a
+    log search for client details returned nothing.
+- Corrections made to AI output:
+  - A fallback test scripted only one Ollama failure, so the retry succeeded
+    and the fallback was never reached; the script now fails twice.
+  - A log test read `caplog.text`, which omits structured fields; it now
+    checks the log records directly.
+  - Live testing showed llama3.2 often replied in the wrong JSON shape, so
+    suggestions showed "unavailable"; added a JSON mode to the gateway and a
+    more forgiving reply parser.
+  - Live testing showed the model invented a `[DATE_…]` placeholder that was
+    shown to the advisor; the unknown-placeholder check now catches any
+    placeholder-shaped token, not only known kinds.
+
+## Client Protection Needs and Actionable Issues
+
+-Feature: allows advisors to manage client protection needs and identify potential financial risks through automatic rule-based flags for insufficient emergency savings, high-interest debt, and monthly cash flow. This helps advisors better understand their clients' financial situations, identify areas that require attention, and prioritize follow-up actions
+- Source files: `backend/app/api/v1/routers/protection_needs.py`, `backend/app/api/v1/routers/actionable_issues.py`, `ProtectionCard.jsx`, `ProtectionForm.jsx`, `ActionableIssuesCard.jsx`, `ClientOverview.jsx`, related API services, CSS files, and Alembic migration.
+- Test files: `test_protection_needs.py`, `test_actionable_issues.py`, `test_migration_graph.py`, `ProtectionApi.test.js`, `ProtectionCard.test.jsx`, `ProtectionForm.test.jsx`, `ActionableIssuesApi.test.js`, `ActionableIssuesCard.test.jsx`, and `ClientInfo.test.jsx`.
+AI assistance: ChatGPT was used to help with implementation, code suggestions, debugging, UI styling, and writing tests. The suggested code was manually reviewed and adapted to follow the existing project structure and feature requirements.I also verified how the backend logic, database, and frontend components work together
+
+Verification evidence:
+  - Backend protection needs and actionable issues tests: 33 passed.
+  - Migration graph tests: 2 passed.
+  - Frontend protection needs and actionable issues tests: 37 passed.
+  - Backend Ruff checks passed, excluding the Windows-specific EXE002 warning.
+  - The database migration was successfully applied and verified.
+  - The features were manually tested through the client overview page.
+
+Corrections made to AI output:
+- Reviewed the existing database schema and adapted the migration and API endpoints to follow the project's architecture and advisor access restrictions
+- Refined the financial rules to prevent incorrect flags when financial information is missing
+- Changed the emergency fund calculation to use actual savings and monthly expenses from the financial snapshot
+- Identified and fixed test failures caused by integrating the new API services into the existing client overview page
+- Adjusted the protection needs form and cards to match the original UI mockup and existing components
+
+>>>>>>> c6e4170fc76fa28a184523b4b8323b726297b7eb
