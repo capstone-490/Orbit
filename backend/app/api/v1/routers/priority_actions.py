@@ -10,7 +10,7 @@ from psycopg.rows import dict_row
 from app.auth import get_current_advisor
 from app.dependencies.db import get_connection
 from app.observability.logging_config import get_logger
-from app.services.ai_suggestions import get_ai_provider, get_suggestions
+from app.services.ai_suggestions import get_ai_gateway, get_suggestions
 from app.services.priority_actions import (
     ACTIVE_STATUSES,
     HIGH_PRIORITY_WINDOW_DAYS,
@@ -111,4 +111,4 @@ def list_priority_action_suggestions(
         advisor["id"],
         include_pii=True,
     )
-    return get_suggestions(actions, get_ai_provider())
+    return get_suggestions(actions, get_ai_gateway())

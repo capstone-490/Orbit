@@ -1,6 +1,6 @@
 .PHONY: help dev down mon monitoring prod prod-mon mon-logs monitoring-logs \
         test test-cov test-be test-be-cov test-fe test-fe-int test-fe-cov test-e2e \
-        migration clean
+        migration seed clean
 # -------------------------------------------------------------------
 
 COMPOSE          := docker compose -f compose.yml
@@ -9,18 +9,20 @@ COMPOSE_MON 	 := $(COMPOSE_DEV) -f compose.monitoring.yml
 COMPOSE_PROD_MON := $(COMPOSE) -f compose.monitoring.yml
 COMPOSE_ALL      := $(COMPOSE) -f compose.dev.yml -f compose.monitoring.yml
 COMPOSE_TEST     := docker compose -f compose.test.yml
+# Default seed for `make seed`; override with `make seed SEED=7`
+SEED             ?= 42
 
 # OS Detection: Windows (PowerShell) vs. Unix (Linux / macOS / WSL2)
 ifeq ($(OS),Windows_NT)
     SHELL := powershell.exe
     .SHELLFLAGS := -NoProfile -ExecutionPolicy Bypass -Command
     run_ephemeral = try { $(1); $$code = $$LASTEXITCODE; if ($$code -ne 0) { exit $$code } } finally { $(COMPOSE_TEST) down -v --remove-orphans }
-    run_e2e = $$code = 1; try { $(COMPOSE_TEST) up -d --wait --build backend; $$code = $$LASTEXITCODE; if ($$code -eq 0) { Push-Location frontend; pnpm exec playwright test $(ARGS); $$code = $$LASTEXITCODE; Pop-Location } } finally { $(COMPOSE_TEST) down -v --remove-orphans }; exit $$code
+    run_e2e = $$code = 1; try { $$env:SEED_SYNTHETIC = 'true'; $(COMPOSE_TEST) up -d --wait --build backend; $$code = $$LASTEXITCODE; if ($$code -eq 0) { Push-Location frontend; pnpm exec playwright test $(ARGS); $$code = $$LASTEXITCODE; Pop-Location } } finally { $(COMPOSE_TEST) down -v --remove-orphans }; exit $$code
     CLEAN_CACHES = Get-ChildItem -Path backend -Include __pycache__,.pytest_cache,.mypy_cache,.ruff_cache -Recurse -Directory -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 else
     SHELL := /bin/sh
     run_ephemeral = set -e; trap '$(COMPOSE_TEST) down -v --remove-orphans' EXIT INT TERM; $(1)
-    run_e2e = trap '$(COMPOSE_TEST) down -v --remove-orphans' EXIT INT TERM; $(COMPOSE_TEST) up -d --wait --build backend && (cd frontend && pnpm exec playwright test $(ARGS))
+    run_e2e = trap '$(COMPOSE_TEST) down -v --remove-orphans' EXIT INT TERM; SEED_SYNTHETIC=true $(COMPOSE_TEST) up -d --wait --build backend && (cd frontend && pnpm exec playwright test $(ARGS))
     CLEAN_CACHES = find backend -type d \( -name "__pycache__" -o -name ".pytest_cache" -o -name ".mypy_cache" -o -name ".ruff_cache" \) -prune -exec rm -rf {} +
 endif
 
@@ -101,6 +103,12 @@ ifndef msg
 	$(error Missing migration message. Usage: make migration msg="add_audit_table")
 endif
 	$(COMPOSE_DEV) run --rm migration alembic revision -m "$(msg)"
+
+# -------------------------------------------------------------------
+
+## Seed the dev database with deterministic synthetic data (SEED=42 by default)
+seed:
+	$(COMPOSE_DEV) run --rm --build migration sh -c "alembic -c /app/alembic.ini upgrade head && python -m scripts.provision_db_credentials && python -m scripts.load_feature_flags && python -m scripts.seed_db --synthetic --seed $(SEED)"
 
 # -------------------------------------------------------------------
 

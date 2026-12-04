@@ -89,7 +89,9 @@ services:
         alembic -c /app/alembic.ini upgrade head &&
         python -m scripts.provision_db_credentials &&
         python -m scripts.load_feature_flags &&
-        python -m scripts.seed_db
+        python -m scripts.seed_db &&
+        if [ "${SEED_SYNTHETIC:-false}" = "true" ]; then
+        python -m scripts.seed_db --synthetic; fi
     depends_on:
       db:
         condition: service_healthy

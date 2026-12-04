@@ -1,3 +1,9 @@
+/*
+ * Substantial AI assistance used.
+ * AI was used to assist with component styling, responsive layouts,
+ * note history cards, action buttons, and confirmation dialogs.
+ * The styling was reviewed, adapted, and visually tested by me.
+ */
 .client-notes {
   padding: 24px;
 }
@@ -207,4 +213,156 @@
     align-items: flex-start;
     flex-wrap: wrap;
   }
+}
+
+/* US 40 - Note editing and version history */
+
+.client-note-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.client-note-edited {
+  background: #e2e8f0;
+  color: #475569;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.client-note-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.client-note-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.client-note-action-button {
+  background: transparent;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0758db;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.client-note-action-button:hover {
+  background: #e0eaff;
+  border-color: #0758db;
+}
+
+.client-note-action-button:focus-visible {
+  outline: 2px solid #0758db;
+  outline-offset: 2px;
+}
+
+.client-note-history-modal {
+  width: min(650px, calc(100% - 32px));
+}
+
+.client-note-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.client-note-history-card {
+  background: #f8fafc;
+  border: 1px solid #dce5f5;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.client-note-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.client-note-history-header h3 {
+  margin: 0;
+  color: #0758db;
+  font-size: 14px;
+}
+
+.client-note-history-header time {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.client-note-history-card h4 {
+  margin: 12px 0 8px;
+  color: #142238;
+  font-size: 14px;
+}
+
+.client-note-history-card .client-note-content {
+  margin: 8px 0 12px;
+  color: #334155;
+}
+
+/* Note deletion */
+
+.client-note-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.client-note-header {
+  align-items: flex-start;
+}
+
+.client-note-delete-button {
+  color: #dc2626;
+  border-color: #fca5a5;
+}
+
+.client-note-delete-button:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.client-note-delete-button:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+
+.client-notes-confirm-delete {
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.client-notes-confirm-delete:hover {
+  background: #b91c1c;
+}
+
+.client-notes-confirm-delete:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

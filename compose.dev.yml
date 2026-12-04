@@ -8,13 +8,16 @@ x-backend-bind: &backend-bind
 
 services:
   db:
+    image: postgres:18.6-alpine3.24
     ports:
       - "127.0.0.1:5432:5432"
     volumes: !override
-      - client_overview_pgdata:/var/lib/postgresql
+      - orbit_postgres19_data:/var/lib/postgresql
   
   backend:
     build:
+      context: ./backend
+      dockerfile: Dockerfile
       target: dev
     command: ["fastapi", "dev", "app/main.py", "--host", "0.0.0.0", "--port", "8001"]
     env_file:
@@ -24,13 +27,28 @@ services:
       DEBUG: "true"
       CORS_ORIGINS: '["http://127.0.0.1:5173", "http://localhost:5173"]'
       BACKEND_URL: http://127.0.0.1:8001
-      DB_PORT: 5432
       DB_HOST: db
+      DB_PORT: 5432
     ports:
       - "127.0.0.1:8001:8001"
     volumes:
       - *backend-bind
+    depends_on:
+      db:
+        condition: service_healthy
   
+  financial-deletion-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    environment:
+      ENVIRONMENT: dev
+      DB_HOST: db
+      DB_PORT: 5432
+    volumes:
+      - *backend-bind
+
   migration:
     build:
       context: ./backend
@@ -81,3 +99,7 @@ services:
 volumes:
   client_overview_pgdata:
   frontend_node_modules:
+
+networks:
+  backend_net:
+    driver: bridge
