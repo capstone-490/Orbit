@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// Below 50% AI-generated code
+
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
@@ -117,6 +119,39 @@ describe('Client information page', () => {
 
   it('switches between client profile sections from the menu bar', async () => {
     fetch.mockResolvedValueOnce(response(client))
+    fetch.mockResolvedValueOnce(
+      response([
+        {
+          slug: 'corporate-introduction',
+          name: 'Corporate Introduction',
+          stage: 'Corporate Introduction',
+          deck_url: null,
+          status: 'not_started',
+        },
+        {
+          slug: 'fc1-investment',
+          name: 'FC1 Investment',
+          stage: 'Investment Education',
+          deck_url: null,
+          status: 'not_started',
+        },
+        {
+          slug: 'fc2-tax',
+          name: 'FC2 Tax',
+          stage: 'Tax Education',
+          deck_url: null,
+          status: 'not_started',
+        },
+        {
+          slug: 'fc3-insurance',
+          name: 'FC3 Insurance',
+          stage: 'Insurance Education',
+          deck_url: null,
+          status: 'not_started',
+        },
+      ]),
+    )
+    fetch.mockResolvedValueOnce(response([]))
     renderClientInfo()
 
     await screen.findByRole('heading', { name: 'Alice Smith' })
@@ -130,7 +165,7 @@ describe('Client information page', () => {
     )
 
     fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Documents for this client')
+    expect(await screen.findByText('FC2 Tax')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Client-specific tasks')
