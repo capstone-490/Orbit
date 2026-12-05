@@ -86,7 +86,20 @@ def test_list_follow_ups_is_scoped_to_current_advisor(mock_db, client):
     assert response.json()[0]["advisor_id"] == 7
     query, params = mock_db.execute.call_args.args
     assert "WHERE advisor_id = %s" in query
-    assert params == (7,)
+    assert "client_id = %s" in query
+    assert params == (7, None, None)
+
+
+def test_list_follow_ups_filters_by_client(mock_db, client):
+    mock_db.fetchall.return_value = [{"id": 3, "client_id": 12}]
+
+    response = client.get("/api/v1/follow-ups", params={"client_id": 12})
+
+    assert response.status_code == 200
+    assert response.json()[0]["client_id"] == 12
+    query, params = mock_db.execute.call_args.args
+    assert "client_id = %s" in query
+    assert params == (7, 12, 12)
 
 
 def test_get_follow_up_hides_other_advisors(mock_db, client):
