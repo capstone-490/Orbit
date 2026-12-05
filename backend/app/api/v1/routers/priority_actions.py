@@ -43,6 +43,7 @@ def _fetch_candidate_follow_ups(advisor_id: int, horizon: date) -> list[dict]:
                         c.email AS client_email,
                         c.phone_number AS client_phone_number,
                         c.address AS client_address,
+                        c.occupation AS client_occupation,
                         f.reason,
                        f.financial_planning_stage::text AS financial_planning_stage,
                        f.due_date, f.priority::text AS priority,
@@ -88,6 +89,7 @@ def _ranked_actions(
                 "client_email",
                 "client_phone_number",
                 "client_address",
+                "client_occupation",
             ):
                 action[field] = original.get(field)
 

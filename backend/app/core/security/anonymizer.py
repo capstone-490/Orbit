@@ -1,3 +1,5 @@
+# Substantial AI assistance used.
+
 from __future__ import annotations
 
 import hashlib
@@ -6,6 +8,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import date
 from typing import ClassVar
 from uuid import uuid4
 
@@ -186,6 +189,7 @@ class MaskingContext:
         "phone_number": "PHONE",
         "address": "ADDRESS",
         "occupation": "OCCUPATION",
+        "date_of_birth": "DOB",
     }
 
     def __init__(self, clients: list[dict]) -> None:
@@ -198,6 +202,9 @@ class MaskingContext:
         for client in clients:
             for field, kind in self.FIELDS.items():
                 value = client.get(field)
+
+                if isinstance(value, date):
+                    value = value.isoformat()
 
                 if isinstance(value, str) and value.strip():
                     known_values[value.strip()] = kind
@@ -222,6 +229,17 @@ class MaskingContext:
             self._originals[token] = value
 
         return self._tokens[key]
+
+    def contains_pii(self, text: str) -> bool:
+        """Detect known client details without generating placeholders."""
+        patterns = [
+            EMAIL_PATTERN,
+            PHONE_PATTERN,
+            SIN_PATTERN,
+            *(pattern for pattern, _ in self._known_patterns),
+        ]
+
+        return any(pattern.search(text) for pattern in patterns)
 
     def _mask_text(self, text: str) -> str:
         matches = []
@@ -275,11 +293,24 @@ class MaskingContext:
 
     def mask(self, value):
         """Return a masked copy without modifying the input."""
+        if isinstance(value, date):
+            return self._mask_text(value.isoformat())
+
         if isinstance(value, str):
             return self._mask_text(value)
 
         if isinstance(value, dict):
-            return {key: self.mask(item) for key, item in value.items()}
+            result = {}
+
+            for key, item in value.items():
+                masked_key = self.mask(key) if isinstance(key, str) else key
+
+                if masked_key in result:
+                    raise ValueError("Duplicate dictionary key after masking.")
+
+                result[masked_key] = self.mask(item)
+
+            return result
 
         if isinstance(value, list):
             return [self.mask(item) for item in value]

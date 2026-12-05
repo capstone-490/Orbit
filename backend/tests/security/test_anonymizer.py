@@ -1,4 +1,6 @@
 # 50% or more AI-generated code
+from datetime import date
+
 import pytest
 
 from app.api.v1.routers.clients import ClientCreate
@@ -322,3 +324,43 @@ def test_plain_brackets_are_not_placeholders():
     context = MaskingContext([])
 
     assert not context.has_unknown_placeholders("Review [draft] and [Q4 plan]")
+
+
+def test_masking_date_object():
+    birthday = date(1985, 3, 14)
+    context = MaskingContext([{"date_of_birth": birthday}])
+
+    masked = context.mask(birthday)
+
+    assert birthday.isoformat() not in masked
+    assert context.restore(masked) == birthday.isoformat()
+
+
+def test_masking_rejects_duplicate_dictionary_keys(monkeypatch):
+    context = MaskingContext([{"name": "Alice Smith"}])
+
+    monkeypatch.setattr(
+        context,
+        "_mask_text",
+        lambda text: "[NAME_collision]",
+    )
+
+    with pytest.raises(ValueError, match="Duplicate dictionary key"):
+        context.mask(
+            {
+                "Alice Smith": "first",
+                "Bob Smith": "second",
+            }
+        )
+
+
+def test_masking_tuple_values():
+    context = MaskingContext([{"name": "Alice Smith"}])
+
+    original = ("Alice Smith", "Public information")
+    masked = context.mask(original)
+
+    assert isinstance(masked, tuple)
+    assert "Alice Smith" not in masked[0]
+    assert masked[1] == original[1]
+    assert context.restore(masked[0]) == original[0]

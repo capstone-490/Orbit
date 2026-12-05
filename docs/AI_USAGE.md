@@ -209,6 +209,38 @@ This document specifies how AI tools, assistants, and generative models are util
     shown to the advisor; the unknown-placeholder check now catches any
     placeholder-shaped token, not only known kinds.
 
+## Automated AI Privacy Regression Tests
+
+- Feature: automated privacy regression testing that intercepts outgoing AI HTTP requests and independently checks them for known synthetic client PII. Covers primary and fallback providers, retries, provider failures, missing masking, deliberate masking bypasses, and database-backed synthetic clients.
+- Source files:
+  - `backend/app/core/security/anonymizer.py`
+  - `backend/app/services/ai_gateway.py`
+  - `backend/app/services/ai_suggestions.py`
+  - `backend/app/api/v1/routers/priority_actions.py`
+- Test files:
+  - `backend/tests/fixtures/ai_privacy.py`
+  - `backend/tests/security/privacy_assertions.py`
+  - `backend/tests/security/test_privacy_assertions.py`
+  - `backend/tests/security/test_ai_privacy.py`
+  - `backend/tests/integration/test_ai_privacy_db.py`
+- AI assistance: substantial assistance (ChatGPT) was used to design and implement the HTTP interception fixture, privacy assertions, regression tests, and database integration test.
+- Verification evidence:
+  - Initial focused regression suite: 32 passed.
+  - Database-backed privacy regression: 1 passed.
+  - Full backend suite using the isolated Compose test environment: 924 passed, 4 failed.
+  - Mutation testing confirmed that bypassing masking causes the privacy regression test to fail with the leaked field name. Restoring masking makes the test pass again.
+  - Existing CI automatically discovers the regression tests for pull requests targeting main.
+- Corrections made to AI output:
+  - Replaced the original demo client fixtures with the repository's existing deterministic synthetic clients.
+  - Converted synthetic client UUIDs to strings to support JSON serialization.
+  - Adapted the HTTP interception fixture to support both Ollama and OpenAI-compatible provider responses.
+  - Added independent regression tests for privacy gaps discovered during gateway integration.
+- Known limitations:
+  - HTTP interception covers the standard HTTPX transports exercised by the tests. It does not independently guarantee coverage of every possible future AI integration.
+  - The privacy scanner detects known synthetic client details and supported formatting variations; it does not guarantee detection of arbitrary or previously unknown personal information.
+  - The legacy client table does not store dates of birth, so date-of-birth masking is verified through synthetic gateway inputs rather than the legacy priority actions database path.
+  - Known-client PII validation of system prompts depends on the supplied masker implementing the detection method. The existing regex-based gateway safeguards remain in place.
+  - Updated remote CI verification is pending.
 ## Client Protection Needs and Actionable Issues
 
 -Feature: allows advisors to manage client protection needs and identify potential financial risks through automatic rule-based flags for insufficient emergency savings, high-interest debt, and monthly cash flow. This helps advisors better understand their clients' financial situations, identify areas that require attention, and prioritize follow-up actions
