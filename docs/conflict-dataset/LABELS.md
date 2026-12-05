@@ -13,8 +13,18 @@ them. This dataset is the answer key for testing it.
 
 ## What a case is
 
-Each case compares two sides. `side_a` is the currently stored record or
-agent A's proposal. `side_b` is always agent B's proposal.
+Each case is one labelled pair:
+
+| Field | Meaning |
+|---|---|
+| `case_id` | Unique id for the case, e.g. `CD-001` |
+| `label` | `stale`, `duplicate`, `conflict` or `no_conflict` (see Labels) |
+| `expected_action` | What the engine should do: `rerun_agent`, `combine`, `advisor_chooses` or `show_as_normal` |
+| `explanation` | One or two sentences explaining why the case has this label |
+| `side_a` | The currently stored record or agent A's proposal |
+| `side_b` | Always agent B's proposal |
+
+Each proposal side has these fields:
 
 | Field | Meaning |
 |---|---|
@@ -95,13 +105,25 @@ proposes cancelling it because Avery hasn't sent the required documents.
 
 ### 4. `no_conflict`
 
-The proposals **change different things** (different items, or different
-fields of the same item), so both can go ahead.
+Nothing needs to be resolved, so the proposal(s) can go ahead. This covers
+two cases:
 
-**Engine should:** show both as normal for the advisor to accept or reject.
+- **Two proposals change different things:** different items, or different
+  fields of the same item.
+- **One up-to-date proposal is compared with the stored record:** the agent
+  read the current version (`based_on_updated_at` is not earlier than the
+  stored `updated_at`). The proposal may change the same field the stored
+  side shows, because that is the change being proposed. It does not
+  compete with the stored record.
+
+**Engine should:** show the proposal(s) as normal for the advisor to accept
+or reject.
 
 **Example:** One agent adds a meeting summary note for Jordan, and another
-proposes the goal "Build a 6-month emergency fund" for Jordan.
+proposes the goal "Build a 6-month emergency fund" for Jordan. Or the
+follow-up agent reads Jordan's current record and proposes moving Jordan
+from "Investment education" to "Tax education", and nothing else has
+changed the record since.
 
 ## Data safety
 
