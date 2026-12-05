@@ -1,6 +1,7 @@
 // Substantial AI assistance used; verified with frontend tests.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  API_BASE_URL,
   bookMeeting,
   getAvailableTimes,
   getBookableAdvisors,
@@ -16,6 +17,10 @@ describe('BookingApi', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('uses the v2 booking routes', () => {
+    expect(API_BASE_URL).toMatch(/\/api\/v2$/)
   })
 
   it('returns the available times', async () => {

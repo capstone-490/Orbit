@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getAdvisorMeetings,
+  getClientMeetings,
   getMeetingBriefingNotes,
   rescheduleMeeting,
+  splitClientMeetings,
 } from '../services/MeetingApi'
 
 describe('MeetingApi', () => {
@@ -44,6 +46,61 @@ describe('MeetingApi', () => {
       fetch.mockResolvedValue({ ok: false, status: 403 })
 
       await expect(getAdvisorMeetings(12)).rejects.toThrow('Unable to load meetings.')
+    })
+  })
+
+  describe('getClientMeetings', () => {
+    it('loads one client’s meetings with credentials', async () => {
+      const meetings = [{ id: 5, client_id: 3 }]
+      fetch.mockResolvedValue({ ok: true, json: async () => meetings })
+
+      await expect(getClientMeetings(12, 3)).resolves.toEqual(meetings)
+      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/meetings\/12\/3$/), {
+        credentials: 'include',
+      })
+    })
+
+    it('rejects invalid IDs', async () => {
+      await expect(getClientMeetings(0, 3)).rejects.toThrow('advisorId must be a positive integer.')
+      await expect(getClientMeetings(12, 'x')).rejects.toThrow(
+        'clientId must be a positive integer.',
+      )
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    it('throws when loading fails', async () => {
+      fetch.mockResolvedValue({ ok: false, status: 500 })
+
+      await expect(getClientMeetings(12, 3)).rejects.toThrow('Unable to load meetings.')
+    })
+  })
+
+  describe('splitClientMeetings', () => {
+    const now = new Date('2030-06-15T12:00:00Z')
+    const meeting = (id, date, status = 'Scheduled') => ({
+      id,
+      meeting_date: date,
+      completion_status: status,
+    })
+
+    it('picks the earliest upcoming scheduled meeting and lists past ones newest first', () => {
+      const meetings = [
+        meeting(1, '2030-06-01T10:00:00Z', 'Completed'),
+        meeting(2, '2030-07-01T10:00:00Z'),
+        meeting(3, '2030-06-20T10:00:00Z'),
+        meeting(4, '2030-06-10T10:00:00Z', 'Cancelled'),
+        meeting(5, '2030-06-16T10:00:00Z', 'Cancelled'),
+        meeting(6, '2030-06-14T10:00:00Z'),
+      ]
+
+      const { next, previous } = splitClientMeetings(meetings, now)
+
+      expect(next.id).toBe(3)
+      expect(previous.map((m) => m.id)).toEqual([6, 4, 1])
+    })
+
+    it('returns no next meeting when nothing is upcoming', () => {
+      expect(splitClientMeetings([], now)).toEqual({ next: null, previous: [] })
     })
   })
 

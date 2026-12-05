@@ -303,8 +303,8 @@ def test_list_completed_meetings(mock_db):
 
 def test_list_meetings_for_client(mock_db):
     mock_db.fetchall.return_value = [
-        (1, 1, 1, "2024-06-01T10:00:00Z", "Scheduled"),
-        (2, 1, 2, "2024-06-02T11:00:00Z", "Completed"),
+        (1, 1, 1, "2024-06-01T10:00:00Z", "Scheduled", 45),
+        (2, 1, 2, "2024-06-02T11:00:00Z", "Completed", 60),
     ]
     mock_db.description = [
         SimpleNamespace(name="id"),
@@ -312,6 +312,7 @@ def test_list_meetings_for_client(mock_db):
         SimpleNamespace(name="advisor_id"),
         SimpleNamespace(name="meeting_date"),
         SimpleNamespace(name="completion_status"),
+        SimpleNamespace(name="duration_minutes"),
     ]
 
     response = client.get("/api/v1/meetings/1/1")
@@ -324,6 +325,7 @@ def test_list_meetings_for_client(mock_db):
             "advisor_id": 1,
             "meeting_date": "2024-06-01T10:00:00Z",
             "completion_status": "Scheduled",
+            "duration_minutes": 45,
         },
         {
             "id": 2,
@@ -331,6 +333,7 @@ def test_list_meetings_for_client(mock_db):
             "advisor_id": 2,
             "meeting_date": "2024-06-02T11:00:00Z",
             "completion_status": "Completed",
+            "duration_minutes": 60,
         },
     ]
 
@@ -338,6 +341,7 @@ def test_list_meetings_for_client(mock_db):
     query, params = mock_db.execute.call_args.args
 
     assert "SELECT id, client_id, advisor_id, meeting_date, completion_status" in query
+    assert "duration_minutes" in query
     assert params["advisor_id"] == 1
     assert params["client_id"] == 1
 

@@ -52,6 +52,7 @@ describe('Navbar', () => {
       ['Dashboard', '/dashboard'],
       ['Clients', '/clients'],
       ['Calendar', '/calendar'],
+      ['Availability', '/availability'],
       ['Follow-Ups', '/follow-ups'],
       ['Tasks', '/tasks'],
       ['Documents', '/documents'],

@@ -57,6 +57,9 @@ function Navbar({ user }) {
           <NavLink to="/calendar" onClick={closeMenu}>
             Calendar
           </NavLink>
+          <NavLink to="/availability" onClick={closeMenu}>
+            Availability
+          </NavLink>
           <NavLink to="/follow-ups" onClick={closeMenu}>
             Follow-Ups
           </NavLink>
