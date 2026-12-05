@@ -10,9 +10,11 @@ from psycopg import OperationalError
 from app.api.v1.routers import priority_actions
 from app.auth import get_current_advisor
 from app.main import app
+from app.services.ai_gateway import AIGateway, OllamaProvider
 from app.services.ai_suggestions import get_suggestions
 from app.services.priority_actions import rank_priority_actions
 from tests.ai_fakes import gateway_for
+from tests.security.privacy_assertions import assert_no_pii
 
 TODAY = date(2026, 11, 10)
 
@@ -326,6 +328,7 @@ def test_priority_actions_excludes_additional_client_pii(mock_db, client):
             "client_email": "alice@example.com",
             "client_phone_number": "514-555-1234",
             "client_address": "123 Main Street",
+            "client_occupation": "Actuary",
         }
     )
 
@@ -341,6 +344,7 @@ def test_priority_actions_excludes_additional_client_pii(mock_db, client):
         "client_email",
         "client_phone_number",
         "client_address",
+        "client_occupation",
     ):
         assert field not in item
         assert follow_up[field] not in response.text
@@ -357,9 +361,11 @@ def test_suggestions_endpoint_masks_and_restores_pii(mock_db, client, monkeypatc
             "client_email": "alice@example.com",
             "client_phone_number": "514-555-1234",
             "client_address": "123 Main Street",
+            "client_occupation": "Actuary",
             "reason": (
                 "Contact Alice Smith at alice@example.com "
-                "or 514-555-1234 at 123 Main Street."
+                "or 514-555-1234 at 123 Main Street "
+                "regarding her work as an Actuary."
             ),
         }
     )
@@ -375,6 +381,7 @@ def test_suggestions_endpoint_masks_and_restores_pii(mock_db, client, monkeypatc
                 "client_email",
                 "client_phone_number",
                 "client_address",
+                "client_occupation",
             ):
                 assert follow_up[field] not in payload
 
@@ -403,3 +410,63 @@ def test_suggestions_endpoint_masks_and_restores_pii(mock_db, client, monkeypatc
             }
         ],
     }
+
+
+def test_suggestions_endpoint_protects_outgoing_client_pii(
+    mock_db,
+    client,
+    monkeypatch,
+    privacy_clients,
+    captured_ai_requests,
+):
+    synthetic_client = privacy_clients[0]
+    follow_up = make_follow_up(1, -1)
+
+    follow_up.update(
+        {
+            "client_name": synthetic_client["name"],
+            "client_email": synthetic_client["email"],
+            "client_phone_number": synthetic_client["phone_number"],
+            "client_address": synthetic_client["address"],
+            "client_occupation": synthetic_client["occupation"],
+            "reason": (
+                f"Contact {synthetic_client['name']} "
+                f"at {synthetic_client['email']} "
+                f"or {synthetic_client['phone_number']} "
+                f"at {synthetic_client['address']} "
+                f"regarding their work as an "
+                f"{synthetic_client['occupation']}."
+            ),
+        }
+    )
+
+    mock_db.fetchall.return_value = [follow_up]
+
+    gateway = AIGateway(
+        providers=[
+            OllamaProvider(
+                base_url="http://ai.test",
+                model="test-model",
+            )
+        ],
+        max_retries=0,
+    )
+
+    monkeypatch.setattr(
+        priority_actions,
+        "get_ai_gateway",
+        lambda: gateway,
+    )
+
+    response = client.get("/priority-actions/suggestions")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "available"
+
+    query, _ = mock_db.execute.call_args.args
+    assert "c.occupation AS client_occupation" in query
+
+    assert len(captured_ai_requests) == 1
+
+    for request in captured_ai_requests:
+        assert_no_pii(request, privacy_clients)

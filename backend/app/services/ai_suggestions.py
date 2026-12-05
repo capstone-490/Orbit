@@ -53,6 +53,10 @@ class PerItemMasker:
             for context, item in zip(self.contexts, value, strict=True)
         ]
 
+    def contains_pii(self, text: str) -> bool:
+        """Check for PII known to any follow-up context."""
+        return any(context.contains_pii(text) for context in self.contexts)
+
 
 def ai_suggestions_enabled() -> bool:
     return os.getenv("AI_SUGGESTIONS_ENABLED", "false").lower() in {
@@ -125,6 +129,8 @@ def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
                 "email": action.get("client_email"),
                 "phone_number": action.get("client_phone_number"),
                 "address": action.get("client_address"),
+                "occupation": action.get("client_occupation"),
+                "date_of_birth": action.get("client_date_of_birth"),
             }
             for action in actions
         ]

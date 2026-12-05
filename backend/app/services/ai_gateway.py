@@ -205,6 +205,15 @@ class AIGateway:
         if masker is None:
             raise AIGatewayError("Refusing to send an unmasked AI request.")
 
+        contains_pii = getattr(masker, "contains_pii", None)
+
+        if callable(contains_pii) and contains_pii(system_prompt):
+            logger.warning(
+                "AI request blocked: unmasked personal data detected",
+                extra={"role": "system"},
+            )
+            raise AIGatewayError("Refusing to send an unmasked AI request.")
+
         user_content = json.dumps(masker.mask(payload))
 
         messages = [

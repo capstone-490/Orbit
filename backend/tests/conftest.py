@@ -3,6 +3,7 @@
 pytest_plugins = [
     "tests.fixtures.database",
     "tests.fixtures.auth",
+    "tests.fixtures.ai_privacy",
 ]
 
 from contextlib import ExitStack
