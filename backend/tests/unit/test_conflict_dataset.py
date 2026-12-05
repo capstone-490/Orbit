@@ -59,6 +59,8 @@ TARGET_TABLES = {
     "meeting": "meetings",
 }
 
+ACTIONS = {"create", "update", "reschedule", "cancel"}
+
 REBUILD_HINT = "Rebuild with: uv run --no-sync python -m scripts.conflict_dataset.build"
 # Free-text fields are normalized; everything else (dates, times, stages,
 # statuses) is compared exactly, as LABELS.md says.
@@ -201,8 +203,15 @@ def test_sides_follow_the_format(cases: list[Case]) -> None:
             expected_fields = STORED_FIELDS if is_stored(side) else PROPOSAL_FIELDS
             assert set(side) == expected_fields, case["case_id"]
             assert side["target_type"] in TARGET_TABLES, case["case_id"]
-            if not is_stored(side) and side["action"] == "create":
+            if is_stored(side):
+                continue
+            assert side["action"] in ACTIONS, case["case_id"]
+            if side["action"] == "create":
                 assert side["target_id"] is None, case["case_id"]
+                assert side["based_on_updated_at"] is None, case["case_id"]
+            else:
+                assert side["target_id"] is not None, case["case_id"]
+                assert side["based_on_updated_at"] is not None, case["case_id"]
 
 
 def test_every_case_has_a_known_label(cases: list[Case]) -> None:
