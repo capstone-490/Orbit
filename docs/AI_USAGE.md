@@ -231,3 +231,28 @@ Corrections made to AI output:
 - Identified and fixed test failures caused by integrating the new API services into the existing client overview page
 - Adjusted the protection needs form and cards to match the original UI mockup and existing components
 
+## Conflict Dataset (Part 1)
+
+- Feature: a labelled dataset of 30 synthetic cases for testing the
+  reconciliation engine. Each case pairs a stored record or an agent proposal
+  with a second agent proposal. It is labelled stale, duplicate, conflict or
+  no_conflict and has the expected action and an explanation. The dataset is
+  built from the synthetic data generator using a fixed seed, so rebuilding it
+  always gives the same file .
+- Source files: `backend/scripts/conflict_dataset/build.py`, `common.py`,
+  `stale.py`, `duplicate.py`, `conflict.py`, `no_conflict.py`,
+  `backend/tests/fixtures/conflict_dataset/v1.json`, and
+  `docs/conflict-dataset/LABELS.md`.
+- Test files: `backend/tests/unit/test_conflict_dataset.py`.
+- AI assistance: substantial assistance was used for the builder
+  script, the tests, and the label definitions. All code was reviewed and verified as below.
+- Verification evidence:
+  - `python -m scripts.conflict_dataset.build --check`: the saved
+    `v1.json` matches a fresh build before and after the split, so moving the
+    code did not change the dataset.
+  - `pytest tests/unit/test_conflict_dataset.py`: 9 passed.
+  - Ruff check and ruff format pass on `scripts/conflict_dataset`.
+- Corrections made to AI output:
+  - I changed the dataset from data imports to match Orbit: agents propose changes, and the reconciliation engine checks those proposals before the advisor approves them, using the four labels agreed
+    with the team.
+
