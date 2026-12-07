@@ -6,13 +6,20 @@ from uuid import UUID
 from pydantic import AwareDatetime, Field, model_validator
 
 from app.api.v2.schemas.base import RequestSchema, ResponseSchema
-from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus, TaskType
+from app.domain.enums import (
+    OnboardingStage,
+    TaskCategory,
+    TaskPriority,
+    TaskStatus,
+    TaskType,
+)
 from app.services.sla_cal import UrgencyState
 
 
 class TaskCreateRequest(RequestSchema):
     title: str = Field(min_length=1, max_length=2000)
     task_type: TaskType = TaskType.GENERAL
+    category: TaskCategory = TaskCategory.PRESENTATIONS
     description: str | None = Field(default=None, max_length=5000)
     client_id: UUID | None = None
     meeting_id: UUID | None = None
@@ -41,12 +48,20 @@ class TaskCreateRequest(RequestSchema):
 
 class TaskUpdateRequest(RequestSchema):
     title: str | None = Field(default=None, min_length=1, max_length=2000)
+    category: TaskCategory | None = None
     description: str | None = Field(default=None, max_length=5000)
     priority: TaskPriority | None = None
     onboarding_stage: OnboardingStage | None = None
     due_at: AwareDatetime | None = None
     task_status: TaskStatus | None = None
     expected_version: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def reject_null_required_fields(self) -> TaskUpdateRequest:
+        for field in ("title", "category", "priority", "task_status"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"'{field}' cannot be null.")
+        return self
 
 
 class TaskResponse(ResponseSchema):
@@ -55,6 +70,7 @@ class TaskResponse(ResponseSchema):
     meeting_id: UUID | None
     advisor_membership_id: UUID | None
     task_type: TaskType
+    category: TaskCategory
     title: str
     description: str | None
     priority: TaskPriority

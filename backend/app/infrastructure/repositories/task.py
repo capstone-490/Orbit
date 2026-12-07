@@ -7,7 +7,13 @@ from uuid import UUID
 from sqlalchemy import RowMapping, insert, select, update
 
 from app.domain.entities import Task
-from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus, TaskType
+from app.domain.enums import (
+    OnboardingStage,
+    TaskCategory,
+    TaskPriority,
+    TaskStatus,
+    TaskType,
+)
 from app.domain.exceptions import ConcurrencyConflictError
 from app.domain.repositories import AbstractTaskRepository
 from app.domain.structs import PriorityActionCandidate, TaskListItem
@@ -50,6 +56,7 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
         *,
         client_id: UUID | None = None,
         task_type: TaskType | None = None,
+        category: TaskCategory | None = None,
         task_status: TaskStatus | None = None,
         priority: TaskPriority | None = None,
         limit: int = 50,
@@ -76,6 +83,8 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
             stmt = stmt.where(t.c.client_id == client_id)
         if task_type is not None:
             stmt = stmt.where(t.c.task_type == task_type.value)
+        if category is not None:
+            stmt = stmt.where(t.c.category == category.value)
         if task_status is not None:
             stmt = stmt.where(t.c.task_status == task_status.value)
         if priority is not None:
@@ -200,6 +209,7 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
     def _mutable_values(task: Task) -> dict[str, object]:
         return {
             "task_type": task.task_type.value,
+            "category": task.category.value,
             "title": task.title,
             "description": task.description,
             "priority": task.priority.value,
@@ -225,6 +235,7 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
             client_id=row["client_id"],
             meeting_id=row["meeting_id"],
             task_type=TaskType(str(row["task_type"])),
+            category=TaskCategory(str(row["category"])),
             title=str(row["title"]),
             description=row["description"],
             priority=TaskPriority(str(row["priority"])),

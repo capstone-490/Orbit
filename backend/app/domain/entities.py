@@ -18,6 +18,7 @@ from app.domain.enums import (
     ProtectionNeedType,
     RecordStatus,
     RiskTolerance,
+    TaskCategory,
     TaskPriority,
     TaskStatus,
     TaskType,
@@ -589,6 +590,7 @@ class Task:
     client_id: UUID | None = None
     meeting_id: UUID | None = None
     task_type: TaskType = TaskType.GENERAL
+    category: TaskCategory = TaskCategory.PRESENTATIONS
     description: str | None = None
     priority: TaskPriority = TaskPriority.MEDIUM
     onboarding_stage: OnboardingStage | None = None

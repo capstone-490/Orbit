@@ -491,6 +491,7 @@ tasks_table = Table(
     Column("client_id", UUID(as_uuid=True)),
     Column("meeting_id", UUID(as_uuid=True)),
     Column("task_type", Text, nullable=False),
+    Column("category", Text, nullable=False),
     Column("title", Text, nullable=False),
     Column("description", Text),
     Column("priority", Text, nullable=False),
