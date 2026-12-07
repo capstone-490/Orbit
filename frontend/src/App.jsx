@@ -9,6 +9,7 @@ import { FeatureFlagsProvider } from './context/FeatureFlagsContext'
 import Activity from './pages/Activity'
 import AdvisorDashboard from './pages/AdvisorDashboard'
 import AIReview from './pages/AIReview'
+import Availability from './pages/Availability'
 import BookMeeting from './pages/BookMeeting'
 import Calendar from './pages/Calendar'
 import ClientInfo from './pages/ClientInfo'
@@ -43,6 +44,7 @@ function App() {
             <Route path="/clients" element={<Clients />} />
             <Route path="/clients/:clientId" element={<ClientInfo />} />
             <Route path="/calendar" element={<Calendar />} />
+            <Route path="/availability" element={<Availability />} />
             <Route path="/follow-ups" element={<FollowUps />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/documents" element={<Documents />} />

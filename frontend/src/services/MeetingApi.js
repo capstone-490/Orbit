@@ -34,6 +34,38 @@ export async function getAdvisorMeetings(advisorId) {
   return response.json()
 }
 
+// Every meeting this advisor has had or has booked with one client
+export async function getClientMeetings(advisorId, clientId) {
+  requirePositiveId(advisorId, 'advisorId')
+  requirePositiveId(clientId, 'clientId')
+
+  const response = await fetch(`${API_BASE_URL}/meetings/${advisorId}/${clientId}`, {
+    credentials: 'include',
+  })
+
+  if (!response.ok) {
+    throw new Error('Unable to load meetings.')
+  }
+
+  return response.json()
+}
+
+// The client's next scheduled meeting and the meetings that have already
+// started, newest first. Cancelled meetings in the future are left out.
+export function splitClientMeetings(meetings, now = new Date()) {
+  const startOf = (meeting) => new Date(meeting.meeting_date).getTime()
+  const current = now.getTime()
+
+  const upcoming = meetings
+    .filter((meeting) => meeting.completion_status === 'Scheduled' && startOf(meeting) >= current)
+    .sort((a, b) => startOf(a) - startOf(b))
+  const previous = meetings
+    .filter((meeting) => startOf(meeting) < current)
+    .sort((a, b) => startOf(b) - startOf(a))
+
+  return { next: upcoming[0] ?? null, previous }
+}
+
 export async function rescheduleMeeting(meetingId, newStart) {
   requirePositiveId(meetingId, 'meetingId')
 

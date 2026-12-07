@@ -326,6 +326,7 @@ def test_create_space_meet_api_error_returns_502(mock_db, stored_creds, mock_mee
 
 
 CLIENT_ROW = (1,)
+NO_OVERLAP = (False,)
 MEETING_ROW = (42,)
 
 EVENT = {
@@ -376,7 +377,13 @@ def test_create_meeting_schedules_calendar_event_with_meet(
     mock_db, stored_creds, mock_calendar
 ):
     # Credentials, client check, the advisor's Orbit calendar, inserted meeting id
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings",
@@ -418,7 +425,13 @@ def test_create_meeting_schedules_calendar_event_with_meet(
 
 
 def test_create_meeting_saves_orbit_meeting(mock_db, stored_creds, mock_calendar):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings",
@@ -453,7 +466,13 @@ def test_create_meeting_saves_orbit_meeting(mock_db, stored_creds, mock_calendar
 
 
 def test_create_meeting_uses_defaults(mock_db, stored_creds, mock_calendar):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        ("cal-1",),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings", json={"client_id": 7, "start": "2026-11-10T19:00:00Z"}
@@ -481,7 +500,13 @@ def test_create_meeting_for_unknown_client_returns_404(
 
 
 def test_first_meeting_creates_orbit_calendar(mock_db, stored_creds, mock_calendar):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, (None,), MEETING_ROW]
+    mock_db.fetchone.side_effect = [
+        CREDS_ROW,
+        CLIENT_ROW,
+        NO_OVERLAP,
+        (None,),
+        MEETING_ROW,
+    ]
 
     response = client.post(
         f"{PREFIX}/meetings", json={"client_id": 7, "start": "2026-11-10T19:00:00Z"}
@@ -500,6 +525,7 @@ def test_deleted_orbit_calendar_is_recreated(mock_db, stored_creds, mock_calenda
     mock_db.fetchone.side_effect = [
         CREDS_ROW,
         CLIENT_ROW,
+        NO_OVERLAP,
         ("deleted-cal",),
         MEETING_ROW,
     ]
@@ -562,7 +588,7 @@ def test_create_meeting_without_connection_returns_409(mock_db, mock_calendar):
 def test_create_meeting_calendar_api_error_returns_502(
     mock_db, stored_creds, mock_calendar
 ):
-    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, ("cal-1",)]
+    mock_db.fetchone.side_effect = [CREDS_ROW, CLIENT_ROW, NO_OVERLAP, ("cal-1",)]
     mock_calendar.events.return_value.insert.return_value.execute.side_effect = (
         _http_error(403)
     )
@@ -624,6 +650,27 @@ def test_public_availability_rejects_out_of_bounds_duration(mock_db, duration):
     mock_db.execute.assert_not_called()
 
 
+def test_book_meeting_rejects_an_overlapping_time(mock_db, stored_creds, mock_calendar):
+    # Credentials, existing client, client check, then the overlap check finds
+    # a scheduled meeting at that time
+    mock_db.fetchone.side_effect = [CREDS_ROW, (7, 1), CLIENT_ROW, (True,)]
+
+    response = public_client.post(f"{PREFIX}/book/1", json=BOOKING)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Time slot is unavailable."}
+    # Bookings for the advisor are serialised before the check
+    [(_, lock_params)] = _executed(mock_db, "pg_advisory_xact_lock")
+    assert lock_params == (26, 1)
+    [(query, params)] = _executed(mock_db, "SELECT EXISTS")
+    assert "completion_status = 'Scheduled'" in query
+    assert params[0] == 1
+    # No Google event and no meeting are created
+    mock_calendar.events.assert_not_called()
+    assert _insert_calls(mock_db) == []
+    mock_db.connection.commit.assert_not_called()
+
+
 def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
     # Credentials, existing client of advisor 1, then _schedule_calendar_event's
     # client check, Orbit calendar and inserted meeting id
@@ -631,6 +678,7 @@ def test_book_meeting_for_existing_client(mock_db, stored_creds, mock_calendar):
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -682,6 +730,7 @@ def test_book_meeting_creates_new_client(mock_db, stored_creds, mock_calendar):
         None,  # no client with this email
         (8,),  # new client id
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -700,6 +749,7 @@ def test_book_meeting_uses_title_and_duration(mock_db, stored_creds, mock_calend
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -724,6 +774,7 @@ def test_book_meeting_puts_notes_in_the_event(mock_db, stored_creds, mock_calend
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -1032,6 +1083,7 @@ def test_booking_emails_client_meet_and_manage_links(
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -1101,6 +1153,7 @@ def test_book_meeting_looks_up_and_saves_late_meet_link(
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
@@ -1132,6 +1185,7 @@ def test_book_meeting_without_meet_link_skips_update(
         CREDS_ROW,
         (7, 1),
         CLIENT_ROW,
+        NO_OVERLAP,
         ("cal-1",),
         MEETING_ROW,
     ]
