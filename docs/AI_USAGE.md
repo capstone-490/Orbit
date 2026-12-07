@@ -235,6 +235,7 @@ This document specifies how AI tools, assistants, and generative models are util
   - Converted synthetic client UUIDs to strings to support JSON serialization.
   - Adapted the HTTP interception fixture to support both Ollama and OpenAI-compatible provider responses.
   - Added independent regression tests for privacy gaps discovered during gateway integration.
+  - Changed masking placeholder namespaces and indexes to alphabetic identifiers so generated tokens cannot accidentally contain numeric substrings from masked PII.
 - Known limitations:
   - HTTP interception covers the standard HTTPX transports exercised by the tests. It does not independently guarantee coverage of every possible future AI integration.
   - The privacy scanner detects known synthetic client details and supported formatting variations; it does not guarantee detection of arbitrary or previously unknown personal information.

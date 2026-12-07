@@ -23,6 +23,15 @@ from app.core.security.redactor import REDACTED
 MIN_SECRET_LENGTH = 32
 
 
+def _alpha_index(value: int) -> str:
+    """Encode a positive integer using letters only."""
+    characters = []
+    while value:
+        value, remainder = divmod(value - 1, 26)
+        characters.append(chr(ord("a") + remainder))
+    return "".join(reversed(characters))
+
+
 class TokenStore:
     """Keep generated values in memory without retaining the original PII."""
 
@@ -193,7 +202,9 @@ class MaskingContext:
     }
 
     def __init__(self, clients: list[dict]) -> None:
-        self._namespace = uuid4().hex[:16]
+        self._namespace = "".join(
+            chr(ord("a") + int(character, 16)) for character in uuid4().hex[:16]
+        )
         self._originals: dict[str, str] = {}
         self._tokens: dict[tuple[str, str], str] = {}
 
@@ -224,7 +235,7 @@ class MaskingContext:
         key = (kind, value)
 
         if key not in self._tokens:
-            token = f"[{kind}_{self._namespace}_{len(self._tokens) + 1}]"
+            token = f"[{kind}_{self._namespace}_{_alpha_index(len(self._tokens) + 1)}]"
             self._tokens[key] = token
             self._originals[token] = value
 
