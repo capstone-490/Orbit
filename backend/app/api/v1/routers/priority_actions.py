@@ -79,11 +79,6 @@ def _today() -> date:
 
 
 def _fetch_candidate_follow_ups(advisor_id: int, horizon: date) -> list[dict[str, Any]]:
-    """Active follow-ups for this advisor that are due on or before `horizon`.
-
-    The clients join also checks advisor_id so a follow-up can never surface a
-    client that is not assigned to the signed-in advisor.
-    """
     try:
         with (
             get_connection(str(advisor_id), "Advisor") as conn,
@@ -127,10 +122,8 @@ def _ranked_actions(
 ) -> list[dict[str, Any]]:
     today = _today()
     horizon = today + timedelta(days=HIGH_PRIORITY_WINDOW_DAYS)
-
     follow_ups = _fetch_candidate_follow_ups(advisor_id, horizon)
     actions = _rank_v1_priority_actions(follow_ups, today)
-
     if include_pii:
         source = {item["id"]: item for item in follow_ups}
         for action in actions:
@@ -142,7 +135,6 @@ def _ranked_actions(
                 "client_occupation",
             ):
                 action[field] = original.get(field)
-
     return actions
 
 

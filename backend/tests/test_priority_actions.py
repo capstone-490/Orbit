@@ -17,9 +17,10 @@ from app.domain.entities import AdvisorProfile
 from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus
 from app.domain.structs import PriorityActionCandidate
 from app.main import create_application
-from app.services.ai_gateway import AIGateway
+from app.services.ai_gateway import AIGateway, OllamaProvider
 from app.services.ai_suggestions import get_suggestions
 from app.services.priority_actions import rank_priority_actions
+from tests.security.privacy_assertions import assert_no_pii
 
 TZ = ZoneInfo("America/Toronto")
 NOW = datetime(2026, 11, 10, 17, 0, tzinfo=UTC)  # 12:00 EST on 2026-11-10
@@ -472,34 +473,31 @@ def test_suggestions_endpoint_masks_and_restores_pii(
 
 
 def test_suggestions_endpoint_protects_outgoing_client_pii(
-    mock_db,
-    client,
-    monkeypatch,
+    auth_client: TestClient,
+    mock_uow: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
     privacy_clients,
     captured_ai_requests,
 ):
     synthetic_client = privacy_clients[0]
-    follow_up = make_follow_up(1, -1)
-
-    follow_up.update(
-        {
-            "client_name": synthetic_client["name"],
-            "client_email": synthetic_client["email"],
-            "client_phone_number": synthetic_client["phone_number"],
-            "client_address": synthetic_client["address"],
-            "client_occupation": synthetic_client["occupation"],
-            "reason": (
-                f"Contact {synthetic_client['name']} "
-                f"at {synthetic_client['email']} "
-                f"or {synthetic_client['phone_number']} "
-                f"at {synthetic_client['address']} "
-                f"regarding their work as an "
-                f"{synthetic_client['occupation']}."
-            ),
-        }
+    candidate = make_candidate(
+        1,
+        -1,
+        client_name=synthetic_client["name"],
+        client_email=synthetic_client["email"],
+        client_phone_number=synthetic_client["phone_number"],
+        client_address=synthetic_client["address"],
+        client_occupation=synthetic_client["occupation"],
+        title=(
+            f"Contact {synthetic_client['name']} "
+            f"at {synthetic_client['email']} "
+            f"or {synthetic_client['phone_number']} "
+            f"at {synthetic_client['address']} "
+            f"regarding their work as an "
+            f"{synthetic_client['occupation']}."
+        ),
     )
-
-    mock_db.fetchall.return_value = [follow_up]
+    mock_uow.tasks.list_priority_action_candidates.return_value = [candidate]
 
     gateway = AIGateway(
         providers=[
@@ -510,22 +508,12 @@ def test_suggestions_endpoint_protects_outgoing_client_pii(
         ],
         max_retries=0,
     )
+    monkeypatch.setattr(tasks_module, "get_ai_gateway", lambda: gateway)
 
-    monkeypatch.setattr(
-        priority_actions,
-        "get_ai_gateway",
-        lambda: gateway,
-    )
-
-    response = client.get("/priority-actions/suggestions")
+    response = auth_client.get("/priority-actions/suggestions")
 
     assert response.status_code == 200
     assert response.json()["status"] == "available"
-
-    query, _ = mock_db.execute.call_args.args
-    assert "c.occupation AS client_occupation" in query
-
     assert len(captured_ai_requests) == 1
-
     for request in captured_ai_requests:
         assert_no_pii(request, privacy_clients)
