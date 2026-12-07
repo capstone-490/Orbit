@@ -278,7 +278,17 @@ def test_name_overlapping_address_is_fully_masked():
     assert "Alice" not in masked
     assert "123" not in masked
     assert "Street" not in masked
+    assert not any(character.isdigit() for character in masked)
     assert context.restore(masked) == original
+
+
+def test_placeholder_identifiers_are_alphabetic():
+    context = MaskingContext([{"name": "Alice", "address": "123 Main Street"}])
+
+    masked = context.mask("Alice lives at 123 Main Street")
+
+    assert not any(character.isdigit() for character in masked)
+    assert context.restore(masked) == "Alice lives at 123 Main Street"
 
 
 def test_case_insensitive_name_masking():
