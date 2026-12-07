@@ -67,8 +67,8 @@ def test_list_advisor_tasks_returns_client_names(mock_db, client):
     query, params = cursor.execute.call_args.args
     assert "LEFT JOIN t_clients" in query
     assert "t.tag" not in query
-    assert "t.category = %s" in query
-    assert params == (2, None, None, None, None, None)
+    assert "t.category = %(category)s" in query
+    assert params == {"advisor_id": 2, "client_id": None, "category": None}
 
 
 def test_list_advisor_tasks_filters_by_client_and_category(mock_db, client):
@@ -82,9 +82,9 @@ def test_list_advisor_tasks_filters_by_client_and_category(mock_db, client):
 
     assert response.status_code == 200
     query, params = cursor.execute.call_args.args
-    assert "t.client_id = %s" in query
-    assert "t.category = %s" in query
-    assert params == (2, 10, 10, "Follow-ups", "Follow-ups", "Follow-ups")
+    assert "t.client_id = %(client_id)s" in query
+    assert "t.category = %(category)s" in query
+    assert params == {"advisor_id": 2, "client_id": 10, "category": "Follow-ups"}
 
 
 def test_list_advisor_tasks_completed_filter(mock_db, client):
@@ -99,7 +99,7 @@ def test_list_advisor_tasks_completed_filter(mock_db, client):
     assert response.status_code == 200
     query, params = cursor.execute.call_args.args
     assert "t.status = 'COMPLETED'" in query
-    assert params == (2, 10, 10, "Completed", "Completed", "Completed")
+    assert params == {"advisor_id": 2, "client_id": 10, "category": "Completed"}
 
 
 def test_list_advisor_tasks_rejects_another_advisor(client):

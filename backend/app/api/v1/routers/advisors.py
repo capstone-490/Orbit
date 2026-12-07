@@ -72,12 +72,12 @@ def get_advisor_tasks(
             c.name AS "clientName"
         FROM t_tasks t
         LEFT JOIN t_clients c ON t.client_id = c.id
-        WHERE t.advisor_id = %s
-          AND (%s::BIGINT IS NULL OR t.client_id = %s)
+        WHERE t.advisor_id = %(advisor_id)s
+          AND (%(client_id)s::BIGINT IS NULL OR t.client_id = %(client_id)s)
           AND (
-              %s::TEXT IS NULL
-              OR (%s::TEXT = 'Completed' AND t.status = 'COMPLETED')
-              OR t.category = %s
+              %(category)s::TEXT IS NULL
+              OR (%(category)s::TEXT = 'Completed' AND t.status = 'COMPLETED')
+              OR t.category = %(category)s
           )
         ORDER BY t.due_date ASC;
     """
@@ -88,14 +88,11 @@ def get_advisor_tasks(
         ):
             cur.execute(
                 query,
-                (
-                    advisor_id,
-                    client_id,
-                    client_id,
-                    category,
-                    category,
-                    category,
-                ),
+                {
+                    "advisor_id": advisor_id,
+                    "client_id": client_id,
+                    "category": category,
+                },
             )
             return cur.fetchall()
     except PsycopgError:
