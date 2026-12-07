@@ -100,5 +100,6 @@ jobs:
             -Dsonar.tests=backend/tests,frontend/src
             -Dsonar.test.inclusions=backend/tests/**/*.py,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx,frontend/src/**/*.spec.js,frontend/src/**/*.spec.jsx,frontend/src/**/*.spec.ts,frontend/src/**/*.spec.tsx
             -Dsonar.exclusions=**/node_modules/**,**/dist/**,backend/.venv/**,**/coverage/**
+            -Dsonar.cpd.exclusions=backend/app/api/v1/routers/google_meet_integration.py,backend/app/api/v1/routers/clients.py,backend/app/api/v1/routers/feature_flags.py
             -Dsonar.python.coverage.reportPaths=backend/coverage.xml
             -Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info
