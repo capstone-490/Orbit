@@ -320,6 +320,7 @@ Corrections made to AI output:
 - AI assistance: substantial assistance (Claude) was used to design the
   storage approach and to write the routes, the service change, the advisor
   dependency and the tests.
+
 - Verification evidence:
   - All 815 backend tests passed against a PostgreSQL test database, at 93.97%
     coverage. Ruff lint, Ruff format and MyPy passed.
@@ -333,3 +334,28 @@ Corrections made to AI output:
   - Fixed MyPy errors in `advisor.py` by keeping the database row and the
     returned ids in separate variables.
   - A test meeting failed a database check until it was given an organizer.
+
+## Client Stage Presentations
+
+- Feature: presents a shared catalog of four standard stage presentations in a
+  client's Documents tab, tracks each client's status and completion date, and
+  restricts status access to the owning advisor.
+- Source files: `backend/app/api/v1/routers/client_presentations.py`,
+  `backend/app/api/v1/router.py`,
+  `backend/migrations/versions/71e8c35a9d42_client_presentations.py`,
+  `backend/migrations/versions/8c72a4d19e36_presentation_completion_timestamps.py`,
+  `frontend/src/components/client_profile/ClientDocuments.jsx`,
+  `frontend/src/services/ClientPresentationsApi.js`, and
+  `frontend/src/styles/Clients.css`.
+- Test files: `backend/tests/test_client_presentations.py`,
+  `frontend/src/tests/ClientDocuments.test.jsx`,
+  `frontend/src/tests/ClientPresentationsApi.test.js`, and
+  `frontend/src/tests/ClientInfo.test.jsx`.
+- AI assistance: substantial assistance was used for the API, migration,
+  frontend, and tests.
+- Corrections and limitations:
+  - Completion timestamps use `TIMESTAMPTZ` and are formatted using the
+    browser's local date format.
+  - Reads and updates are limited to the owning advisor's clients.
+  - No canonical deck links were present in the repository; the catalog leaves
+    them unset until the shared deck URLs are supplied.

@@ -101,8 +101,7 @@ function ClientDocumentsContent({ clientId }) {
                   </span>
                   {presentation.completed_at && (
                     <time dateTime={presentation.completed_at}>
-                      Completed{' '}
-                      {new Date(`${presentation.completed_at}T00:00:00`).toLocaleDateString()}
+                      Completed {new Date(presentation.completed_at).toLocaleDateString()}
                     </time>
                   )}
                 </div>
