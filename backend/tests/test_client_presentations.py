@@ -1,9 +1,22 @@
 # 50% or more AI-generated code
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from app.api.v1.routers import client_presentations
+from app.auth import get_current_advisor
+
+
+@pytest.fixture
+def presentations_client():
+    app = FastAPI()
+    app.include_router(client_presentations.router)
+    app.dependency_overrides[get_current_advisor] = lambda: {"id": 2}
+    return TestClient(app)
 
 
 def build_mock_db(monkeypatch):
@@ -20,10 +33,10 @@ def build_mock_db(monkeypatch):
 
 
 def test_list_presentations_includes_shared_catalog_and_client_status(
-    api_client, monkeypatch
+    presentations_client, monkeypatch
 ):
     cursor = build_mock_db(monkeypatch)
-    completed_date = date(2026, 11, 20)
+    completed_date = datetime(2026, 11, 20, 16, 30, tzinfo=UTC)
     updated_at = datetime(2026, 11, 20, tzinfo=UTC)
     cursor.fetchall.return_value = [
         (
@@ -56,7 +69,7 @@ def test_list_presentations_includes_shared_catalog_and_client_status(
         ),
     ]
 
-    response = api_client().get("/clients/42/presentations")
+    response = presentations_client.get("/clients/42/presentations")
 
     assert response.status_code == 200
     presentations = response.json()
@@ -67,41 +80,45 @@ def test_list_presentations_includes_shared_catalog_and_client_status(
         "FC3 Insurance",
     ]
     assert presentations[0]["status"] == "completed"
-    assert presentations[0]["completed_at"] == "2026-11-20"
+    assert presentations[0]["completed_at"] == "2026-11-20T16:30:00+00:00"
     assert presentations[1]["status"] == "not_started"
     query, params = cursor.execute.call_args.args
     assert "c.advisor_id = %(advisor_id)s" in query
     assert params == {"client_id": 42, "advisor_id": 2}
 
 
-def test_update_status_is_scoped_to_current_advisor(api_client, monkeypatch):
+def test_update_status_is_scoped_to_current_advisor(presentations_client, monkeypatch):
     cursor = build_mock_db(monkeypatch)
     cursor.fetchone.return_value = (
         "completed",
-        date(2026, 11, 29),
+        datetime(2026, 11, 29, 21, 45, tzinfo=UTC),
         datetime(2026, 11, 29, tzinfo=UTC),
     )
 
-    response = api_client().put(
+    response = presentations_client.put(
         "/clients/42/presentations/fc2-tax",
         json={"status": "completed"},
     )
 
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
-    assert response.json()["completed_at"] == "2026-11-29"
+    assert response.json()["completed_at"] == "2026-11-29T21:45:00+00:00"
     query, params = cursor.execute.call_args.args
     assert "c.advisor_id = %(advisor_id)s" in query
+    assert "THEN NOW()" in query
+    assert "CURRENT_DATE" not in query
     assert params["client_id"] == 42
     assert params["advisor_id"] == 2
     assert params["presentation_slug"] == "fc2-tax"
 
 
-def test_update_status_hides_clients_owned_by_another_advisor(api_client, monkeypatch):
+def test_update_status_hides_clients_owned_by_another_advisor(
+    presentations_client, monkeypatch
+):
     cursor = build_mock_db(monkeypatch)
     cursor.fetchone.return_value = None
 
-    response = api_client().put(
+    response = presentations_client.put(
         "/clients/42/presentations/fc2-tax",
         json={"status": "completed"},
     )
@@ -109,10 +126,10 @@ def test_update_status_hides_clients_owned_by_another_advisor(api_client, monkey
     assert response.status_code == 404
 
 
-def test_update_status_rejects_unknown_status(api_client, monkeypatch):
+def test_update_status_rejects_unknown_status(presentations_client, monkeypatch):
     cursor = build_mock_db(monkeypatch)
 
-    response = api_client().put(
+    response = presentations_client.put(
         "/clients/42/presentations/fc2-tax",
         json={"status": "skipped"},
     )
@@ -122,12 +139,12 @@ def test_update_status_rejects_unknown_status(api_client, monkeypatch):
 
 
 def test_list_presentations_hides_clients_owned_by_another_advisor(
-    api_client, monkeypatch
+    presentations_client, monkeypatch
 ):
     cursor = build_mock_db(monkeypatch)
     cursor.fetchall.return_value = []
 
-    response = api_client().get("/clients/42/presentations")
+    response = presentations_client.get("/clients/42/presentations")
 
     assert response.status_code == 404
     query, params = cursor.execute.call_args.args

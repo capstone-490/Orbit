@@ -29,7 +29,10 @@ describe('ClientPresentationsApi', () => {
   it('updates one presentation status with credentials', async () => {
     fetch.mockResolvedValue({
       ok: true,
-      json: async () => ({ status: 'completed', completed_at: '2026-11-29' }),
+      json: async () => ({
+        status: 'completed',
+        completed_at: '2026-11-29T21:45:00+00:00',
+      }),
     })
 
     await updateClientPresentationStatus(4, 'fc2-tax', 'completed')

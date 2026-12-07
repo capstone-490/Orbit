@@ -12,7 +12,8 @@ def test_client_feature_migrations_preserve_both_branch_histories():
     config.set_main_option("script_location", str(backend / "migrations"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_heads() == ["4d91a6b27c03"]
+    assert scripts.get_heads() == ["8c72a4d19e36"]
+    assert scripts.get_revision("8c72a4d19e36").down_revision == "4d91a6b27c03"
     assert set(scripts.get_revision("4d91a6b27c03").down_revision) == {
         "71e8c35a9d42",
         "f427b7fbc5af",
@@ -52,6 +53,7 @@ def test_client_feature_migrations_preserve_both_branch_histories():
         "f427b7fbc5af",
         "71e8c35a9d42",
         "4d91a6b27c03",
+        "8c72a4d19e36",
     } == pending
     assert "901dc549fcb1" not in pending
 
@@ -82,4 +84,5 @@ def test_client_feature_head_includes_presentation_and_merge_revisions():
         "f427b7fbc5af",
         "71e8c35a9d42",
         "4d91a6b27c03",
+        "8c72a4d19e36",
     }

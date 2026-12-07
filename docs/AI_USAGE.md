@@ -296,6 +296,7 @@ Corrections made to AI output:
 - Source files: `backend/app/api/v1/routers/client_presentations.py`,
   `backend/app/api/v1/router.py`,
   `backend/migrations/versions/71e8c35a9d42_client_presentations.py`,
+  `backend/migrations/versions/8c72a4d19e36_presentation_completion_timestamps.py`,
   `frontend/src/components/client_profile/ClientDocuments.jsx`,
   `frontend/src/services/ClientPresentationsApi.js`, and
   `frontend/src/styles/Clients.css`.

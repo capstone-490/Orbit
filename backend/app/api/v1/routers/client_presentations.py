@@ -74,7 +74,7 @@ def update_client_presentation_status(
                 client_id, presentation_id, status, completed_at
             )
             SELECT c.id, p.id, %(status)s,
-                   CASE WHEN %(status)s = 'completed' THEN CURRENT_DATE END
+                   CASE WHEN %(status)s = 'completed' THEN NOW() END
             FROM t_clients AS c
             CROSS JOIN t_presentation_catalog AS p
             WHERE c.id = %(client_id)s

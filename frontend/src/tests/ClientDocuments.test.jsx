@@ -54,9 +54,12 @@ afterEach(() => {
 
 describe('ClientDocuments', () => {
   it('shows the shared presentation list and updates its completed summary', async () => {
-    fetch
-      .mockResolvedValueOnce(response(presentations))
-      .mockResolvedValueOnce(response({ status: 'completed', completed_at: '2026-11-29' }))
+    fetch.mockResolvedValueOnce(response(presentations)).mockResolvedValueOnce(
+      response({
+        status: 'completed',
+        completed_at: '2026-12-05T01:00:00+00:00',
+      }),
+    )
 
     render(<ClientDocuments clientId={7} />)
 
@@ -77,6 +80,10 @@ describe('ClientDocuments', () => {
       `${API_BASE_URL}/clients/7/presentations/fc2-tax`,
       expect.objectContaining({ method: 'PUT' }),
     )
-    expect(screen.getByRole('time')).toHaveAttribute('datetime', '2026-11-29')
+    const completedAt = '2026-12-05T01:00:00+00:00'
+    expect(screen.getByRole('time')).toHaveAttribute('datetime', completedAt)
+    expect(screen.getByRole('time')).toHaveTextContent(
+      `Completed ${new Date(completedAt).toLocaleDateString()}`,
+    )
   })
 })
