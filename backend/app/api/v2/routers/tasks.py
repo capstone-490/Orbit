@@ -17,7 +17,7 @@ from app.api.v2.schemas.tasks import (
 from app.dependencies.authentication import AuthPrincipal, get_current_principal
 from app.dependencies.uow import get_clock, get_task_service
 from app.domain.entities import Task
-from app.domain.enums import TaskPriority, TaskStatus, TaskType
+from app.domain.enums import TaskCategory, TaskPriority, TaskStatus, TaskType
 from app.domain.exceptions import ValidationDomainError
 from app.services.sla_cal import (
     URGENCY_COLOR,
@@ -54,6 +54,7 @@ def _serialize_task(
         meeting_id=task.meeting_id,
         advisor_membership_id=task.advisor_membership_id,
         task_type=task.task_type,
+        category=task.category,
         title=task.title,
         description=task.description,
         priority=task.priority,
@@ -90,6 +91,7 @@ def _validated_tz(tz_name: str) -> str:
 async def list_tasks(
     client_id: UUID | None = None,
     task_type: TaskType | None = None,
+    category: TaskCategory | None = None,
     task_status: TaskStatus | None = None,
     priority: TaskPriority | None = None,
     user_timezone: str = Query(default="UTC"),
@@ -104,6 +106,7 @@ async def list_tasks(
         principal,
         client_id=client_id,
         task_type=task_type,
+        category=category,
         task_status=task_status,
         priority=priority,
         limit=limit,
@@ -134,6 +137,7 @@ async def create_task(
         principal,
         title=payload.title,
         task_type=payload.task_type,
+        category=payload.category,
         description=payload.description,
         client_id=payload.client_id,
         meeting_id=payload.meeting_id,
@@ -175,6 +179,7 @@ async def update_task(
         principal,
         task_id=task_id,
         title=payload.title if "title" in sent else None,
+        category=payload.category if "category" in sent else None,
         description=payload.description if "description" in sent else UNSET,
         priority=payload.priority if "priority" in sent else None,
         onboarding_stage=(

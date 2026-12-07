@@ -7,13 +7,16 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 import app.services.tasks as tasks_module
+from app.api.v2.schemas.tasks import TaskCreateRequest, TaskUpdateRequest
 from app.dependencies.authentication import AuthPrincipal
 from app.domain.entities import AdvisorProfile, Client, Meeting, Task
 from app.domain.enums import (
     ClientStatus,
     OnboardingStage,
+    TaskCategory,
     TaskPriority,
     TaskStatus,
     TaskType,
@@ -409,3 +412,76 @@ async def test_update_task_propagates_concurrency_conflict_without_committing(
         )
 
     mock_uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_forwards_category_filter(
+    service: TaskService,
+    mock_uow: MagicMock,
+):
+    task = _make_mask(category=TaskCategory.FOLLOW_UPS)
+    item = TaskListItem(task=task, client_display_name="Alice Client")
+    mock_uow.tasks.list_for_advisor.return_value = [item]
+
+    listed = await service.list_tasks(
+        PRINCIPAL,
+        client_id=CLIENT_ID,
+        category=TaskCategory.FOLLOW_UPS,
+    )
+
+    assert listed == [item]
+    mock_uow.tasks.list_for_advisor.assert_awaited_once_with(
+        ORG_ID,
+        SUB_ID,
+        MEM_ID,
+        client_id=CLIENT_ID,
+        task_type=None,
+        category=TaskCategory.FOLLOW_UPS,
+        task_status=None,
+        priority=None,
+        limit=50,
+        offset=0,
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_task_category(
+    service: TaskService,
+    mock_uow: MagicMock,
+):
+    default_task = await service.create_task(
+        PRINCIPAL,
+        title="Prepare deck",
+        now=NOW,
+    )
+    assert default_task.category == TaskCategory.PRESENTATIONS
+
+    follow_up_cat_task = await service.create_task(
+        PRINCIPAL,
+        title="Call back client",
+        category=TaskCategory.FOLLOW_UPS,
+        now=NOW,
+    )
+    assert follow_up_cat_task.category == TaskCategory.FOLLOW_UPS
+
+    mock_uow.tasks.get_by_id.return_value = default_task
+    updated = await service.update_task(
+        PRINCIPAL,
+        task_id=default_task.id,
+        category=TaskCategory.FOLLOW_UPS,
+        priority=TaskPriority.HIGH,
+        now=NOW,
+    )
+    assert updated.category == TaskCategory.FOLLOW_UPS
+    assert updated.priority == TaskPriority.HIGH
+
+
+def test_task_category_schema_defaults_and_rejects_invalid_or_null():
+    created = TaskCreateRequest(title="Deck prep")
+    assert created.category == TaskCategory.PRESENTATIONS
+
+    with pytest.raises(ValidationError):
+        TaskCreateRequest(title="Deck prep", category="invalid")  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError, match="cannot be null"):
+        TaskUpdateRequest(category=None)

@@ -127,3 +127,8 @@ class TaskStatus(StrEnum):
     COMPLETED = "completed"
     CANCELLED = "cancelled"
     FAILED = "failed"
+
+
+class TaskCategory(StrEnum):
+    PRESENTATIONS = "presentations"
+    FOLLOW_UPS = "follow_ups"

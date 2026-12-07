@@ -1133,6 +1133,8 @@ CREATE TABLE tasks (
     meeting_id UUID,
     task_type TEXT NOT NULL DEFAULT 'general'
         CHECK (task_type IN ('general', 'follow_up', 'agent_prep')),
+    category TEXT DEFAULT 'presentations'
+        CHECK (category IS NULL OR category IN ('presentations', 'follow_ups')),
     title TEXT NOT NULL
         CHECK (length(btrim(title)) > 0),
     description TEXT,

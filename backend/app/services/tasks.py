@@ -8,7 +8,13 @@ from uuid import UUID, uuid7
 from app.dependencies.authentication import AuthPrincipal
 from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
 from app.domain.entities import AuthzTupleSpec, Task
-from app.domain.enums import OnboardingStage, TaskPriority, TaskStatus, TaskType
+from app.domain.enums import (
+    OnboardingStage,
+    TaskCategory,
+    TaskPriority,
+    TaskStatus,
+    TaskType,
+)
 from app.domain.structs import PriorityActionCandidate, TaskListItem
 from app.domain.uow import AbstractUnitOfWork
 from app.services.ai_suggestions import get_ai_gateway, get_suggestions
@@ -38,6 +44,7 @@ class TaskService:
         *,
         client_id: UUID | None = None,
         task_type: TaskType | None = None,
+        category: TaskCategory | None = None,
         task_status: TaskStatus | None = None,
         priority: TaskPriority | None = None,
         limit: int = 50,
@@ -68,6 +75,7 @@ class TaskService:
                 principal.membership_id,
                 client_id=client_id,
                 task_type=task_type,
+                category=category,
                 task_status=task_status,
                 priority=priority,
                 limit=limit,
@@ -99,6 +107,7 @@ class TaskService:
         *,
         title: str,
         task_type: TaskType = TaskType.GENERAL,
+        category: TaskCategory = TaskCategory.PRESENTATIONS,
         description: str | None = None,
         client_id: UUID | None = None,
         meeting_id: UUID | None = None,
@@ -155,6 +164,7 @@ class TaskService:
                 client_id=client_id,
                 meeting_id=meeting_id,
                 task_type=task_type,
+                category=category,
                 title=title,
                 description=description,
                 priority=priority,
@@ -184,6 +194,7 @@ class TaskService:
         *,
         task_id: UUID,
         title: str | None = None,
+        category: TaskCategory | None = None,
         description: str | object = UNSET,
         priority: TaskPriority | None = None,
         onboarding_stage: OnboardingStage | object = UNSET,
@@ -216,6 +227,8 @@ class TaskService:
 
             if title is not None:
                 task.title = title
+            if category is not None:
+                task.category = category
             if description is not UNSET:
                 task.description = (
                     str(description).strip() if description is not None else None
