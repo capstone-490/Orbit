@@ -136,7 +136,7 @@
         "changes": {
           "name": "Plan a family vacation budget",
           "duration": "short_term",
-          "goal_type": "Savings"
+          "goal_type": "major_purchase"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",
@@ -268,7 +268,7 @@
         "changes": {
           "name": "Pay off credit card balance",
           "duration": "short_term",
-          "goal_type": "Debt reduction"
+          "goal_type": "debt_payoff"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",
@@ -331,7 +331,7 @@
         "changes": {
           "name": "Replace the family vehicle",
           "duration": "medium_term",
-          "goal_type": "Savings"
+          "goal_type": "emergency_fund"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T08:30:00Z",
@@ -347,7 +347,7 @@
         "changes": {
           "name": "  replace the family vehicle",
           "duration": "medium_term",
-          "goal_type": "Savings"
+          "goal_type": "emergency_fund"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",
@@ -475,7 +475,7 @@
         "changes": {
           "name": "Maximize annual TFSA contributions",
           "duration": "medium_term",
-          "goal_type": "Investment"
+          "goal_type": "alternative_income"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T08:30:00Z",
@@ -491,7 +491,7 @@
         "changes": {
           "name": "  maximize annual tfsa contributions",
           "duration": "medium_term",
-          "goal_type": "Investment"
+          "goal_type": "alternative_income"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",
@@ -840,7 +840,7 @@
         "changes": {
           "name": "Save for a home down payment",
           "duration": "medium_term",
-          "goal_type": "Home"
+          "goal_type": "buy_home"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",
@@ -962,7 +962,7 @@
         "changes": {
           "name": "Build a 6-month emergency fund",
           "duration": "short_term",
-          "goal_type": "Savings"
+          "goal_type": "emergency_fund"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T08:50:00Z",
@@ -978,7 +978,7 @@
         "changes": {
           "name": "Build a 6-month emergency fund",
           "duration": "short_term",
-          "goal_type": "Savings"
+          "goal_type": "emergency_fund"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",
@@ -1015,7 +1015,7 @@
         "changes": {
           "name": "Build a 6-month emergency fund",
           "duration": "short_term",
-          "goal_type": "Savings"
+          "goal_type": "emergency_fund"
         },
         "based_on_updated_at": null,
         "proposed_at": "2026-07-02T09:00:00Z",

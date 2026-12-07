@@ -31,9 +31,9 @@ SYSTEM_PROMPT = (
     "list of urgent follow-ups. For the most important ones, write one short, "
     "concrete next step each (max 25 words). Do not invent facts that are not "
     'in the input. Reply with JSON only, in the form {"suggestions": '
-    '[{"follow_up_id": "<uuid>", "text": "<next step>"}]}.'
-    " Preserve any personal-information placeholders exactly as "
-    "provided. Do not modify or invent placeholders."
+    '[{"follow_up_id": "<id>", "text": "<next step>"}]}.'
+    " Preserve each follow_up_id and any personal-information placeholders "
+    "exactly as provided. Do not modify or invent placeholders."
 )
 
 
@@ -128,7 +128,6 @@ def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
                 "phone_number": action.get("client_phone_number"),
                 "address": action.get("client_address"),
                 "occupation": action.get("client_occupation"),
-                "date_of_birth": action.get("client_date_of_birth"),
             }
             for action in actions
         ]
