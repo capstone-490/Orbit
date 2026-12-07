@@ -8,6 +8,7 @@ uses the stored credentials from there.
 import hashlib
 import secrets
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -336,16 +337,15 @@ def _schedule_calendar_event(
         if _overlaps_scheduled_meeting(cur, advisor_id, meeting_date, meeting_end):
             raise HTTPException(status_code=409, detail="Time slot is unavailable.")
 
-        meeting_id, event = _create_event_and_meeting(
-            cur,
-            creds,
-            advisor_id,
-            client_id,
-            meeting_date,
-            duration_minutes,
-            event_body,
-            reschedule_token_hash,
+        meeting = NewMeeting(
+            advisor_id=advisor_id,
+            client_id=client_id,
+            meeting_date=meeting_date,
+            duration_minutes=duration_minutes,
+            event_body=event_body,
+            reschedule_token_hash=reschedule_token_hash,
         )
+        meeting_id, event = _create_event_and_meeting(cur, creds, meeting)
         conn.commit()
 
     return meeting_id, event
@@ -369,16 +369,23 @@ def _overlaps_scheduled_meeting(
     return bool(cur.fetchone()[0])
 
 
+@dataclass(frozen=True)
+class NewMeeting:
+    """A meeting to create in Google Calendar and record in t_meetings."""
+
+    advisor_id: int
+    client_id: int
+    meeting_date: datetime
+    duration_minutes: int
+    event_body: dict
+    reschedule_token_hash: str | None = None
+
+
 def _create_event_and_meeting(
-    cur,
-    creds: Credentials,
-    advisor_id: int,
-    client_id: int,
-    meeting_date: datetime,
-    duration_minutes: int,
-    event_body: dict,
-    reschedule_token_hash: str | None,
+    cur, creds: Credentials, meeting: NewMeeting
 ) -> tuple[int, dict]:
+    advisor_id = meeting.advisor_id
+    event_body = meeting.event_body
     try:
         calendar = build("calendar", "v3", credentials=creds, cache_discovery=False)
         calendar_id = _load_calendar_id(advisor_id)
@@ -417,13 +424,13 @@ def _create_event_and_meeting(
             """,
         (
             advisor_id,
-            client_id,
-            meeting_date,
+            meeting.client_id,
+            meeting.meeting_date,
             event.get("hangoutLink"),
             _meeting_code(event),
-            duration_minutes,
+            meeting.duration_minutes,
             event.get("id"),
-            reschedule_token_hash,
+            meeting.reschedule_token_hash,
         ),
     )
     meeting_id = cur.fetchone()[0]
