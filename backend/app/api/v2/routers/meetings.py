@@ -6,6 +6,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import AwareDatetime
 
 from app.api.v2.schemas.meetings import (
     MeetingCreateRequest,
@@ -28,6 +29,14 @@ router = APIRouter(prefix="/meetings", tags=["Meetings"])
 async def list_meetings(
     client_id: UUID | None = None,
     completion_status: MeetingCompletionStatus | None = None,
+    start_after: AwareDatetime | None = Query(
+        default=None,
+        description="Return meetings overlapping or ending after this ISO-8601 timestamp.",
+    ),
+    end_before: AwareDatetime | None = Query(
+        default=None,
+        description="Return meetings starting strictly before this ISO-8601 timestamp.",
+    ),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(get_current_principal),
@@ -37,6 +46,8 @@ async def list_meetings(
         principal,
         client_id=client_id,
         completion_status=completion_status,
+        start_after=start_after,
+        end_before=end_before,
         limit=limit,
         offset=offset,
     )

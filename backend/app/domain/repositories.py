@@ -568,6 +568,8 @@ class AbstractMeetingRepository(ABC):
         *,
         client_id: UUID | None = None,
         completion_status: MeetingCompletionStatus | None = None,
+        start_after: datetime | None = None,
+        end_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[MeetingListItem]:

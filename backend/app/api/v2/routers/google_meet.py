@@ -30,6 +30,10 @@ def _callback_uri() -> str:
     return f"{settings.api_url(APIVersion.V2)}{router.url_path_for('google_oauth2callback')}"
 
 
+def _calendar_redirect_url() -> str:
+    return f"{settings.FRONTEND_URL.rstrip('/')}/calendar?google=connected"
+
+
 @router.get("/authorize")
 async def google_authorize(
     _principal: AuthPrincipal = Depends(get_current_principal),
@@ -72,7 +76,6 @@ async def google_oauth2callback(
         or not hmac.compare_digest(state, stored_state)
     ):
         raise HTTPException(status_code=400, detail="Invalid OAuth state.")
-
     await service.complete_oauth_callback(
         principal,
         code=code,
@@ -80,10 +83,7 @@ async def google_oauth2callback(
         code_verifier=code_verifier,
         redirect_uri=_callback_uri(),
     )
-    response = RedirectResponse(
-        f"{api_prefix(APIVersion.V2)}{router.url_path_for('google_authorized')}",
-        status_code=303,
-    )
+    response = RedirectResponse(_calendar_redirect_url(), status_code=303)
     response.delete_cookie(OAUTH_STATE_COOKIE, path=_cookie_path())
     return response
 
