@@ -208,6 +208,49 @@ class AbstractScheduleRepository(ABC):
     ) -> list[str]:
         raise NotImplementedError
 
+    @abstractmethod
+    async def replace_default_rules(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        rules: list[AvailabilityRule],
+    ) -> None:
+        """Atomically replaces all default (valid_until IS NULL) rules for an advisor."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete_period_schedule(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        *,
+        valid_from: date,
+        valid_until: date,
+        vacation_reason: str,
+    ) -> None:
+        """Deletes period-scoped rules and any vacation overrides tagged with vacation_reason."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def add_rules(self, rules: list[AvailabilityRule]) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete_day_overrides(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        override_date: date,
+        *,
+        reason: str | None = None,
+    ) -> None:
+        """Deletes overrides for a date, or only those matching `reason` when given."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def add_overrides(self, overrides: list[AvailabilityOverride]) -> None:
+        raise NotImplementedError
+
 
 class AbstractBookingRepository(ABC):
     @abstractmethod

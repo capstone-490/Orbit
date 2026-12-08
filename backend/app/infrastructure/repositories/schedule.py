@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, insert, or_, select, union_all
+from sqlalchemy import and_, delete, func, insert, or_, select, union_all
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.domain.defaults import (
@@ -393,3 +393,105 @@ class SqlAlchemyScheduleRepository(
             )
 
         return tokens
+
+    async def replace_default_rules(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        rules: list[AvailabilityRule],
+    ) -> None:
+        await self._session.execute(
+            delete(ar).where(
+                ar.c.organization_id == organization_id,
+                ar.c.advisor_membership_id == advisor_membership_id,
+                ar.c.valid_until.is_(None),
+            )
+        )
+        await self.add_rules(rules)
+
+    async def delete_period_schedule(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        *,
+        valid_from: date,
+        valid_until: date,
+        vacation_reason: str,
+    ) -> None:
+        await self._session.execute(
+            delete(ar).where(
+                ar.c.organization_id == organization_id,
+                ar.c.advisor_membership_id == advisor_membership_id,
+                ar.c.valid_from == valid_from,
+                ar.c.valid_until == valid_until,
+            )
+        )
+        await self._session.execute(
+            delete(ao).where(
+                ao.c.organization_id == organization_id,
+                ao.c.advisor_membership_id == advisor_membership_id,
+                ao.c.reason == vacation_reason,
+            )
+        )
+
+    async def add_rules(self, rules: list[AvailabilityRule]) -> None:
+        if not rules:
+            return
+        await self._session.execute(
+            insert(ar),
+            [
+                {
+                    "id": rule.id,
+                    "organization_id": rule.organization_id,
+                    "advisor_membership_id": rule.advisor_membership_id,
+                    "day_of_week": rule.day_of_week,
+                    "start_time": rule.start_time,
+                    "end_time": rule.end_time,
+                    "timezone": rule.timezone,
+                    "is_active": rule.is_active,
+                    "valid_from": rule.valid_from,
+                    "valid_until": rule.valid_until,
+                }
+                for rule in rules
+            ],
+        )
+
+    async def delete_day_overrides(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        override_date: date,
+        *,
+        reason: str | None = None,
+    ) -> None:
+        stmt = delete(ao).where(
+            ao.c.organization_id == organization_id,
+            ao.c.advisor_membership_id == advisor_membership_id,
+            ao.c.override_date == override_date,
+        )
+        if reason is not None:
+            stmt = stmt.where(ao.c.reason == reason)
+        await self._session.execute(stmt)
+
+    async def add_overrides(self, overrides: list[AvailabilityOverride]) -> None:
+        if not overrides:
+            return
+        await self._session.execute(
+            insert(ao),
+            [
+                {
+                    "id": ov.id,
+                    "organization_id": ov.organization_id,
+                    "advisor_membership_id": ov.advisor_membership_id,
+                    "override_date": ov.override_date,
+                    "is_available": ov.is_available,
+                    "custom_window": (
+                        _to_pg_tstzrange(ov.custom_window)
+                        if ov.custom_window is not None
+                        else None
+                    ),
+                    "reason": ov.reason,
+                }
+                for ov in overrides
+            ],
+        )

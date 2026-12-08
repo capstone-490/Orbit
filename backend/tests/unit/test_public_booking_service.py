@@ -177,6 +177,76 @@ class FakeScheduleRepository(AbstractScheduleRepository):
     ) -> list[str]:
         return []
 
+    async def replace_default_rules(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        rules: list[AvailabilityRule],
+    ) -> None:
+        self.rules = [
+            r
+            for r in self.rules
+            if not (
+                r.organization_id == organization_id
+                and r.advisor_membership_id == advisor_membership_id
+                and r.valid_until is None
+            )
+        ] + list(rules)
+
+    async def delete_period_schedule(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        *,
+        valid_from: date,
+        valid_until: date,
+        vacation_reason: str,
+    ) -> None:
+        self.rules = [
+            r
+            for r in self.rules
+            if not (
+                r.organization_id == organization_id
+                and r.advisor_membership_id == advisor_membership_id
+                and r.valid_from == valid_from
+                and r.valid_until == valid_until
+            )
+        ]
+        self.overrides = [
+            o
+            for o in self.overrides
+            if not (
+                o.organization_id == organization_id
+                and o.advisor_membership_id == advisor_membership_id
+                and o.reason == vacation_reason
+            )
+        ]
+
+    async def add_rules(self, rules: list[AvailabilityRule]) -> None:
+        self.rules.extend(rules)
+
+    async def delete_day_overrides(
+        self,
+        organization_id: UUID,
+        advisor_membership_id: UUID,
+        override_date: date,
+        *,
+        reason: str | None = None,
+    ) -> None:
+        self.overrides = [
+            o
+            for o in self.overrides
+            if not (
+                o.organization_id == organization_id
+                and o.advisor_membership_id == advisor_membership_id
+                and o.override_date == override_date
+                and (reason is None or o.reason == reason)
+            )
+        ]
+
+    async def add_overrides(self, overrides: list[AvailabilityOverride]) -> None:
+        self.overrides.extend(overrides)
+
 
 class FakeBookingRepository(AbstractBookingRepository):
     def __init__(self) -> None:
