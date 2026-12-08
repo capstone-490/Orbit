@@ -11,6 +11,8 @@ from app.domain.enums import (
     CashFlowFrequency,
     ClientStatus,
     FinancialSnapshotStatus,
+    GoalDuration,
+    GoalStatus,
     IdentityStatus,
     MeetingCompletionStatus,
     MeetingMode,
@@ -869,3 +871,46 @@ class ClientDebt:
             raise ValidationDomainError("Debt balance must be strictly positive.")
         if self.interest_rate < Decimal(0):
             raise ValidationDomainError("Debt interest_rate must be non-negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class GoalTypeOption:
+    code: str
+    name: str
+    duration: GoalDuration
+    category: str
+
+
+@dataclass(slots=True)
+class ClientGoal:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    client_id: UUID
+    name: str
+    duration: GoalDuration | None = None
+    goal_type: str | None = None
+    category: str | None = None
+    status: GoalStatus = GoalStatus.ACTIVE
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValidationDomainError("Goal name cannot be empty.")
+        if self.goal_type is not None:
+            clean_type = self.goal_type.strip().lower()
+            self.goal_type = clean_type or None
+        if self.category is not None:
+            clean_cat = self.category.strip()
+            self.category = clean_cat or None
+        if (self.status == GoalStatus.DELETED) != (self.deleted_at is not None):
+            raise ValidationDomainError(
+                "Deleted goals must set both status='deleted' and deleted_at."
+            )
+
+    def soft_delete(self, *, now: datetime) -> None:
+        self.status = GoalStatus.DELETED
+        self.deleted_at = now

@@ -132,3 +132,17 @@ class TaskStatus(StrEnum):
 class TaskCategory(StrEnum):
     PRESENTATIONS = "presentations"
     FOLLOW_UPS = "follow_ups"
+
+
+class GoalDuration(StrEnum):
+    SHORT_TERM = "short_term"
+    MEDIUM_TERM = "medium_term"
+    LONG_TERM = "long_term"
+
+
+class GoalStatus(StrEnum):
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    ACHIEVED = "achieved"
+    ARCHIVED = "archived"
+    DELETED = "deleted"

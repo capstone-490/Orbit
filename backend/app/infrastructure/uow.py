@@ -17,6 +17,7 @@ from app.infrastructure.repositories.calendar_connection import (
 from app.infrastructure.repositories.client import SqlAlchemyClientRepository
 from app.infrastructure.repositories.feature_flag import SqlAlchemyFeatureFlagRepository
 from app.infrastructure.repositories.financial import SqlAlchemyFinancialRepository
+from app.infrastructure.repositories.goals import SqlAlchemyGoalRepository
 from app.infrastructure.repositories.identity import SqlAlchemyIdentityRepository
 from app.infrastructure.repositories.meeting import SqlAlchemyMeetingRepository
 from app.infrastructure.repositories.note import SqlAlchemyNoteRepository
@@ -67,6 +68,7 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         self.tasks = SqlAlchemyTaskRepository(self._session)
         self.financials = SqlAlchemyFinancialRepository(self._session)
         self.protection_needs = SqlAlchemyProtectionNeedRepository(self._session)
+        self.goals = SqlAlchemyGoalRepository(self._session)
 
         return self
 

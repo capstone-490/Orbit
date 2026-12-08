@@ -127,3 +127,7 @@ class SnapshotFinalizedError(InvalidStateTransitionError):
 
 class DraftSnapshotAlreadyExistsError(ConflictError):
     """409 Conflict: client already has an active draft financial snapshot."""
+
+
+class GoalNotFoundError(ResourceNotFoundError):
+    """Raised when a client financial goal does not exist or is inaccessible."""

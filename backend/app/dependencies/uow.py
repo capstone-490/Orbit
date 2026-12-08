@@ -13,6 +13,7 @@ from app.services.auth import AuthService
 from app.services.availability import AdvisorAvailabilityService
 from app.services.clients import ClientService
 from app.services.financial_snapshots import FinancialSnapshotService
+from app.services.goals import GoalService
 from app.services.google_meet import GoogleMeetService
 from app.services.meetings import MeetingService
 from app.services.notes import NoteService
@@ -107,3 +108,10 @@ def get_advisor_availability_service(
     uow: AbstractUnitOfWork = Depends(get_uow),
 ) -> AdvisorAvailabilityService:
     return AdvisorAvailabilityService(uow)
+
+
+def get_goal_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> GoalService:
+    return GoalService(uow, authorizer)
