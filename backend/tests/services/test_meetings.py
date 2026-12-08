@@ -166,6 +166,35 @@ async def test_list_get_and_briefing_notes_scope_to_principal(
 
 
 @pytest.mark.asyncio
+async def test_list_meetings_forwards_date_range_and_rejects_invalid_bounds(
+    service: MeetingService,
+    mock_uow: MagicMock,
+) -> None:
+    start = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
+    end = datetime(2027, 1, 1, 0, 0, tzinfo=UTC)
+
+    await service.list_meetings(PRINCIPAL, start_after=start, end_before=end)
+
+    mock_uow.meetings.list_for_advisor.assert_awaited_once_with(
+        ORG_ID,
+        SUB_ID,
+        MEM_ID,
+        client_id=None,
+        completion_status=None,
+        start_after=start,
+        end_before=end,
+        limit=50,
+        offset=0,
+    )
+
+    with pytest.raises(ValidationDomainError, match="strictly after"):
+        await service.list_meetings(PRINCIPAL, start_after=end, end_before=start)
+
+    with pytest.raises(ValidationDomainError, match="timezone"):
+        await service.list_meetings(PRINCIPAL, start_after=datetime(2026, 12, 1, 0, 0))
+
+
+@pytest.mark.asyncio
 async def test_create_meeting_persists_and_enqueues_authz_tuples(
     service: MeetingService,
     mock_uow: MagicMock,

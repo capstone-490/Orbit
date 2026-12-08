@@ -45,9 +45,23 @@ class MeetingService:
         *,
         client_id: UUID | None = None,
         completion_status: MeetingCompletionStatus | None = None,
+        start_after: datetime | None = None,
+        end_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[MeetingListItem]:
+        if start_after is not None and start_after.tzinfo is None:
+            raise ValidationDomainError("start_after must include a timezone offset.")
+        if end_before is not None and end_before.tzinfo is None:
+            raise ValidationDomainError("end_before must include a timezone offset.")
+        if (
+            start_after is not None
+            and end_before is not None
+            and end_before <= start_after
+        ):
+            raise ValidationDomainError(
+                "end_before must be strictly after start_after."
+            )
         async with self._uow as uow:
             await uow.set_tenant_context(
                 principal.organization_id,
@@ -73,6 +87,8 @@ class MeetingService:
                 principal.membership_id,
                 client_id=client_id,
                 completion_status=completion_status,
+                start_after=start_after,
+                end_before=end_before,
                 limit=limit,
                 offset=offset,
             )

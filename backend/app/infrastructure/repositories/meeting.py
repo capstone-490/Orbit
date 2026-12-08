@@ -1,16 +1,17 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import RowMapping, insert, select, update
+from sqlalchemy import RowMapping, func, insert, select, update
 from sqlalchemy.exc import DBAPIError
 
 from app.domain.entities import Meeting
 from app.domain.enums import MeetingCompletionStatus, MeetingMode, OnboardingStage
 from app.domain.exceptions import SlotOverlapConflictError
 from app.domain.repositories import AbstractMeetingRepository
-from app.domain.structs import MeetingListItem
+from app.domain.structs import MeetingListItem, TimeWindow
 from app.infrastructure.repositories.helpers import (
     BaseSqlAlchemyRepository,
     _from_pg_tstzrange,
@@ -53,6 +54,8 @@ class SqlAlchemyMeetingRepository(BaseSqlAlchemyRepository, AbstractMeetingRepos
         *,
         client_id: UUID | None = None,
         completion_status: MeetingCompletionStatus | None = None,
+        start_after: datetime | None = None,
+        end_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[MeetingListItem]:
@@ -69,7 +72,7 @@ class SqlAlchemyMeetingRepository(BaseSqlAlchemyRepository, AbstractMeetingRepos
                 m.c.advisor_membership_id == advisor_membership_id,
                 m.c.deleted_at.is_(None),
             )
-            .order_by(m.c.scheduled_at.asc(), m.c.id.asc())
+            .order_by(func.lower(m.c.scheduled_range).asc(), m.c.id.asc())
             .limit(limit)
             .offset(offset)
         )
@@ -77,7 +80,17 @@ class SqlAlchemyMeetingRepository(BaseSqlAlchemyRepository, AbstractMeetingRepos
             stmt = stmt.where(m.c.client_id == client_id)
         if completion_status is not None:
             stmt = stmt.where(m.c.completion_status == completion_status.value)
-
+        if start_after is not None and end_before is not None:
+            stmt = stmt.where(
+                m.c.scheduled_range.op("&&")(
+                    _to_pg_tstzrange(TimeWindow(start_after, end_before))
+                )
+            )
+        else:
+            if start_after is not None:
+                stmt = stmt.where(func.upper(m.c.scheduled_range) > start_after)
+            if end_before is not None:
+                stmt = stmt.where(func.lower(m.c.scheduled_range) < end_before)
         return [
             MeetingListItem(
                 meeting=self._row_to_entity(row),
