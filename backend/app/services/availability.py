@@ -1,11 +1,60 @@
 # 50% or more AI-generated code
+from __future__ import annotations
+
 import calendar
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Literal
+from uuid import uuid7
 from zoneinfo import ZoneInfo
 
+from app.dependencies.authentication import AuthPrincipal
 from app.domain.entities import AvailabilityOverride, AvailabilityRule, MeetingType
+from app.domain.exceptions import ResourceNotFoundError, ValidationDomainError
 from app.domain.structs import BookableSlot, DailyAvailabilitySummary, TimeWindow
+from app.domain.uow import AbstractUnitOfWork
+
+DEFAULT_TIMEZONE = "America/Toronto"
+DEFAULT_SCHEME_FROM = date(1970, 1, 1)
+VACATION_REASON = "vacation"
+BREAK_REASON = "break"
+MAX_RANGE_DAYS = 93
+
+Weekday = Literal[
+    "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"
+]
+WEEKDAYS: tuple[Weekday, ...] = (
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+)
+
+GroupType = Literal["default", "normal", "vacation"]
+
+
+@dataclass(frozen=True, slots=True)
+class SchemeBlockSpec:
+    days: tuple[Weekday, ...]
+    start_time: time
+    end_time: time
+
+
+@dataclass(frozen=True, slots=True)
+class SchemeSpec:
+    timezone: str
+    blocks: tuple[SchemeBlockSpec, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AvailabilityGroupSummary:
+    type: GroupType
+    availability: tuple[tuple[float, float], ...]
+    dates: tuple[date, ...]
 
 
 def rules_for_date(
@@ -38,6 +87,66 @@ def rules_for_date(
 
     pg_dow = (day.weekday() + 1) % 7
     return [rule for rule in chosen if rule.day_of_week == pg_dow], not dated
+
+
+def _local_hours(instant: datetime, tz: ZoneInfo, day: date) -> float:
+    local = instant.astimezone(tz)
+    hours = local.hour + local.minute / 60
+    if local.date() > day:
+        hours += 24
+    return round(hours, 2)
+
+
+def group_availability(
+    rules: list[AvailabilityRule],
+    overrides: list[AvailabilityOverride],
+    start: date,
+    end: date,
+    busy: list[TimeWindow] | None = None,
+    *,
+    fallback_timezone: str = DEFAULT_TIMEZONE,
+) -> list[AvailabilityGroupSummary]:
+    """Each date's free hours (minus busy time), grouped by type and hours."""
+    default_rules = [r for r in rules if r.valid_until is None]
+    fallback_tz = default_rules[0].timezone if default_rules else fallback_timezone
+    groups: dict[tuple[GroupType, tuple[tuple[float, float], ...]], list[date]] = {}
+    day = start
+    while day <= end:
+        todays_overrides = [o for o in overrides if o.override_date == day]
+        todays_rules, is_default = rules_for_date(rules, day)
+        tz = ZoneInfo(todays_rules[0].timezone if todays_rules else fallback_tz)
+        kind: GroupType
+        if any(
+            not o.is_available and o.custom_window is None for o in todays_overrides
+        ):
+            kind = "vacation"
+        elif todays_overrides or not is_default:
+            kind = "normal"
+        else:
+            kind = "default"
+        windows = AvailabilityDomainService.resolve_working_windows(
+            rules=rules,
+            overrides=overrides,
+            start_date=day,
+            end_date=day,
+        )
+        windows = [free for w in windows for free in w.subtract_many(busy or [])]
+        hours = tuple(
+            (_local_hours(w.start_at, tz, day), _local_hours(w.end_at, tz, day))
+            for w in sorted(windows, key=lambda w: w.start_at)
+        )
+        groups.setdefault((kind, hours), []).append(day)
+        day += timedelta(days=1)
+
+    result = [
+        AvailabilityGroupSummary(
+            type=kind,
+            availability=hours,
+            dates=tuple(dates),
+        )
+        for (kind, hours), dates in groups.items()
+    ]
+    return sorted(result, key=lambda g: g.type != "default")
 
 
 class AvailabilityDomainService:
@@ -150,11 +259,10 @@ class AvailabilityDomainService:
         step_delta = timedelta(minutes=meeting_type.slot_interval_minutes)
         earliest_allowed = now + timedelta(minutes=meeting_type.minimum_notice_minutes)
         latest_allowed = now + timedelta(days=meeting_type.max_days_in_advance)
-
         # sort blocks so we can short-circuit overlap checks
         sorted_busy = sorted(busy_windows, key=lambda b: b.start_at)
-        slots: list[BookableSlot] = []
 
+        slots: list[BookableSlot] = []
         for work_win in working_windows:
             cursor = work_win.start_at
 
@@ -241,3 +349,359 @@ class AvailabilityDomainService:
             day += timedelta(days=1)
 
         return result
+
+
+class AdvisorAvailabilityService:
+    """Application service for authenticated advisors to manage their bookable hours."""
+
+    def __init__(self, uow: AbstractUnitOfWork) -> None:
+        self._uow = uow
+
+    async def get_default_scheme(self, principal: AuthPrincipal) -> SchemeSpec:
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            rules = await uow.schedules.get_advisor_rules(
+                principal.organization_id, principal.membership_id
+            )
+        default_rules = [r for r in rules if r.valid_until is None]
+        if not default_rules:
+            raise ResourceNotFoundError("No default scheme is set.")
+        return self._rules_to_scheme(default_rules)
+
+    async def set_default_scheme(
+        self, principal: AuthPrincipal, *, scheme: SchemeSpec
+    ) -> None:
+        rules = self._build_rules(
+            principal=principal,
+            scheme=scheme,
+            valid_from=DEFAULT_SCHEME_FROM,
+            valid_until=None,
+        )
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            await uow.schedules.replace_default_rules(
+                principal.organization_id, principal.membership_id, rules
+            )
+            await uow.commit()
+
+    async def set_month_scheme(
+        self,
+        principal: AuthPrincipal,
+        *,
+        month: str,
+        scheme: SchemeSpec | None,
+        now: datetime,
+    ) -> None:
+        start, end = self._month_range(month)
+        await self._set_period(principal, start=start, end=end, scheme=scheme, now=now)
+
+    async def clear_month_scheme(self, principal: AuthPrincipal, *, month: str) -> None:
+        start, end = self._month_range(month)
+        await self._clear_period(principal, start=start, end=end)
+
+    async def set_week_scheme(
+        self,
+        principal: AuthPrincipal,
+        *,
+        week: date,
+        scheme: SchemeSpec | None,
+        now: datetime,
+    ) -> None:
+        start, end = self._week_range(week)
+        await self._set_period(principal, start=start, end=end, scheme=scheme, now=now)
+
+    async def clear_week_scheme(self, principal: AuthPrincipal, *, week: date) -> None:
+        start, end = self._week_range(week)
+        await self._clear_period(principal, start=start, end=end)
+
+    async def set_day_schedule(
+        self,
+        principal: AuthPrincipal,
+        *,
+        day: date,
+        timezone: str | None,
+        windows: list[tuple[time, time]],
+        now: datetime,
+    ) -> None:
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            tz_name = timezone or await self._advisor_timezone(uow, principal)
+            self._reject_past(day, now.astimezone(ZoneInfo(tz_name)).date())
+            await uow.schedules.delete_day_overrides(
+                principal.organization_id, principal.membership_id, day
+            )
+            if not windows:
+                overrides = [
+                    AvailabilityOverride(
+                        id=uuid7(),
+                        organization_id=principal.organization_id,
+                        advisor_membership_id=principal.membership_id,
+                        override_date=day,
+                        is_available=False,
+                        custom_window=None,
+                        reason=VACATION_REASON,
+                    )
+                ]
+            else:
+                overrides = self._build_day_window_overrides(
+                    principal=principal,
+                    day=day,
+                    timezone=tz_name,
+                    windows=windows,
+                    is_available=True,
+                    reason=None,
+                )
+            await uow.schedules.add_overrides(overrides)
+            await uow.commit()
+
+    async def clear_day_schedule(self, principal: AuthPrincipal, *, day: date) -> None:
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            await uow.schedules.delete_day_overrides(
+                principal.organization_id, principal.membership_id, day
+            )
+            await uow.commit()
+
+    async def add_day_breaks(
+        self,
+        principal: AuthPrincipal,
+        *,
+        day: date,
+        timezone: str,
+        windows: list[tuple[time, time]],
+        now: datetime,
+    ) -> None:
+        self._reject_past(day, now.astimezone(ZoneInfo(timezone)).date())
+        overrides = self._build_day_window_overrides(
+            principal=principal,
+            day=day,
+            timezone=timezone,
+            windows=windows,
+            is_available=False,
+            reason=BREAK_REASON,
+        )
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            await uow.schedules.add_overrides(overrides)
+            await uow.commit()
+
+    async def clear_day_breaks(self, principal: AuthPrincipal, *, day: date) -> None:
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            await uow.schedules.delete_day_overrides(
+                principal.organization_id,
+                principal.membership_id,
+                day,
+                reason=BREAK_REASON,
+            )
+            await uow.commit()
+
+    async def get_availability(
+        self,
+        principal: AuthPrincipal,
+        *,
+        start: date,
+        end: date,
+        now: datetime,
+    ) -> list[AvailabilityGroupSummary]:
+        if end < start or (end - start).days >= MAX_RANGE_DAYS:
+            raise ValidationDomainError(
+                f"end must be on or after start, within {MAX_RANGE_DAYS} days."
+            )
+        search_window = TimeWindow(
+            datetime.combine(start - timedelta(days=1), time.min, tzinfo=UTC),
+            datetime.combine(end + timedelta(days=2), time.min, tzinfo=UTC),
+        )
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            rules = await uow.schedules.get_advisor_rules(
+                principal.organization_id, principal.membership_id
+            )
+            overrides = await uow.schedules.get_advisor_overrides(
+                principal.organization_id, principal.membership_id, start, end
+            )
+            busy = await uow.schedules.get_opaque_busy_windows(
+                principal.organization_id, principal.membership_id, search_window, now
+            )
+            fallback_tz = (
+                DEFAULT_TIMEZONE
+                if any(r.valid_until is None for r in rules)
+                else await self._advisor_timezone(uow, principal)
+            )
+        return group_availability(
+            rules, overrides, start, end, busy, fallback_timezone=fallback_tz
+        )
+
+    async def _set_period(
+        self,
+        principal: AuthPrincipal,
+        *,
+        start: date,
+        end: date,
+        scheme: SchemeSpec | None,
+        now: datetime,
+    ) -> None:
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            tz_name = (
+                scheme.timezone
+                if scheme is not None
+                else await self._advisor_timezone(uow, principal)
+            )
+            self._reject_past(end, now.astimezone(ZoneInfo(tz_name)).date())
+            reason = self._period_reason(start, end)
+            await uow.schedules.delete_period_schedule(
+                principal.organization_id,
+                principal.membership_id,
+                valid_from=start,
+                valid_until=end,
+                vacation_reason=reason,
+            )
+            if scheme is None:
+                days = [
+                    start + timedelta(days=i) for i in range((end - start).days + 1)
+                ]
+                await uow.schedules.add_overrides(
+                    [
+                        AvailabilityOverride(
+                            id=uuid7(),
+                            organization_id=principal.organization_id,
+                            advisor_membership_id=principal.membership_id,
+                            override_date=day,
+                            is_available=False,
+                            custom_window=None,
+                            reason=reason,
+                        )
+                        for day in days
+                    ]
+                )
+            else:
+                rules = self._build_rules(
+                    principal=principal,
+                    scheme=scheme,
+                    valid_from=start,
+                    valid_until=end,
+                )
+                await uow.schedules.add_rules(rules)
+            await uow.commit()
+
+    async def _clear_period(
+        self, principal: AuthPrincipal, *, start: date, end: date
+    ) -> None:
+        async with self._uow as uow:
+            await self._set_context(uow, principal)
+            await uow.schedules.delete_period_schedule(
+                principal.organization_id,
+                principal.membership_id,
+                valid_from=start,
+                valid_until=end,
+                vacation_reason=self._period_reason(start, end),
+            )
+            await uow.commit()
+
+    @staticmethod
+    async def _set_context(uow: AbstractUnitOfWork, principal: AuthPrincipal) -> None:
+        await uow.set_tenant_context(
+            principal.organization_id,
+            actor_id=principal.actor_id,
+            actor_type=principal.actor_type,
+        )
+
+    @staticmethod
+    async def _advisor_timezone(
+        uow: AbstractUnitOfWork, principal: AuthPrincipal
+    ) -> str:
+        profile = await uow.advisors.get_by_membership_id(
+            principal.organization_id, principal.membership_id
+        )
+        return profile.timezone if profile is not None else DEFAULT_TIMEZONE
+
+    @staticmethod
+    def _month_range(month: str) -> tuple[date, date]:
+        try:
+            first = datetime.strptime(month, "%Y-%m").date()
+        except ValueError:
+            raise ValidationDomainError("month must look like YYYY-MM.") from None
+        last_day = calendar.monthrange(first.year, first.month)[1]
+        return first, first.replace(day=last_day)
+
+    @staticmethod
+    def _week_range(day: date) -> tuple[date, date]:
+        monday = day - timedelta(days=day.weekday())
+        return monday, monday + timedelta(days=6)
+
+    @staticmethod
+    def _reject_past(end: date, today: date) -> None:
+        if end < today:
+            raise ValidationDomainError("That period has already ended.")
+
+    @staticmethod
+    def _period_reason(start: date, end: date) -> str:
+        return f"{VACATION_REASON}:{start.isoformat()}:{end.isoformat()}"
+
+    @staticmethod
+    def _rules_to_scheme(rules: list[AvailabilityRule]) -> SchemeSpec:
+        blocks: dict[tuple[time, time], list[Weekday]] = {}
+        for rule in sorted(rules, key=lambda r: (r.start_time, r.day_of_week)):
+            blocks.setdefault((rule.start_time, rule.end_time), []).append(
+                WEEKDAYS[rule.day_of_week]
+            )
+        return SchemeSpec(
+            timezone=rules[0].timezone,
+            blocks=tuple(
+                SchemeBlockSpec(days=tuple(days), start_time=start, end_time=end)
+                for (start, end), days in blocks.items()
+            ),
+        )
+
+    @staticmethod
+    def _build_rules(
+        *,
+        principal: AuthPrincipal,
+        scheme: SchemeSpec,
+        valid_from: date,
+        valid_until: date | None,
+    ) -> list[AvailabilityRule]:
+        return [
+            AvailabilityRule(
+                id=uuid7(),
+                organization_id=principal.organization_id,
+                advisor_membership_id=principal.membership_id,
+                day_of_week=WEEKDAYS.index(day),
+                start_time=block.start_time,
+                end_time=block.end_time,
+                timezone=scheme.timezone,
+                is_active=True,
+                valid_from=valid_from,
+                valid_until=valid_until,
+            )
+            for block in scheme.blocks
+            for day in block.days
+        ]
+
+    @staticmethod
+    def _build_day_window_overrides(
+        *,
+        principal: AuthPrincipal,
+        day: date,
+        timezone: str,
+        windows: list[tuple[time, time]],
+        is_available: bool,
+        reason: str | None,
+    ) -> list[AvailabilityOverride]:
+        tz = ZoneInfo(timezone)
+        return [
+            AvailabilityOverride(
+                id=uuid7(),
+                organization_id=principal.organization_id,
+                advisor_membership_id=principal.membership_id,
+                override_date=day,
+                is_available=is_available,
+                custom_window=TimeWindow(
+                    datetime.combine(day, start_t, tzinfo=tz),
+                    datetime.combine(day, end_t, tzinfo=tz),
+                ),
+                reason=reason,
+            )
+            for start_t, end_t in windows
+        ]

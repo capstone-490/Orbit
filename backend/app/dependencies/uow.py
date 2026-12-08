@@ -10,6 +10,7 @@ from app.domain.uow import AbstractUnitOfWork
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.advisors import AdvisorService
 from app.services.auth import AuthService
+from app.services.availability import AdvisorAvailabilityService
 from app.services.clients import ClientService
 from app.services.financial_snapshots import FinancialSnapshotService
 from app.services.google_meet import GoogleMeetService
@@ -100,3 +101,9 @@ def get_financial_snapshot_service(
     authorizer: AbstractAuthorizer = Depends(get_authorizer),
 ) -> FinancialSnapshotService:
     return FinancialSnapshotService(uow, authorizer)
+
+
+def get_advisor_availability_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+) -> AdvisorAvailabilityService:
+    return AdvisorAvailabilityService(uow)
