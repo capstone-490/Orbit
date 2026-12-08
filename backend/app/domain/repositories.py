@@ -24,9 +24,11 @@ from app.domain.entities import (
     ClientExpense,
     ClientFinancialSnapshot,
     ClientFinancialSummary,
+    ClientGoal,
     ClientIncome,
     ClientProtectionNeed,
     ExternalCalendarConnection,
+    GoalTypeOption,
     Meeting,
     MeetingType,
     Note,
@@ -860,4 +862,39 @@ class AbstractFinancialRepository(ABC):
         snapshot_id: UUID,
         now: datetime,
     ) -> None:
+        raise NotImplementedError
+
+
+class AbstractGoalRepository(ABC):
+    @abstractmethod
+    async def list_goal_types(self) -> list[GoalTypeOption]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_by_client(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+    ) -> list[ClientGoal]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_by_id(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        goal_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> ClientGoal | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def add_many(self, goals: list[ClientGoal]) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def save(self, goal: ClientGoal) -> None:
         raise NotImplementedError

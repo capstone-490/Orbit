@@ -7,6 +7,7 @@ from app.api.v2.routers import (
     clients,
     feature_flags,
     financials,
+    goals,
     google_meet,
     meetings,
     notes,
@@ -21,6 +22,7 @@ router.include_router(availability.router)
 router.include_router(auth.router)
 router.include_router(clients.router)
 router.include_router(feature_flags.router)
+router.include_router(goals.router)
 router.include_router(google_meet.router)
 router.include_router(meetings.router)
 router.include_router(notes.router)

@@ -339,12 +339,12 @@ goals_table = Table(
     Column("subscription_id", UUID(as_uuid=True), nullable=False),
     Column("client_id", UUID(as_uuid=True), nullable=False),
     Column("name", Text, nullable=False),
-    Column("duration", Text),
-    Column("goal_type", Text),
-    Column("category", Text),
+    Column("duration", Text, nullable=True),
+    Column("goal_type", Text, nullable=True),
+    Column("category", Text, nullable=True),
     Column("status", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("created_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True)),
     Column("deleted_at", DateTime(timezone=True)),
 )
 
