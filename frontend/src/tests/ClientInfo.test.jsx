@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ClientInfo from '../pages/ClientInfo'
-import { API_BASE_URL } from '../services/AuthApi'
+import { API_BASE_URL, getCurrentAdvisor } from '../services/AuthApi'
 import { getClientMeetings } from '../services/MeetingApi'
 
 vi.mock('../services/AuthApi', async (importOriginal) => ({
@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn((url) => {
-      if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
+      if (url === `${API_BASE_URL}/clients/1`) return Promise.resolve(response(client))
       if (url.includes('/tasks?')) return Promise.resolve(response([]))
       if (url.includes('/follow-ups')) return Promise.resolve(response([]))
       return Promise.resolve(response([], false))
@@ -156,13 +156,16 @@ describe('Client information page', () => {
     expect(await screen.findByText('No tasks in this category.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Meetings' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Meetings for this client')
+    expect(
+      await within(screen.getByRole('tabpanel')).findByRole('heading', { name: 'Next meeting' }),
+    ).toBeInTheDocument()
+    expect(getClientMeetings).toHaveBeenCalledWith(2, 1)
   })
 
   it('loads client-specific tasks within the existing client profile', async () => {
     vi.mocked(getCurrentAdvisor).mockResolvedValue({ id: 2 })
     fetch.mockImplementation((url) => {
-      if (url === '/api/v1/clients/1') return Promise.resolve(response(client))
+      if (url === `${API_BASE_URL}/clients/1`) return Promise.resolve(response(client))
       if (url.includes('/tasks?client_id=1')) {
         return Promise.resolve(
           response([
@@ -177,7 +180,7 @@ describe('Client information page', () => {
           ]),
         )
       }
-      if (url === '/api/v1/follow-ups?client_id=1') {
+      if (url === `${API_BASE_URL}/follow-ups?client_id=1`) {
         return Promise.resolve(
           response([
             {
@@ -212,7 +215,7 @@ describe('Client information page', () => {
       'mailto:alice@example.com',
     )
     expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/advisors/2/tasks?client_id=1',
+      `${API_BASE_URL}/advisors/2/tasks?client_id=1`,
       expect.objectContaining({ credentials: 'include' }),
     )
   })
