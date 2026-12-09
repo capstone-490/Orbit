@@ -32,6 +32,7 @@ from app.domain.entities import (
     Meeting,
     MeetingType,
     Note,
+    NoteHistoryEntry,
     PublicBookingLink,
     Task,
 )
@@ -520,6 +521,16 @@ class AbstractNoteRepository(ABC):
         limit: int = 50,
         offset: int = 0,
     ) -> list[Note]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_history(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        note_id: UUID,
+    ) -> list[NoteHistoryEntry]:
+        """Returns archived versions of a note ordered newest-version first."""
         raise NotImplementedError
 
     @abstractmethod

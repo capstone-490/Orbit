@@ -28,3 +28,15 @@ class NoteResponse(ResponseSchema):
     author_agent_id: UUID | None
     created_at: datetime | None
     updated_at: datetime | None
+
+
+class NoteHistoryResponse(ResponseSchema):
+    id: UUID
+    note_id: UUID
+    version_number: int
+    title: str
+    content: str
+    edited_by_membership_id: UUID | None
+    edited_by_agent_id: UUID | None
+    version_updated_at: datetime
+    archived_at: datetime

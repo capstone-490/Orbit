@@ -6,7 +6,7 @@ from uuid import UUID, uuid7
 
 from app.dependencies.authentication import AuthPrincipal
 from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
-from app.domain.entities import AuthzTupleSpec, Note
+from app.domain.entities import AuthzTupleSpec, Note, NoteHistoryEntry
 from app.domain.uow import AbstractUnitOfWork
 
 
@@ -52,6 +52,37 @@ class NoteService:
                 advisor_membership_id=principal.membership_id,
                 limit=limit,
                 offset=offset,
+            )
+
+    async def list_note_history(
+        self,
+        principal: AuthPrincipal,
+        *,
+        note_id: UUID,
+    ) -> list[NoteHistoryEntry]:
+        async with self._uow as uow:
+            await uow.set_tenant_context(
+                principal.organization_id,
+                actor_id=principal.actor_id,
+                actor_type=principal.actor_type,
+            )
+            found = await uow.notes.get_by_id(
+                principal.organization_id,
+                principal.subscription_id,
+                note_id,
+            )
+            note, client_advisor_id = found if found is not None else (None, None)
+            await self._authorizer.require_note_access(
+                actor_membership_id=principal.membership_id,
+                organization_id=principal.organization_id,
+                note=note,
+                client_advisor_membership_id=client_advisor_id,
+                relation="view",
+            )
+            return await uow.notes.list_history(
+                principal.organization_id,
+                principal.subscription_id,
+                note_id,
             )
 
     async def get_note(self, principal: AuthPrincipal, *, note_id: UUID) -> Note:

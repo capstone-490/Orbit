@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { FiArrowRight, FiMail } from 'react-icons/fi'
 import { Link } from 'react-router-dom'
+import { requestPasswordReset } from '../api/auth'
 import orbitLogo from '../assets/orbit-logo.png'
-import { requestPasswordReset } from '../services/AuthApi.passwordReset'
+import AnimatedOrbitBackground from '../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
 import '../styles/Login.css'
 import '../styles/CreateAccount.css'
-import AnimatedOrbitBackground from '../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -61,7 +61,7 @@ function ForgotPassword() {
 
           <h1 id="forgot-password-title">Forgot your password?</h1>
           <p>
-            Enter your email and we'll send you
+            Enter your email and we&apos;ll send you
             <br />a link to reset it.
           </p>
         </div>

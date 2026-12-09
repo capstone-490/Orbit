@@ -1,33 +1,34 @@
 // Substantial AI assistance used; verified with frontend tests and production build.
-import { useEffect, useState } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
-import { mockAdvisor } from '../../data/mockDashboardData'
-import { getCurrentAdvisor } from '../../services/AuthApi'
+import { AuthProvider } from '../../context/AuthContext'
+import { useAuth } from '../../context/useAuth'
 import Navbar from './Navbar'
 
-function AdvisorLayout() {
-  const [isAuthenticated, setIsAuthenticated] = useState(null)
+function AdvisorShell() {
+  const { advisor, status, signOut } = useAuth()
 
-  useEffect(() => {
-    let active = true
-    getCurrentAdvisor()
-      .then(() => active && setIsAuthenticated(true))
-      .catch(() => active && setIsAuthenticated(false))
-
-    return () => {
-      active = false
-    }
-  }, [])
-
-  if (isAuthenticated === null) return <p role="status">Checking session...</p>
-  if (!isAuthenticated) return <Navigate to="/login" replace />
+  if (status === 'loading') return <p role="status">Checking session...</p>
+  if (status !== 'authenticated' || !advisor) return <Navigate to="/login" replace />
 
   return (
     <div className="advisor-layout">
-      <Navbar user={mockAdvisor} />
+      <Navbar
+        user={{
+          name: advisor.display_name,
+          email: advisor.email,
+          role: 'Advisor',
+        }}
+        onSignOut={signOut}
+      />
       <Outlet />
     </div>
   )
 }
 
-export default AdvisorLayout
+export default function AdvisorLayout() {
+  return (
+    <AuthProvider>
+      <AdvisorShell />
+    </AuthProvider>
+  )
+}

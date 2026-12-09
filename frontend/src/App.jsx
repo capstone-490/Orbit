@@ -1,41 +1,24 @@
 // 50% or more Ai-generated code
-import { lazy } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import DevFeatureFlagBar from './components/DevFeatureFlagBar'
-import AdvisorLayoutV1 from './components/dashboard/AdvisorLayout'
-import { FlaggedView } from './components/FlaggedView'
+import AdvisorLayout from './components/dashboard/AdvisorLayout'
 import { FeatureFlagsProvider } from './context/FeatureFlagsContext'
-import AdvisorDashboardV1 from './pages/AdvisorDashboard'
-import AvailabilityV1 from './pages/Availability'
-import BookMeetingV1 from './pages/BookMeeting'
-import CalendarV1 from './pages/Calendar'
-import ClientInfoV1 from './pages/ClientInfo'
-import ClientsV1 from './pages/Clients'
-import CreateAccountV1 from './pages/CreateAccount'
-import FollowUpsV1 from './pages/FollowUps'
-import ForgotPasswordV1 from './pages/ForgotPassword'
-import LoginV1 from './pages/Login'
-import ManageBookingV1 from './pages/ManageBooking'
-import ResetPasswordV1 from './pages/ResetPassword'
-import TasksV1 from './pages/Tasks'
-
-// V2 lazy imports
-const AdvisorLayoutV2 = lazy(() => import('./v2/components/dashboard/AdvisorLayout'))
-const LoginV2 = lazy(() => import('./v2/pages/Login'))
-const CreateAccountV2 = lazy(() => import('./v2/pages/CreateAccount'))
-const ForgotPasswordV2 = lazy(() => import('./v2/pages/ForgotPassword'))
-const ResetPasswordV2 = lazy(() => import('./v2/pages/ResetPassword'))
-const AdvisorDashboardV2 = lazy(() => import('./v2/pages/AdvisorDashboard'))
-const ClientsV2 = lazy(() => import('./v2/pages/Clients'))
-const ClientInfoV2 = lazy(() => import('./v2/pages/ClientInfo'))
-const TasksV2 = lazy(() => import('./v2/pages/Tasks'))
-const FollowUpsV2 = lazy(() => import('./v2/pages/FollowUps'))
-const CalendarV2 = lazy(() => import('./v2/pages/Calendar'))
-const BookMeetingV2 = lazy(() => import('./v2/pages/BookMeeting'))
-
 import Activity from './pages/Activity'
+import AdvisorDashboard from './pages/AdvisorDashboard'
 import AIReview from './pages/AIReview'
+import Availability from './pages/Availability'
+import BookMeeting from './pages/BookMeeting'
+import Calendar from './pages/Calendar'
+import ClientInfo from './pages/ClientInfo'
+import Clients from './pages/Clients'
+import CreateAccount from './pages/CreateAccount'
 import Documents from './pages/Documents'
+import FollowUps from './pages/FollowUps'
+import ForgotPassword from './pages/ForgotPassword'
+import Login from './pages/Login'
+import ManageBooking from './pages/ManageBooking'
+import ResetPassword from './pages/ResetPassword'
+import Tasks from './pages/Tasks'
 import Welcome from './pages/Welcome'
 
 function App() {
@@ -43,43 +26,23 @@ function App() {
     <FeatureFlagsProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/login" element={<FlaggedView v1={LoginV1} v2={LoginV2} />} />
-          <Route
-            path="/book-meeting"
-            element={<FlaggedView v1={BookMeetingV1} v2={BookMeetingV2} />}
-          />
-          <Route
-            path="/book-meeting/:publicToken"
-            element={<FlaggedView v1={BookMeetingV1} v2={BookMeetingV2} />}
-          />
-          <Route
-            path="/create-account"
-            element={<FlaggedView v1={CreateAccountV1} v2={CreateAccountV2} />}
-          />
-          <Route
-            path="/forgot-password"
-            element={<FlaggedView v1={ForgotPasswordV1} v2={ForgotPasswordV2} />}
-          />
-          <Route
-            path="/reset-password"
-            element={<FlaggedView v1={ResetPasswordV1} v2={ResetPasswordV2} />}
-          />
           <Route path="/" element={<Welcome />} />
-          <Route path="/manage-booking/:token" element={<FlaggedView v1={ManageBookingV1} />} />
-          <Route element={<FlaggedView v1={AdvisorLayoutV1} v2={AdvisorLayoutV2} />}>
-            <Route
-              path="/dashboard"
-              element={<FlaggedView v1={AdvisorDashboardV1} v2={AdvisorDashboardV2} />}
-            />
-            <Route path="/availability" element={<FlaggedView v1={AvailabilityV1} />} />
-            <Route path="/clients" element={<FlaggedView v1={ClientsV1} v2={ClientsV2} />} />
-            <Route
-              path="/clients/:clientId"
-              element={<FlaggedView v1={ClientInfoV1} v2={ClientInfoV2} />}
-            />
-            <Route path="/tasks" element={<FlaggedView v1={TasksV1} v2={TasksV2} />} />
-            <Route path="/follow-ups" element={<FlaggedView v1={FollowUpsV1} v2={FollowUpsV2} />} />
-            <Route path="/calendar" element={<FlaggedView v1={CalendarV1} v2={CalendarV2} />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/create-account" element={<CreateAccount />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/book-meeting" element={<BookMeeting />} />
+          <Route path="/book-meeting/:publicToken" element={<BookMeeting />} />
+          <Route path="/manage-booking/:token" element={<ManageBooking />} />
+
+          <Route element={<AdvisorLayout />}>
+            <Route path="/dashboard" element={<AdvisorDashboard />} />
+            <Route path="/availability" element={<Availability />} />
+            <Route path="/clients" element={<Clients />} />
+            <Route path="/clients/:clientId" element={<ClientInfo />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/follow-ups" element={<FollowUps />} />
+            <Route path="/calendar" element={<Calendar />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/ai-review" element={<AIReview />} />
             <Route path="/activity" element={<Activity />} />
@@ -90,4 +53,5 @@ function App() {
     </FeatureFlagsProvider>
   )
 }
+
 export default App

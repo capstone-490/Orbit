@@ -502,6 +502,21 @@ class Note:
         self.deleted_at = now
 
 
+@dataclass(frozen=True, slots=True)
+class NoteHistoryEntry:
+    id: UUID
+    organization_id: UUID
+    subscription_id: UUID
+    note_id: UUID
+    version_number: int
+    title: str
+    content: str
+    edited_by_membership_id: UUID | None
+    edited_by_agent_id: UUID | None
+    version_updated_at: datetime
+    archived_at: datetime
+
+
 @dataclass(slots=True)
 class Meeting:
     id: UUID
