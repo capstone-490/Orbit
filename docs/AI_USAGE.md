@@ -289,6 +289,43 @@ Corrections made to AI output:
   - I changed the dataset from data imports to match Orbit: agents propose changes, and the reconciliation engine checks those proposals before the advisor approves them, using the four labels agreed
     with the team.
 
+## Client Stage Presentations
+
+- Feature: presents a shared catalog of four standard stage presentations in a
+  client's Documents tab, tracks each client's status and completion date, and
+  restricts status access to the owning advisor.
+- Source files: `backend/app/api/v1/routers/client_presentations.py`,
+  `backend/app/api/v1/router.py`,
+  `backend/migrations/versions/71e8c35a9d42_client_presentations.py`,
+  `backend/migrations/versions/8c72a4d19e36_presentation_completion_timestamps.py`,
+  `frontend/src/components/client_profile/ClientDocuments.jsx`,
+  `frontend/src/services/ClientPresentationsApi.js`, and
+  `frontend/src/styles/Clients.css`.
+- Test files: `backend/tests/test_client_presentations.py`,
+  `frontend/src/tests/ClientDocuments.test.jsx`,
+  `frontend/src/tests/ClientPresentationsApi.test.js`, and
+  `frontend/src/tests/ClientInfo.test.jsx`.
+- AI assistance: substantial assistance was used for the API, migration,
+  frontend, and tests.
+- Verification evidence:
+  - Frontend Vitest suite: 433 tests passed; production build, Biome checks,
+    and ESLint on changed files passed.
+  - Focused backend client and presentation tests: 22 passed; Ruff checks
+    passed and Alembic reported `71e8c35a9d42` as the migration head.
+  - Full backend run: 684 passed; 25 integration tests errored during setup
+    because Psycopg async tests require a Selector event loop, unavailable
+    under the Windows Proactor event loop.
+- Corrections and limitations:
+  - Completion timestamps use database `NOW()` and are formatted in the
+    advisor's local timezone in the browser. Existing date-only values are
+    migrated to midnight UTC so the migration preserves their calendar dates.
+  - Reads and updates enforce client ownership by advisor; attempts to access
+    another advisor's client return 404.
+  - No canonical deck links were present in the repository. The catalog leaves
+    these links unset and the UI reports that they are not configured rather
+    than using invented destinations. The links must be supplied before View
+    can open the shared decks.
+
 
 ## Advisor availability API
 

@@ -714,6 +714,29 @@
   font-size: 14px;
 }
 
+.client-presentations {
+  padding: 24px 0;
+}
+
+.client-presentations-header,
+.client-presentation-card,
+.client-presentation-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.client-presentations-header {
+  margin-bottom: 20px;
+}
+
+.client-presentations-header h2,
+.client-presentation-card h3 {
+  margin: 0 0 6px;
+  color: #152238;
+  font-size: 16px;
+}
 /* Client meetings tab */
 .client-meetings {
   display: grid;
@@ -746,6 +769,86 @@
   margin: 0 0 6px;
   color: #152238;
   font-size: 16px;
+}
+
+.client-presentations-header p,
+.client-presentation-details p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.client-presentations-summary {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.client-presentation-card {
+  padding: 18px 0;
+  border-top: 1px solid #edf0f5;
+}
+
+.client-presentation-details {
+  display: grid;
+  gap: 6px;
+}
+
+.client-presentation-details h3 {
+  margin: 0;
+}
+
+.client-presentation-status {
+  width: fit-content;
+  padding: 4px 9px;
+  border-radius: 12px;
+  background: #edf1f7;
+  color: #536078;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.client-presentation-status.status-in_progress {
+  background: #fff4d6;
+  color: #8a5a00;
+}
+
+.client-presentation-status.status-completed {
+  background: #e4f6ed;
+  color: #176b3a;
+}
+
+.client-presentation-details time,
+.client-presentation-link-unavailable {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.client-presentation-actions a {
+  color: #1747bd;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.client-presentation-actions select {
+  padding: 8px;
+  border: 1px solid #dce3ee;
+  border-radius: 6px;
+  background: white;
+  color: #334155;
+  font: inherit;
+  font-size: 13px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .client-meetings-next {
