@@ -1,9 +1,6 @@
 // 50% or more AI-generated code
 import { useEffect, useMemo, useState } from 'react'
 import { FiChevronLeft, FiChevronRight } from 'react-icons/fi'
-import { TYPE_LABELS, WEEKDAY_LABELS } from '../components/availability/constants'
-import DayPanel from '../components/availability/DayPanel'
-import SchemeEditor from '../components/availability/SchemeEditor'
 import {
   clearMonth,
   formatHours,
@@ -14,7 +11,10 @@ import {
   setMonth,
   toDateKey,
   VACATION,
-} from '../services/AvailabilityApi'
+} from '../api/availability'
+import { TYPE_LABELS, WEEKDAY_LABELS } from '../components/availability/constants'
+import DayPanel from '../components/availability/DayPanel'
+import SchemeEditor from '../components/availability/SchemeEditor'
 import '../styles/Availability.css'
 
 // "09:00:00" from the API -> "09:00" for <input type="time">
@@ -44,7 +44,6 @@ function Availability() {
   const [monthEditor, setMonthEditor] = useState(false)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
-  // bumped after each change so the month reloads
   const [reloads, setReloads] = useState(0)
 
   const { leadingBlanks, days } = useMemo(() => monthDays(month), [month])
@@ -53,29 +52,39 @@ function Availability() {
   const timezone = scheme?.timezone ?? STARTER_SCHEME.timezone
 
   useEffect(() => {
-    getDefaultScheme()
+    const controller = new AbortController()
+
+    getDefaultScheme({ signal: controller.signal })
       .then((loaded) => {
         setScheme(loaded)
         setSchemeLoaded(true)
       })
-      .catch((loadError) => setError(loadError.message))
+      .catch((loadError) => {
+        if (loadError.name === 'AbortError') return
+        setError(loadError.message || 'Unable to load default hours.')
+        setSchemeLoaded(true)
+      })
+
+    return () => controller.abort()
   }, [])
 
   useEffect(() => {
-    let active = true
-    getAvailability(toDateKey(days[0]), toDateKey(days.at(-1)))
+    const controller = new AbortController()
+
+    getAvailability(toDateKey(days[0]), toDateKey(days.at(-1)), { signal: controller.signal })
       .then((groups) => {
-        if (!active) return
         const map = new Map()
         for (const group of groups) {
           for (const date of group.dates) map.set(date, group)
         }
         setByDate(map)
       })
-      .catch((loadError) => active && setError(loadError.message))
-    return () => {
-      active = false
-    }
+      .catch((loadError) => {
+        if (loadError.name === 'AbortError') return
+        setError(loadError.message || 'Unable to load availability.')
+      })
+
+    return () => controller.abort()
   }, [days, reloads])
 
   async function runAction(successMessage, action) {
@@ -88,7 +97,7 @@ function Availability() {
       setMonthEditor(false)
       setReloads((count) => count + 1)
     } catch (actionError) {
-      setError(actionError.message)
+      setError(actionError.message || 'Unable to save availability changes.')
     }
   }
 
@@ -106,7 +115,8 @@ function Availability() {
         <p className="eyebrow">Scheduling</p>
         <h1>Availability</h1>
         <p>
-          Set the hours clients can book you. Anything you don't change uses your default hours.
+          Set the hours clients can book you. Anything you don&apos;t change uses your default
+          hours.
         </p>
       </header>
 
@@ -235,7 +245,7 @@ function Availability() {
                   disabled={key < today}
                   aria-label={`${key}: ${
                     hours.length
-                      ? hours.map(([s, e]) => `${formatHours(s)} to ${formatHours(e)}`).join(', ')
+                      ? hours.map(([s, e]) => `${formatHours(s)} to${formatHours(e)}`).join(', ')
                       : 'off'
                   }`}
                   onClick={() => setSelected(key)}

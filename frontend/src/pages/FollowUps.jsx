@@ -1,5 +1,5 @@
-//Below 50% AI generated
-import { useEffect, useMemo, useState } from 'react'
+//50% or more AI generated
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   FiAlertTriangle,
   FiCalendar,
@@ -12,38 +12,35 @@ import {
   FiSearch,
   FiUsers,
 } from 'react-icons/fi'
-import { withAuthCredentials } from '../services/AuthApi'
+import { listClients } from '../api/clients'
+import { createTask, listTasks, updateTask } from '../api/tasks'
 import {
-  createFollowUp,
-  getFollowUps,
-  updateFollowUp,
-  updateFollowUpStatus,
-} from '../services/FollowUpsApi'
+  awareIsoToDateInput,
+  dateInputToAwareIso,
+  FOLLOW_UP_STATUSES,
+  isTerminalTaskStatus,
+  ONBOARDING_STAGE_MAP,
+  ONBOARDING_STAGES,
+  TASK_PRIORITIES,
+} from '../constants/enums'
 import '../styles/FollowUps.css'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8001'
-
-const stages = [
-  'Corporate Introduction',
-  'Investment Education',
-  'Tax Education',
-  'Insurance Education',
-  'Financial Needs Analysis',
-  'Financial Plan',
-]
-const priorities = ['Low', 'Medium', 'High']
-const statuses = ['Pending', 'In Progress', 'Completed', 'Cancelled']
-const emptyForm = {
-  client_id: '',
-  reason: '',
-  financial_planning_stage: '',
-  due_date: '',
-  priority: 'Medium',
-  status: 'Pending',
+const STATUS_CSS_CLASS = {
+  todo: 'pending',
+  in_progress: 'in-progress',
+  in_review: 'in-review',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  failed: 'cancelled',
 }
 
-function isTerminalStatus(status) {
-  return status === 'Completed' || status === 'Cancelled'
+const emptyForm = {
+  client_id: '',
+  title: '',
+  onboarding_stage: '',
+  due_date: '',
+  priority: 'medium',
+  task_status: 'todo',
 }
 
 function getLocalDateKey() {
@@ -51,12 +48,6 @@ function getLocalDateKey() {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`
-}
-
-function stageShortName(stage) {
-  return (
-    { 'Corporate Introduction': 'Corporate', 'Financial Needs Analysis': 'FNA' }[stage] || stage
-  )
 }
 
 function FollowUps() {
@@ -68,67 +59,88 @@ function FollowUps() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [updatingIds, setUpdatingIds] = useState(() => new Set())
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [emailDraft, setEmailDraft] = useState(null)
   const [contactNotice, setContactNotice] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
 
   const clientById = useMemo(() => new Map(clients.map((client) => [client.id, client])), [clients])
   const selectedClient = editing
     ? clientById.get(editing.client_id)
-    : clientById.get(Number(form.client_id))
-
-  async function loadData() {
-    setError('')
-    try {
-      const [followUpData, clientResponse] = await Promise.all([
-        getFollowUps(),
-        fetch(`${API_BASE_URL}/clients`, withAuthCredentials()),
-      ])
-      if (!clientResponse.ok) throw new Error('Unable to load advisor clients.')
-      setFollowUps(followUpData)
-      setClients(await clientResponse.json())
-    } catch (loadError) {
-      setError(loadError.message)
-    } finally {
-      setLoading(false)
-    }
-  }
+    : clientById.get(form.client_id)
 
   useEffect(() => {
-    // The effect loads external API data and updates the page state when it resolves.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadData()
+    const controller = new AbortController()
+
+    Promise.all([
+      listTasks({ task_type: 'follow_up', limit: 200, signal: controller.signal }),
+      listClients({ limit: 200, signal: controller.signal }),
+    ])
+      .then(([followUpData, clientData]) => {
+        setFollowUps(followUpData)
+        setClients(clientData)
+        setError('')
+      })
+      .catch((loadError) => {
+        if (loadError.name === 'AbortError') return
+        setError(loadError.message || 'Unable to load follow-ups.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [reloadTick])
+
+  const triggerReload = useCallback(() => {
+    setReloadTick((n) => n + 1)
   }, [])
+
+  const today = getLocalDateKey()
 
   const visibleFollowUps = useMemo(() => {
     const term = search.trim().toLowerCase()
-    const today = getLocalDateKey()
     return followUps.filter((followUp) => {
       const client = clientById.get(followUp.client_id)
+      const clientName = client?.display_name || followUp.client_display_name || ''
+      const stageLabel = ONBOARDING_STAGE_MAP[followUp.onboarding_stage]?.label || ''
+      const dueDate = awareIsoToDateInput(followUp.due_at)
+
       const matchesSearch =
         !term ||
-        [client?.name, followUp.reason, followUp.financial_planning_stage]
+        [clientName, followUp.title, stageLabel]
           .filter(Boolean)
           .some((value) => value.toLowerCase().includes(term))
+
       const matchesFilter =
         filter === 'All' ||
-        (filter === 'Overdue' && !isTerminalStatus(followUp.status) && followUp.due_date < today) ||
-        (filter === 'Due Today' && followUp.due_date === today) ||
-        (filter === 'Upcoming' && !isTerminalStatus(followUp.status) && followUp.due_date > today)
+        (filter === 'Overdue' &&
+          !isTerminalTaskStatus(followUp.task_status) &&
+          dueDate !== '' &&
+          dueDate < today) ||
+        (filter === 'Due Today' && dueDate === today) ||
+        (filter === 'Upcoming' && !isTerminalTaskStatus(followUp.task_status) && dueDate > today)
+
       return matchesSearch && matchesFilter
     })
-  }, [clientById, filter, followUps, search])
+  }, [clientById, filter, followUps, search, today])
 
-  const today = getLocalDateKey()
-  const overdueCount = followUps.filter(
-    (item) => !isTerminalStatus(item.status) && item.due_date < today,
+  const overdueCount = followUps.filter((item) => {
+    const dueDate = awareIsoToDateInput(item.due_at)
+    return !isTerminalTaskStatus(item.task_status) && dueDate !== '' && dueDate < today
+  }).length
+
+  const dueTodayCount = followUps.filter(
+    (item) => awareIsoToDateInput(item.due_at) === today,
   ).length
-  const dueTodayCount = followUps.filter((item) => item.due_date === today).length
-  const upcomingCount = followUps.filter(
-    (item) => !isTerminalStatus(item.status) && item.due_date > today,
-  ).length
+
+  const upcomingCount = followUps.filter((item) => {
+    const dueDate = awareIsoToDateInput(item.due_at)
+    return !isTerminalTaskStatus(item.task_status) && dueDate > today
+  }).length
 
   function openCreate() {
     setEditing(null)
@@ -140,30 +152,28 @@ function FollowUps() {
   function openEdit(followUp) {
     setEditing(followUp)
     setForm({
-      client_id: followUp.client_id,
-      reason: followUp.reason,
-      financial_planning_stage: followUp.financial_planning_stage,
-      due_date: followUp.due_date,
+      client_id: followUp.client_id ?? '',
+      title: followUp.title,
+      onboarding_stage: followUp.onboarding_stage ?? '',
+      due_date: awareIsoToDateInput(followUp.due_at),
       priority: followUp.priority,
-      status: followUp.status,
+      task_status: followUp.task_status,
     })
     setFormError('')
     setIsModalOpen(true)
   }
 
-  function openEmailComposer(followUp, client) {
-    if (!client?.email) {
-      setError('This client does not have an email address on file.')
+  function openContactModal(followUp, client) {
+    if (!client?.email && !client?.phone) {
+      setError('This client does not have an email address or phone number on file.')
       return
     }
-
     setEmailDraft({
       client,
       followUp,
-      contactMethod: 'email',
-      subject: `Follow-up: ${followUp.reason}`,
-      body: `Hello ${client.name},\n\nI am following up regarding ${followUp.reason.toLowerCase()}.\n\nBest regards`,
-      discussionNotes: followUp.discussion_notes || '',
+      contactMethod: client.email ? 'email' : 'phone',
+      subject: `Follow-up: ${followUp.title}`,
+      discussionNotes: followUp.description || '',
     })
     setContactNotice('')
   }
@@ -177,92 +187,114 @@ function FollowUps() {
     }
   }
 
-  async function saveDiscussionNotes() {
-    if (!emailDraft) return
+  async function patchFollowUp(followUp, patch) {
+    setUpdatingIds((prev) => new Set(prev).add(followUp.id))
+    setError('')
     try {
-      await updateFollowUp(emailDraft.followUp.id, {
-        discussion_notes: emailDraft.discussionNotes.trim(),
+      const updated = await updateTask(followUp.id, {
+        ...patch,
+        expected_version: followUp.version,
       })
       setFollowUps((current) =>
-        current.map((item) =>
-          item.id === emailDraft.followUp.id
-            ? { ...item, discussion_notes: emailDraft.discussionNotes.trim() }
-            : item,
-        ),
+        current.map((item) => (item.id === followUp.id ? { ...item, ...updated } : item)),
       )
-      setEmailDraft({
-        ...emailDraft,
-        followUp: {
-          ...emailDraft.followUp,
-          discussion_notes: emailDraft.discussionNotes.trim(),
-        },
-        discussionNotes: emailDraft.discussionNotes.trim(),
+      return updated
+    } catch (patchError) {
+      if (patchError.status === 409) {
+        setError('This follow-up was modified elsewhere. Reloaded latest records.')
+        triggerReload()
+      } else {
+        setError(patchError.message || 'Unable to update follow-up.')
+      }
+      return null
+    } finally {
+      setUpdatingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(followUp.id)
+        return next
       })
-      setContactNotice('Discussion notes saved.')
-      window.setTimeout(() => {
-        setEmailDraft(null)
-      }, 1000)
-    } catch (notesError) {
-      setContactNotice(notesError.message)
     }
+  }
+
+  async function saveDiscussionNotes() {
+    if (!emailDraft) return
+    const trimmedNotes = emailDraft.discussionNotes.trim()
+    const updated = await patchFollowUp(emailDraft.followUp, {
+      description: trimmedNotes || null,
+    })
+    if (!updated) {
+      setContactNotice('Unable to save discussion notes. Please retry.')
+      return
+    }
+    setEmailDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            followUp: { ...prev.followUp, ...updated },
+            discussionNotes: updated.description || '',
+          }
+        : null,
+    )
+    setContactNotice('Discussion notes saved.')
+    window.setTimeout(() => {
+      setEmailDraft(null)
+    }, 1000)
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
-    setSaving(true)
     setFormError('')
+
+    const dueAt = dateInputToAwareIso(form.due_date)
+    if (!dueAt) {
+      setFormError('Please choose a valid due date.')
+      return
+    }
+    if (!form.onboarding_stage) {
+      setFormError('Please select a planning stage.')
+      return
+    }
+    if (!editing && !form.client_id) {
+      setFormError('Please select a client.')
+      return
+    }
+
+    setSaving(true)
     try {
-      const payload = {
-        reason: form.reason.trim(),
-        financial_planning_stage: form.financial_planning_stage,
-        due_date: form.due_date,
-        priority: form.priority,
-        status: form.status,
-      }
       if (editing) {
-        await updateFollowUp(editing.id, payload)
+        await updateTask(editing.id, {
+          title: form.title.trim(),
+          onboarding_stage: form.onboarding_stage,
+          due_at: dueAt,
+          priority: form.priority,
+          task_status: form.task_status,
+          expected_version: editing.version,
+        })
       } else {
-        await createFollowUp({ ...payload, client_id: Number(form.client_id) })
+        await createTask({
+          title: form.title.trim(),
+          task_type: 'follow_up',
+          category: 'follow_ups',
+          client_id: form.client_id,
+          onboarding_stage: form.onboarding_stage,
+          due_at: dueAt,
+          priority: form.priority,
+          task_status: form.task_status,
+        })
       }
       setIsModalOpen(false)
-      await loadData()
+      triggerReload()
     } catch (saveError) {
-      setFormError(saveError.message)
+      if (saveError.status === 409) {
+        setFormError(
+          'This follow-up was changed elsewhere. Close and reopen to edit the latest version.',
+        )
+        triggerReload()
+      } else {
+        setFormError(saveError.message || 'Unable to save follow-up.')
+      }
     } finally {
       setSaving(false)
-    }
-  }
-
-  async function handleStatusChange(followUp, status) {
-    try {
-      await updateFollowUpStatus(followUp.id, status)
-      setFollowUps((current) =>
-        current.map((item) => (item.id === followUp.id ? { ...item, status } : item)),
-      )
-    } catch (statusError) {
-      setError(statusError.message)
-    }
-  }
-
-  async function handlePriorityChange(followUp, priority) {
-    try {
-      await updateFollowUp(followUp.id, { priority })
-      setFollowUps((current) =>
-        current.map((item) => (item.id === followUp.id ? { ...item, priority } : item)),
-      )
-    } catch (priorityError) {
-      setError(priorityError.message)
-    }
-  }
-
-  async function handleFollowUpFieldChange(followUp, field, value) {
-    try {
-      await updateFollowUp(followUp.id, { [field]: value })
-      setFollowUps((current) =>
-        current.map((item) => (item.id === followUp.id ? { ...item, [field]: value } : item)),
-      )
-    } catch (fieldError) {
-      setError(fieldError.message)
     }
   }
 
@@ -357,29 +389,41 @@ function FollowUps() {
               <tbody>
                 {visibleFollowUps.map((followUp) => {
                   const client = clientById.get(followUp.client_id)
+                  const clientName =
+                    client?.display_name || followUp.client_display_name || 'Unknown client'
+                  const dueDateValue = awareIsoToDateInput(followUp.due_at)
+                  const rowBusy = updatingIds.has(followUp.id)
+                  const statusClass = STATUS_CSS_CLASS[followUp.task_status] ?? followUp.task_status
+
                   return (
                     <tr key={followUp.id}>
                       <td>
-                        <strong>{client?.name || `Client #${followUp.client_id}`}</strong>
+                        <strong>{clientName}</strong>
                         <small>{client?.email || 'No email on file'}</small>
                       </td>
-                      <td>{followUp.reason}</td>
+                      <td>{followUp.title}</td>
                       <td>
                         <select
                           className="inline-field-select stage-select"
-                          aria-label={`Planning stage for ${client?.name || followUp.client_id}`}
-                          value={followUp.financial_planning_stage}
-                          onChange={(event) =>
-                            void handleFollowUpFieldChange(
-                              followUp,
-                              'financial_planning_stage',
-                              event.target.value,
-                            )
-                          }
+                          aria-label={`Planning stage for ${clientName}`}
+                          value={followUp.onboarding_stage ?? ''}
+                          disabled={rowBusy}
+                          onChange={(event) => {
+                            if (event.target.value) {
+                              void patchFollowUp(followUp, {
+                                onboarding_stage: event.target.value,
+                              })
+                            }
+                          }}
                         >
-                          {stages.map((stage) => (
-                            <option key={stage} value={stage}>
-                              {stageShortName(stage)}
+                          {!followUp.onboarding_stage && (
+                            <option value="" disabled>
+                              Select stage
+                            </option>
+                          )}
+                          {ONBOARDING_STAGES.map(({ value, shortLabel }) => (
+                            <option key={value} value={value}>
+                              {shortLabel}
                             </option>
                           ))}
                         </select>
@@ -387,54 +431,64 @@ function FollowUps() {
                       <td>
                         <input
                           className="inline-date-input"
-                          aria-label={`Due date for ${client?.name || followUp.client_id}`}
+                          aria-label={`Due date for ${clientName}`}
                           type="date"
-                          value={followUp.due_date}
-                          onChange={(event) =>
-                            void handleFollowUpFieldChange(followUp, 'due_date', event.target.value)
-                          }
+                          value={dueDateValue}
+                          disabled={rowBusy}
+                          onChange={(event) => {
+                            const nextDueAt = dateInputToAwareIso(event.target.value)
+                            if (nextDueAt) {
+                              void patchFollowUp(followUp, { due_at: nextDueAt })
+                            }
+                          }}
                         />
                       </td>
                       <td>
                         <select
-                          className={`priority-pill ${followUp.priority.toLowerCase()}`}
-                          aria-label={`Priority for ${client?.name || followUp.client_id}`}
+                          className={`priority-pill ${followUp.priority}`}
+                          aria-label={`Priority for ${clientName}`}
                           value={followUp.priority}
+                          disabled={rowBusy}
                           onChange={(event) =>
-                            void handlePriorityChange(followUp, event.target.value)
+                            void patchFollowUp(followUp, { priority: event.target.value })
                           }
                         >
-                          {priorities.map((priority) => (
-                            <option key={priority}>{priority}</option>
+                          {TASK_PRIORITIES.map(({ value, label }) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
                           ))}
                         </select>
                       </td>
                       <td>
                         <select
-                          className={`status-select ${followUp.status.toLowerCase().replace(' ', '-')}`}
-                          aria-label={`Status for ${client?.name || followUp.client_id}`}
-                          value={followUp.status}
+                          className={`status-select ${statusClass}`}
+                          aria-label={`Status for ${clientName}`}
+                          value={followUp.task_status}
+                          disabled={rowBusy}
                           onChange={(event) =>
-                            void handleStatusChange(followUp, event.target.value)
+                            void patchFollowUp(followUp, { task_status: event.target.value })
                           }
                         >
-                          {statuses.map((status) => (
-                            <option key={status}>{status}</option>
+                          {FOLLOW_UP_STATUSES.map(({ value, label }) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
                           ))}
                         </select>
                       </td>
                       <td>
-                        {client?.email ? (
+                        {client?.email || client?.phone ? (
                           <button
                             className="email-button"
                             type="button"
-                            onClick={() => openEmailComposer(followUp, client)}
-                            aria-label={`Contact info for ${client.name}`}
+                            onClick={() => openContactModal(followUp, client)}
+                            aria-label={`Contact info for ${clientName}`}
                           >
                             <FiUsers aria-hidden="true" /> Contact info
                           </button>
                         ) : (
-                          <span className="contact-missing">No email</span>
+                          <span className="contact-missing">No contact</span>
                         )}
                       </td>
                       <td>
@@ -472,18 +526,28 @@ function FollowUps() {
                 ×
               </button>
             </div>
+
             {!editing && (
               <label>
                 Client
                 <select
                   required
                   value={form.client_id}
-                  onChange={(event) => setForm({ ...form, client_id: event.target.value })}
+                  onChange={(event) => {
+                    const nextClientId = event.target.value
+                    const matchedClient = clientById.get(nextClientId)
+                    setForm((prev) => ({
+                      ...prev,
+                      client_id: nextClientId,
+                      onboarding_stage:
+                        prev.onboarding_stage || matchedClient?.onboarding_stage || '',
+                    }))
+                  }}
                 >
                   <option value="">Select a client</option>
                   {clients.map((client) => (
                     <option key={client.id} value={client.id}>
-                      {client.name}
+                      {client.display_name}
                     </option>
                   ))}
                 </select>
@@ -493,7 +557,7 @@ function FollowUps() {
             {selectedClient && (
               <section className="client-contact-card" aria-label="Client contact information">
                 <div>
-                  <strong>{selectedClient.name}</strong>
+                  <strong>{selectedClient.display_name}</strong>
                   <small>Client contact information</small>
                 </div>
                 <div className="client-contact-links">
@@ -502,39 +566,42 @@ function FollowUps() {
                       <FiMail aria-hidden="true" /> {selectedClient.email}
                     </a>
                   )}
-                  {selectedClient.phone_number && (
-                    <a href={`tel:${selectedClient.phone_number}`}>
-                      <FiPhone aria-hidden="true" /> {selectedClient.phone_number}
+                  {selectedClient.phone && (
+                    <a href={`tel:${selectedClient.phone}`}>
+                      <FiPhone aria-hidden="true" /> {selectedClient.phone}
                     </a>
                   )}
                 </div>
               </section>
             )}
+
             <label>
               Reason
               <textarea
                 required
                 maxLength={2000}
-                value={form.reason}
-                onChange={(event) => setForm({ ...form, reason: event.target.value })}
+                value={form.title}
+                onChange={(event) => setForm({ ...form, title: event.target.value })}
               />
             </label>
+
             <div className="form-grid">
               <label>
                 Planning stage
                 <select
                   required
-                  value={form.financial_planning_stage}
-                  onChange={(event) =>
-                    setForm({ ...form, financial_planning_stage: event.target.value })
-                  }
+                  value={form.onboarding_stage}
+                  onChange={(event) => setForm({ ...form, onboarding_stage: event.target.value })}
                 >
                   <option value="">Select stage</option>
-                  {stages.map((stage) => (
-                    <option key={stage}>{stage}</option>
+                  {ONBOARDING_STAGES.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
               </label>
+
               <label>
                 Due date
                 <input
@@ -544,34 +611,42 @@ function FollowUps() {
                   onChange={(event) => setForm({ ...form, due_date: event.target.value })}
                 />
               </label>
+
               <label>
                 Priority
                 <select
                   value={form.priority}
                   onChange={(event) => setForm({ ...form, priority: event.target.value })}
                 >
-                  {priorities.map((priority) => (
-                    <option key={priority}>{priority}</option>
+                  {TASK_PRIORITIES.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
               </label>
+
               <label>
                 Status
                 <select
-                  value={form.status}
-                  onChange={(event) => setForm({ ...form, status: event.target.value })}
+                  value={form.task_status}
+                  onChange={(event) => setForm({ ...form, task_status: event.target.value })}
                 >
-                  {statuses.map((status) => (
-                    <option key={status}>{status}</option>
+                  {FOLLOW_UP_STATUSES.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
               </label>
             </div>
+
             {formError && (
               <p className="feedback error" role="alert">
                 {formError}
               </p>
             )}
+
             <div className="modal-actions">
               <button
                 type="button"
@@ -599,7 +674,7 @@ function FollowUps() {
             <div className="modal-heading">
               <div>
                 <p className="eyebrow">Client engagement</p>
-                <h2 id="email-composer-title">Send follow-up email</h2>
+                <h2 id="email-composer-title">Client contact &amp; discussion notes</h2>
               </div>
               <button
                 type="button"
@@ -610,24 +685,31 @@ function FollowUps() {
                 ×
               </button>
             </div>
+
             <div className="email-recipient">
-              <span className="client-avatar">{emailDraft.client.name.charAt(0)}</span>
+              <span className="client-avatar">
+                {emailDraft.client.display_name.charAt(0).toUpperCase()}
+              </span>
               <div>
-                <strong>{emailDraft.client.name}</strong>
+                <strong>{emailDraft.client.display_name}</strong>
                 <div className="contact-values">
-                  <button
-                    type="button"
-                    className={`contact-method-button ${
-                      emailDraft.contactMethod === 'email' ? 'selected' : ''
-                    }`}
-                    onClick={() => {
-                      setEmailDraft({ ...emailDraft, contactMethod: 'email' })
-                      setContactNotice('')
-                    }}
-                  >
-                    <FiMail aria-hidden="true" /> Email
-                  </button>
-                  {emailDraft.client.phone_number ? (
+                  {emailDraft.client.email ? (
+                    <button
+                      type="button"
+                      className={`contact-method-button ${
+                        emailDraft.contactMethod === 'email' ? 'selected' : ''
+                      }`}
+                      onClick={() => {
+                        setEmailDraft({ ...emailDraft, contactMethod: 'email' })
+                        setContactNotice('')
+                      }}
+                    >
+                      <FiMail aria-hidden="true" /> Email
+                    </button>
+                  ) : (
+                    <small>Email not provided</small>
+                  )}
+                  {emailDraft.client.phone ? (
                     <button
                       type="button"
                       className={`contact-method-button ${
@@ -646,12 +728,13 @@ function FollowUps() {
                 </div>
               </div>
             </div>
+
             <div className="selected-contact">
               <span>{emailDraft.contactMethod === 'email' ? 'Email address' : 'Phone number'}</span>
               <strong>
                 {emailDraft.contactMethod === 'email'
                   ? emailDraft.client.email
-                  : emailDraft.client.phone_number}
+                  : emailDraft.client.phone}
               </strong>
               <button
                 type="button"
@@ -660,7 +743,7 @@ function FollowUps() {
                   void copyContactValue(
                     emailDraft.contactMethod === 'email'
                       ? emailDraft.client.email
-                      : emailDraft.client.phone_number,
+                      : emailDraft.client.phone,
                     emailDraft.contactMethod === 'email' ? 'Email' : 'Phone number',
                   )
                 }
@@ -668,6 +751,7 @@ function FollowUps() {
                 <FiCopy aria-hidden="true" /> Copy
               </button>
             </div>
+
             {emailDraft.contactMethod === 'email' && (
               <label>
                 Subject
@@ -679,10 +763,12 @@ function FollowUps() {
                 />
               </label>
             )}
+
             <label>
               Discussion notes
               <textarea
                 className="email-message"
+                maxLength={5000}
                 value={emailDraft.discussionNotes}
                 placeholder="Record the outcome of your conversation with this client..."
                 onChange={(event) =>
@@ -690,14 +776,18 @@ function FollowUps() {
                 }
               />
             </label>
+
             <button
               type="button"
               className="save-notes-button"
+              disabled={updatingIds.has(emailDraft.followUp.id)}
               onClick={() => void saveDiscussionNotes()}
             >
-              Save discussion
+              {updatingIds.has(emailDraft.followUp.id) ? 'Saving...' : 'Save discussion'}
             </button>
+
             {contactNotice && <p className="contact-notice">{contactNotice}</p>}
+
             <div className="modal-actions">
               <button
                 type="button"

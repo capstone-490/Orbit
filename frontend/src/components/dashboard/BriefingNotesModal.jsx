@@ -1,6 +1,7 @@
 // Substantial AI assistance used; verified with frontend tests and production build.
 import { useEffect, useRef, useState } from 'react'
-import { getMeetingBriefingNotes } from '../../services/MeetingApi'
+import { getMeetingBriefingNotes } from '../../api/meetings'
+import { MEETING_STATUS_LABEL } from '../../constants/enums'
 import '../../styles/BriefingNotesModal.css'
 
 function BriefingNotesModal({ meeting, onClose }) {
@@ -10,34 +11,26 @@ function BriefingNotesModal({ meeting, onClose }) {
   const closeButtonRef = useRef(null)
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
-    const loadNotes = async () => {
-      setLoading(true)
-      setError('')
+    getMeetingBriefingNotes(meeting.id, { signal: controller.signal })
+      .then((data) => {
+        setNotes(data)
+        setError('')
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        setError(err.message || 'Unable to load briefing notes.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-      try {
-        const data = await getMeetingBriefingNotes(meeting.id)
-        if (active) setNotes(data)
-      } catch (err) {
-        if (active) {
-          setError(err.message || 'Unable to load briefing notes.')
-        }
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    void loadNotes()
-
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [meeting.id])
 
   useEffect(() => {
     const previouslyFocused = document.activeElement
-
     closeButtonRef.current?.focus()
 
     const handleKeyDown = (event) => {
@@ -77,10 +70,8 @@ function BriefingNotesModal({ meeting, onClose }) {
     }
 
     document.addEventListener('keydown', handleKeyDown)
-
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
-
       if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
         previouslyFocused.focus()
       }
@@ -89,10 +80,12 @@ function BriefingNotesModal({ meeting, onClose }) {
 
   const formatDate = (timestamp) => {
     if (!timestamp) return ''
-
     const date = new Date(timestamp)
     return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString()
   }
+
+  const statusLabel =
+    MEETING_STATUS_LABEL[meeting.completionStatus] ?? meeting.completionStatus ?? 'Scheduled'
 
   return (
     <div className="briefing-overlay">
@@ -111,7 +104,7 @@ function BriefingNotesModal({ meeting, onClose }) {
       >
         <header className="briefing-header">
           <div>
-            <h2 id="briefing-title">Meeting Details</h2>
+            <h2 id="briefing-title">{meeting.title || 'Meeting Details'}</h2>
           </div>
 
           <button
@@ -121,7 +114,7 @@ function BriefingNotesModal({ meeting, onClose }) {
             onClick={onClose}
             ref={closeButtonRef}
           >
-            Ã—
+            ×
           </button>
         </header>
 
@@ -132,7 +125,7 @@ function BriefingNotesModal({ meeting, onClose }) {
           </div>
 
           <div>
-            <span>Date & Time</span>
+            <span>Date &amp; Time</span>
             <strong>
               {meeting.time
                 ? new Date(meeting.time).toLocaleString('en-CA', {
@@ -150,8 +143,19 @@ function BriefingNotesModal({ meeting, onClose }) {
 
           <div>
             <span>Status</span>
-            <strong>{meeting.completionStatus || 'Scheduled'}</strong>
+            <strong>{statusLabel}</strong>
           </div>
+
+          {meeting.meetUrl && (
+            <div>
+              <span>Meeting Link</span>
+              <strong>
+                <a href={meeting.meetUrl} target="_blank" rel="noreferrer">
+                  Join Meeting
+                </a>
+              </strong>
+            </div>
+          )}
         </div>
 
         <h3 className="briefing-section-title">Briefing Notes</h3>

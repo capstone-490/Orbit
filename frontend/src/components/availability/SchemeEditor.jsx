@@ -1,7 +1,7 @@
 // 50% or more AI-generated code
 import { useState } from 'react'
 import { FiPlus, FiX } from 'react-icons/fi'
-import { schemeError, WEEKDAYS, WORK_WEEK } from '../../services/AvailabilityApi'
+import { schemeError, WEEKDAYS, WORK_WEEK } from '../../api/availability'
 import { WEEKDAY_LABELS } from './constants'
 
 const TIMEZONES = [

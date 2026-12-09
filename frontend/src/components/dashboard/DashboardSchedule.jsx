@@ -1,16 +1,14 @@
-import '../../styles/DashboardSchedule.css'
 import { useState } from 'react'
 import { FiCalendar } from 'react-icons/fi'
+import '../../styles/DashboardSchedule.css'
 import BriefingNotesModal from './BriefingNotesModal'
 import RescheduleMeetingModal from './RescheduleMeetingModal'
 
 const formatShortTime = (timestamp) => {
   if (!timestamp) return ''
-  const safeString = typeof timestamp === 'string' ? timestamp.replace(' ', 'T') : timestamp
-  const date = new Date(safeString)
+  const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return ''
 
-  // Format to 12-hour time and remove spaces (e.g., "10:00 PM" -> "10:00PM")
   return date
     .toLocaleTimeString('en-US', {
       hour: 'numeric',
@@ -23,8 +21,7 @@ const formatShortTime = (timestamp) => {
 
 const formatShortDate = (timestamp) => {
   if (!timestamp) return ''
-  const safeString = typeof timestamp === 'string' ? timestamp.replace(' ', 'T') : timestamp
-  const date = new Date(safeString)
+  const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return ''
 
   return date.toLocaleDateString([], {
@@ -37,11 +34,10 @@ const getCompletionStatus = (item) => item.completionStatus?.trim().toLowerCase(
 
 const isMeetingOverdue = (item, now = new Date()) => {
   const status = getCompletionStatus(item)
-  if (!item.time || status === 'completed' || status === 'cancelled') return false
-
-  const timestamp = typeof item.time === 'string' ? item.time.replace(' ', 'T') : item.time
-  const meetingTime = new Date(timestamp)
-
+  if (!item.time || status === 'completed' || status === 'cancelled' || status === 'no_show') {
+    return false
+  }
+  const meetingTime = new Date(item.time)
   return !Number.isNaN(meetingTime.getTime()) && meetingTime < now
 }
 
@@ -49,23 +45,34 @@ const getMeetingStatusLabel = (item, overdue) => {
   const status = getCompletionStatus(item)
   if (status === 'completed') return 'Completed'
   if (status === 'cancelled') return 'Cancelled'
+  if (status === 'no_show') return 'No Show'
+  if (status === 'rescheduled') return overdue ? 'Overdue' : 'Rescheduled'
   return overdue ? 'Overdue' : 'Scheduled'
 }
 
 function DashboardSchedule({ scheduleData, onMeetingRescheduled }) {
   const [meetingToReschedule, setMeetingToReschedule] = useState(null)
   const [meetingForBriefing, setMeetingForBriefing] = useState(null)
+
   return (
     <div className="dashboard-schedule">
-      {/* Schedule Header */}
       <div className="schedule-header">
         <FiCalendar className="schedule-header-icon" />
-        <h2>Today's Schedule & Consultations</h2>
+        <h2>Today&apos;s Schedule &amp; Consultations</h2>
       </div>
+
+      {scheduleData.length === 0 && (
+        <p className="schedule-empty">No upcoming meetings scheduled.</p>
+      )}
 
       {scheduleData.map((item, index) => {
         const overdue = isMeetingOverdue(item)
         const statusLabel = getMeetingStatusLabel(item, overdue)
+        const canReschedule =
+          (statusLabel === 'Scheduled' || statusLabel === 'Rescheduled') &&
+          item.id != null &&
+          item.time &&
+          new Date(item.time) > new Date()
 
         return (
           <article
@@ -87,7 +94,7 @@ function DashboardSchedule({ scheduleData, onMeetingRescheduled }) {
                 <span className="item-category">{item.category}</span>
               </div>
 
-              <div className="item-agenda"> Agenda: {item.agenda}</div>
+              {item.agenda && <div className="item-agenda">Agenda: {item.agenda}</div>}
 
               <div className={`item-status${overdue ? ' overdue-status' : ''}`}>{statusLabel}</div>
 
@@ -106,18 +113,15 @@ function DashboardSchedule({ scheduleData, onMeetingRescheduled }) {
                   View Details
                 </button>
               )}
-              {statusLabel === 'Scheduled' &&
-                item.id != null &&
-                item.time &&
-                new Date(item.time) > new Date() && (
-                  <button
-                    type="button"
-                    className="reschedule-button"
-                    onClick={() => setMeetingToReschedule(item)}
-                  >
-                    Reschedule
-                  </button>
-                )}
+              {canReschedule && (
+                <button
+                  type="button"
+                  className="reschedule-button"
+                  onClick={() => setMeetingToReschedule(item)}
+                >
+                  Reschedule
+                </button>
+              )}
             </div>
           </article>
         )

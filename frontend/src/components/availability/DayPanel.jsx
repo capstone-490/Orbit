@@ -12,7 +12,7 @@ import {
   setWeek,
   VACATION,
   windowsError,
-} from '../../services/AvailabilityApi'
+} from '../../api/availability'
 import { TYPE_LABELS } from './constants'
 import SchemeEditor from './SchemeEditor'
 import WindowsEditor from './WindowsEditor'

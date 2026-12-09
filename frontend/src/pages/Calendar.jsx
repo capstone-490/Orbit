@@ -1,21 +1,26 @@
 //Above 50% AI generated
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { listMyBookingLinks } from '../api/advisors'
+import { listClients } from '../api/clients'
+import {
+  createMeeting,
+  GOOGLE_AUTHORIZE_URL,
+  getGoogleConnectionStatus,
+  listMeetings,
+} from '../api/meetings'
+import { MEETING_MODES } from '../constants/enums'
 import { SESSION_TYPES } from '../constants/sessionTypes'
 import '../styles/Calendar.css'
-import { getCurrentAdvisor } from '../services/AuthApi'
-import { calendarApi } from '../services/CalendarApi'
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+// const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
 // Calendar layout configuration
 const DAY_START_HOUR = 0
 const DAY_END_HOUR = 24
 const PIXELS_PER_HOUR = 64
 const PIXELS_PER_MIN = PIXELS_PER_HOUR / 60
-
-// TODO: https://orbit.ca/api/v1/book-meeting/<advisorId> once the backend exposes the current advisor's id
-const BOOKING_URL = 'http://127.0.0.1:5173/api/v1/book-meeting'
+const UPCOMING_WINDOW_DAYS = 30
 
 const BUSY_EVENT_STYLE = {
   label: 'Busy',
@@ -42,36 +47,57 @@ const addDays = (date, amount) => {
 
 const addMonths = (date, amount) => {
   const result = new Date(date.getFullYear(), date.getMonth() + amount, 1)
-
   const lastDayOfMonth = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate()
-
   result.setDate(Math.min(date.getDate(), lastDayOfMonth))
   return result
 }
 
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
-
 const startOfWeek = (date) => addDays(startOfDay(date), -date.getDay())
-
 const isSameDay = (firstDate, secondDate) => firstDate.toDateString() === secondDate.toDateString()
-
 const getDayKey = (date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
-
-const formatTime = (date) =>
-  date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-
+const formatTime = (date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const formatDate = (date, options) => date.toLocaleDateString([], options)
-
 const getMinutesSinceMidnight = (date) => date.getHours() * 60 + date.getMinutes()
 
 const formatDuration = (totalMinutes) => {
   const hours = Math.floor(totalMinutes / 60)
   const minutes = totalMinutes % 60
-
   return [hours && `${hours}h`, minutes && `${minutes}m`].filter(Boolean).join(' ') || '0m'
+}
+
+const toLocalDateInput = (date) => {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function resolveSessionTypeId(meeting) {
+  if (!meeting.category) return null
+  if (SESSION_TYPES[meeting.category]) return meeting.category
+  const normalized = meeting.category.trim().toLowerCase()
+  const match = Object.entries(SESSION_TYPES).find(
+    ([key, cfg]) => key.toLowerCase() === normalized || cfg.label.toLowerCase() === normalized,
+  )
+  return match ? match[0] : null
+}
+
+function mapMeetingToAppointment(meeting) {
+  const start = new Date(meeting.scheduled_at)
+  const end = new Date(meeting.ends_at)
+  const minutes = meeting.duration_minutes || Math.max(15, Math.round((end - start) / 60_000))
+  const isBusyOnly = !meeting.client_id && meeting.category?.toLowerCase() === 'busy'
+  return {
+    id: meeting.id,
+    kind: isBusyOnly ? 'busy' : 'session',
+    typeId: resolveSessionTypeId(meeting),
+    title: meeting.title,
+    client: meeting.client_display_name || meeting.title,
+    start,
+    end,
+    minutes,
+    meetUrl: meeting.meeting_url,
+    completionStatus: meeting.completion_status,
+  }
 }
 
 // Returns the styling configuration for an appointment type
@@ -88,62 +114,49 @@ const styleOf = (appointment) =>
 // Determines which dates should be displayed for each calendar view
 function getCalendarRange(view, selectedDate) {
   if (view === 'month') {
-    const firstday = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
+    const firstDay = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
     const lastDay = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0)
     return {
-      start: startOfWeek(firstday),
+      start: startOfWeek(firstDay),
       end: addDays(startOfWeek(lastDay), 7),
     }
   }
   if (view === 'week') {
     const weekStart = startOfWeek(selectedDate)
-    return {
-      start: weekStart,
-      end: addDays(weekStart, 7),
-    }
+    return { start: weekStart, end: addDays(weekStart, 7) }
   }
   const dayStart = startOfDay(selectedDate)
-  return {
-    start: dayStart,
-    end: addDays(dayStart, 1),
-  }
+  return { start: dayStart, end: addDays(dayStart, 1) }
 }
 
 // Heading displayed above the calendar
 function getCalendarTitle(view, selectedDate) {
-  if (view === 'month')
-    return formatDate(selectedDate, {
-      month: 'long',
-      year: 'numeric',
-    })
-  if (view === 'day')
+  if (view === 'month') {
+    return formatDate(selectedDate, { month: 'long', year: 'numeric' })
+  }
+  if (view === 'day') {
     return formatDate(selectedDate, {
       weekday: 'long',
       month: 'long',
       day: 'numeric',
       year: 'numeric',
     })
+  }
   const weekStart = startOfWeek(selectedDate)
   const weekEnd = addDays(weekStart, 6)
-
-  return `${formatDate(weekStart, {
-    month: 'short',
-    day: 'numeric',
-  })} – ${formatDate(weekEnd, {
+  return `${formatDate(weekStart, { month: 'short', day: 'numeric' })} – ${formatDate(weekEnd, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
   })}`
 }
 
-const UPCOMING_WINDOW_DAYS = 30
-
 function useRefreshTrigger() {
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const refresh = useCallback(() => setRefreshTrigger((p) => p + 1), [])
   useEffect(() => {
     window.addEventListener('focus', refresh)
-    const refreshInterval = setInterval(refresh, 60000)
+    const refreshInterval = setInterval(refresh, 60_000)
     return () => {
       window.removeEventListener('focus', refresh)
       clearInterval(refreshInterval)
@@ -152,128 +165,50 @@ function useRefreshTrigger() {
   return [refreshTrigger, refresh]
 }
 
-// Fetches appointments for the currently selected calendar range
-function useAppointments(view, selectedDate, advisorId, refreshTrigger) {
-  const { start, end } = useMemo(() => getCalendarRange(view, selectedDate), [view, selectedDate])
-  const startTime = start.getTime()
-  const endTime = end.getTime()
-  const [appointmentState, setAppointmentState] = useState({
-    data: [],
-    loading: true,
-    error: null,
-  })
-  const previousRangeKey = useRef(null)
+function useMeetings(refreshTrigger) {
+  const [state, setState] = useState({ allAppointments: [], loading: true, error: null })
 
   useEffect(() => {
-    if (advisorId == null) return
-    const abortController = new AbortController()
-    const currentRangeKey = `${startTime}-${endTime}`
-
-    // Keep existing appointments visible when refreshing the same date range
-    const isBackgroundRefresh = previousRangeKey.current === currentRangeKey
-
-    if (!isBackgroundRefresh) {
-      setAppointmentState({
-        data: [],
-        loading: true,
-        error: null,
-      })
-    }
-
-    calendarApi
-      .getAppointments(new Date(startTime), new Date(endTime), {
-        signal: abortController.signal,
-        advisorId,
-      })
-      .then((appointments) => {
-        previousRangeKey.current = currentRangeKey
-        setAppointmentState({
-          data: appointments,
-          loading: false,
-          error: null,
-        })
+    const controller = new AbortController()
+    listMeetings({ limit: 200, signal: controller.signal })
+      .then((meetings) => {
+        const activeAppointments = meetings
+          .filter((m) => m.completion_status !== 'cancelled')
+          .map(mapMeetingToAppointment)
+          .filter((a) => !Number.isNaN(a.start.getTime()))
+        setState({ allAppointments: activeAppointments, loading: false, error: null })
       })
       .catch((error) => {
         if (error.name === 'AbortError') return
-
-        setAppointmentState((previousState) => ({
-          ...previousState,
-          loading: false,
-          error,
-        }))
+        setState((prev) => ({ ...prev, loading: false, error }))
       })
-    return () => abortController.abort()
-  }, [startTime, endTime, refreshTrigger, advisorId])
+    return () => controller.abort()
+  }, [refreshTrigger])
 
-  return appointmentState
+  return state
 }
-function useCalendarSummary(advisorId, refreshTrigger) {
-  const [summary, setSummary] = useState({
-    bookedThisMonth: null,
-    upcoming: null, // null = not loaded yet
-  })
 
-  useEffect(() => {
-    if (advisorId == null) return
-    // Recomputed on every refresh so month rollover and "now" stay current
-    const now = new Date()
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-    const upcomingEnd = addDays(startOfDay(now), UPCOMING_WINDOW_DAYS + 1)
-    const rangeEnd = upcomingEnd > nextMonthStart ? upcomingEnd : nextMonthStart
-
-    const abortController = new AbortController()
-    calendarApi
-      .getAppointments(monthStart, rangeEnd, {
-        signal: abortController.signal,
-        advisorId,
-      })
-      .then((appointments) => {
-        const sessions = appointments.filter((appointment) => appointment.kind === 'session')
-        setSummary({
-          bookedThisMonth: sessions.filter((appointment) => appointment.start < nextMonthStart)
-            .length,
-          upcoming: sessions
-            .filter((appointment) => appointment.start >= now)
-            .sort((first, second) => first.start - second.start)
-            .slice(0, 4),
-        })
-      })
-      .catch((error) => {
-        if (error.name === 'AbortError') return
-        // Keep the last good values on a failed background refresh
-        setSummary((previous) => ({
-          bookedThisMonth: previous.bookedThisMonth,
-          upcoming: previous.upcoming ?? [],
-        }))
-      })
-    return () => abortController.abort()
-  }, [advisorId, refreshTrigger])
-
-  return summary
-}
 // Displays the calendar as a monthly grid
 function MonthView({ date, appts, loading, onPickDay }) {
   const { start, end } = getCalendarRange('month', date)
-
   const numberOfWeeks = Math.round((end - start) / 864e5 / 7)
   const calendarDays = Array.from({ length: numberOfWeeks * 7 }, (_, index) =>
     addDays(start, index),
   )
 
-  // Organize appointments by their calendar date
   const appointmentsByDay = useMemo(() => {
-    const groupedAppointments = new Map()
+    const grouped = new Map()
     appts.forEach((appointment) => {
       const dateKey = getDayKey(appointment.start)
-      const existingAppointments = groupedAppointments.get(dateKey) || []
-      groupedAppointments.set(
+      const existing = grouped.get(dateKey) || []
+      grouped.set(
         dateKey,
-        [...existingAppointments, appointment].sort((first, second) => first.start - second.start),
+        [...existing, appointment].sort((a, b) => a.start - b.start),
       )
     })
-    return groupedAppointments
+    return grouped
   }, [appts])
+
   return (
     <div className="grid7">
       {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((dayName) => (
@@ -324,20 +259,21 @@ function MonthView({ date, appts, loading, onPickDay }) {
 
 // Assigns overlapping appointments to separate columns
 function layoutAppointments(appointments) {
-  const sortedAppointments = [...appointments].sort((first, second) => first.start - second.start)
-  const positionedAppointments = []
-  let currentGroup = [],
-    currentGroupEnd = 0
+  const sorted = [...appointments].sort((a, b) => a.start - b.start)
+  const positioned = []
+  let currentGroup = []
+  let currentGroupEnd = 0
 
   // Finalizes a group and assigns its total column count
   const finalizeGroup = () => {
     const columnCount = Math.max(1, ...currentGroup.map((item) => item.column + 1))
-    currentGroup.forEach((item) => {
-      positionedAppointments.push({ ...item, columnCount })
-    })
+    for (const item of currentGroup) {
+      positioned.push({ ...item, columnCount })
+    }
     currentGroup = []
   }
-  sortedAppointments.forEach((appointment) => {
+
+  sorted.forEach((appointment) => {
     const startMinutes = getMinutesSinceMidnight(appointment.start)
     const endMinutes = startMinutes + appointment.minutes
 
@@ -350,25 +286,21 @@ function layoutAppointments(appointments) {
       .map((item) => item.column)
     let availableColumn = 0
     while (occupiedColumns.includes(availableColumn)) availableColumn++
-    currentGroup.push({
-      appointment,
-      startMinutes,
-      endMinutes,
-      column: availableColumn,
-    })
+    currentGroup.push({ appointment, startMinutes, endMinutes, column: availableColumn })
     currentGroupEnd = Math.max(currentGroupEnd, endMinutes)
   })
   finalizeGroup()
-  return positionedAppointments
+  return positioned
 }
 
 // Displays appointments along a vertical hourly timeline
 function TimeGrid({ days, appts, isDay }) {
-  const [currentTime, setCurrentTime] = useState(new Date())
+  const [currentTime, setCurrentTime] = useState(() => new Date())
   useEffect(() => {
-    const clockInterval = setInterval(() => setCurrentTime(new Date()), 60000)
+    const clockInterval = setInterval(() => setCurrentTime(new Date()), 60_000)
     return () => clearInterval(clockInterval)
   }, [])
+
   const visibleHours = Array.from(
     { length: DAY_END_HOUR - DAY_START_HOUR },
     (_, index) => DAY_START_HOUR + index,
@@ -378,10 +310,12 @@ function TimeGrid({ days, appts, isDay }) {
   const isCurrentTimeVisible =
     currentTimePosition >= 0 &&
     currentTimePosition <= (DAY_END_HOUR - DAY_START_HOUR) * PIXELS_PER_HOUR
+
   const scrollRef = useRef(null)
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 8 * PIXELS_PER_HOUR
   }, [])
+
   return (
     <div className="tg-scroll" ref={scrollRef}>
       <div
@@ -424,7 +358,7 @@ function TimeGrid({ days, appts, isDay }) {
                     className="ev"
                     style={{
                       top: (startMinutes - DAY_START_HOUR * 60) * PIXELS_PER_MIN,
-                      height: appointment.minutes * PIXELS_PER_MIN - 2,
+                      height: Math.max(20, appointment.minutes * PIXELS_PER_MIN - 2),
                       left: `${(column / columnCount) * 100}%`,
                       width: `calc(${100 / columnCount}% - 4px)`,
                       background: style.bg,
@@ -458,50 +392,297 @@ function TimeGrid({ days, appts, isDay }) {
   )
 }
 
+function NewMeetingModal({ defaultDate, googleConnected, onClose, onCreated }) {
+  const [clients, setClients] = useState([])
+  const [title, setTitle] = useState('')
+  const [clientId, setClientId] = useState('')
+  const [dateStr, setDateStr] = useState(() => toLocalDateInput(defaultDate))
+  const [timeStr, setTimeStr] = useState('10:00')
+  const [durationMinutes, setDurationMinutes] = useState(45)
+  const [meetingMode, setMeetingMode] = useState('video')
+  const [category, setCategory] = useState('')
+  const [agenda, setAgenda] = useState('')
+  const [createGoogleMeet, setCreateGoogleMeet] = useState(Boolean(googleConnected))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listClients({ limit: 200, signal: controller.signal })
+      .then(setClients)
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape' && !saving) onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose, saving])
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setError('')
+
+    const start = new Date(`${dateStr}T${timeStr}:00`)
+    if (Number.isNaN(start.getTime())) {
+      setError('Please enter a valid start date and time.')
+      return
+    }
+    const end = new Date(start.getTime() + Number(durationMinutes) * 60_000)
+
+    setSaving(true)
+    try {
+      await createMeeting({
+        title: title.trim(),
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+        client_id: clientId || null,
+        meeting_mode: meetingMode,
+        category: category || null,
+        agenda: agenda.trim() || null,
+        is_busy: true,
+        create_google_meet: meetingMode === 'video' && Boolean(googleConnected) && createGoogleMeet,
+      })
+      onCreated()
+      onClose()
+    } catch (err) {
+      if (err.status === 409) {
+        setError('This time slot overlaps with an existing meeting or booking.')
+      } else {
+        setError(err.message || 'Unable to create meeting.')
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <button
+        type="button"
+        aria-label="Close new meeting dialog"
+        disabled={saving}
+        onClick={onClose}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: 'transparent',
+          border: 'none',
+          padding: 0,
+          cursor: 'default',
+        }}
+      />
+      <form
+        className="calendar-meeting-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-meeting-title"
+        style={{ position: 'relative', zIndex: 1 }}
+        onSubmit={(e) => void handleSubmit(e)}
+      >
+        <div className="modal-heading">
+          <h2 id="new-meeting-title">New Meeting</h2>
+          <button type="button" onClick={onClose} disabled={saving} aria-label="Close">
+            ×
+          </button>
+        </div>
+
+        <label>
+          Title *
+          <input
+            type="text"
+            required
+            maxLength={200}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Portfolio Review"
+          />
+        </label>
+
+        <label>
+          Client (optional)
+          <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+            <option value="">No client assigned</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.display_name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="form-grid">
+          <label>
+            Date *
+            <input
+              type="date"
+              required
+              value={dateStr}
+              onChange={(e) => setDateStr(e.target.value)}
+            />
+          </label>
+          <label>
+            Start time *
+            <input
+              type="time"
+              required
+              value={timeStr}
+              onChange={(e) => setTimeStr(e.target.value)}
+            />
+          </label>
+          <label>
+            Duration (minutes)
+            <select
+              value={durationMinutes}
+              onChange={(e) => setDurationMinutes(Number(e.target.value))}
+            >
+              {[15, 30, 45, 60, 90].map((m) => (
+                <option key={m} value={m}>
+                  {m} min
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Mode
+            <select value={meetingMode} onChange={(e) => setMeetingMode(e.target.value)}>
+              {MEETING_MODES.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label>
+          Session Type
+          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">General</option>
+            {Object.entries(SESSION_TYPES).map(([key, st]) => (
+              <option key={key} value={key}>
+                {st.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Agenda
+          <textarea
+            maxLength={5000}
+            value={agenda}
+            onChange={(e) => setAgenda(e.target.value)}
+            placeholder="Discussion topics..."
+          />
+        </label>
+
+        {meetingMode === 'video' && googleConnected && (
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={createGoogleMeet}
+              onChange={(e) => setCreateGoogleMeet(e.target.checked)}
+            />
+            Generate Google Meet link &amp; calendar invite
+          </label>
+        )}
+
+        {error && <p role="alert">{error}</p>}
+
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={saving}>
+            {saving ? 'Scheduling...' : 'Create Meeting'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 // Main calendar page
 export default function Calendar() {
   const [view, setView] = useState('month')
-  const [selectedDate, setSelectedDate] = useState(() => new Date()) // single source of truth for all views
-  const [advisorId, setAdvisorId] = useState(USE_MOCK ? 1 : null)
-  useEffect(() => {
-    if (USE_MOCK) return
-    getCurrentAdvisor()
-      .then((advisor) => setAdvisorId(advisor.id))
-      .catch(() => setAdvisorId(null))
-  }, [])
-
+  const [selectedDate, setSelectedDate] = useState(() => new Date())
+  const [showNewMeeting, setShowNewMeeting] = useState(false)
   const [refreshTrigger, retry] = useRefreshTrigger()
-  const {
-    data: appointments,
-    loading,
-    error,
-  } = useAppointments(view, selectedDate, advisorId, refreshTrigger)
-  const { bookedThisMonth: monthlyBookingCount, upcoming } = useCalendarSummary(
-    advisorId,
-    refreshTrigger,
+  const { allAppointments, loading, error } = useMeetings(refreshTrigger)
+
+  const { start: rangeStart, end: rangeEnd } = useMemo(
+    () => getCalendarRange(view, selectedDate),
+    [view, selectedDate],
   )
-  const upcomingSessions = upcoming ?? []
+  const appointments = useMemo(
+    () => allAppointments.filter((appt) => appt.start < rangeEnd && appt.end > rangeStart),
+    [allAppointments, rangeStart, rangeEnd],
+  )
+
+  const { bookedThisMonth: monthlyBookingCount, upcoming: upcomingSessions } = useMemo(() => {
+    const now = new Date()
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+    const upcomingEnd = addDays(startOfDay(now), UPCOMING_WINDOW_DAYS + 1)
+    const sessions = allAppointments.filter((a) => a.kind === 'session')
+    return {
+      bookedThisMonth: sessions.filter((a) => a.start >= monthStart && a.start < nextMonthStart)
+        .length,
+      upcoming: sessions
+        .filter((a) => a.start >= now && a.start < upcomingEnd)
+        .sort((a, b) => a.start - b.start)
+        .slice(0, 4),
+    }
+  }, [allAppointments])
 
   // Calculate session statistics for the currently loaded range
 
   const sessionStats = useMemo(() => {
-    const sessions = appointments.filter((appointment) => appointment.kind === 'session')
+    const sessions = appointments.filter((a) => a.kind === 'session')
     return {
       count: sessions.length,
-      totalMinutes: sessions.reduce((total, appointment) => total + appointment.minutes, 0),
+      totalMinutes: sessions.reduce((total, a) => total + a.minutes, 0),
     }
   }, [appointments])
 
   // Check whether the Google Calendar account is connected
   const [googleStatus, setGoogleStatus] = useState(null)
   useEffect(() => {
-    calendarApi
-      .getGoogleStatus()
+    const controller = new AbortController()
+    getGoogleConnectionStatus({ signal: controller.signal })
       .then(setGoogleStatus)
       .catch(() => setGoogleStatus(null))
-  }, [])
+    return () => controller.abort()
+  }, [refreshTrigger])
+
   const needsGoogleReconnect =
-    error?.status === 401 || error?.status === 409 || (googleStatus && !googleStatus.connected)
+    error?.status === 409 || (googleStatus !== null && !googleStatus.connected)
+
+  const [bookingLinks, setBookingLinks] = useState([])
+  const [selectedToken, setSelectedToken] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    listMyBookingLinks({ signal: controller.signal })
+      .then((links) => {
+        setBookingLinks(links)
+        if (links.length > 0) {
+          setSelectedToken((prev) =>
+            links.some((l) => l.public_token === prev) ? prev : links[0].public_token,
+          )
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  const activeToken = selectedToken || bookingLinks[0]?.public_token || ''
+  const bookingUrl = activeToken
+    ? `${window.location.origin}/book-meeting/${encodeURIComponent(activeToken)}`
+    : ''
 
   const [copyStatus, setCopyStatus] = useState('idle')
   const copyResetTimer = useRef(null)
@@ -513,19 +694,16 @@ export default function Calendar() {
       clearTimeout(copyResetTimer.current)
       copyResetTimer.current = setTimeout(() => setCopyStatus('idle'), 2000)
     }
-    if (!navigator.clipboard?.writeText) {
+    if (!bookingUrl || !navigator.clipboard?.writeText) {
       showStatus('failed')
       return
     }
     navigator.clipboard
-      .writeText(BOOKING_URL)
+      .writeText(bookingUrl)
       .then(() => showStatus('copied'))
-      .catch((error) => {
-        console.error('Failed to copy booking link', error)
-        showStatus('failed')
-      })
+      .catch(() => showStatus('failed'))
   }
-  // Navigate between months, weeks, and individual days
+
   const navigateCalendar = (direction) =>
     setSelectedDate((currentDate) =>
       view === 'month'
@@ -533,7 +711,6 @@ export default function Calendar() {
         : addDays(currentDate, direction * (view === 'week' ? 7 : 1)),
     )
 
-  // Switch to the daily calendar when a date is selected
   const handleDaySelection = (date) => {
     setSelectedDate(date)
     setView('day')
@@ -547,14 +724,20 @@ export default function Calendar() {
           <p>Your meetings, educational sessions, and one public booking link for clients.</p>
         </div>
         <div className="actions">
-          <button type="button" className="btn" onClick={copyBookingLink} aria-live="polite">
+          <button
+            type="button"
+            className="btn"
+            onClick={copyBookingLink}
+            disabled={!bookingUrl}
+            aria-live="polite"
+          >
             {copyStatus === 'copied'
               ? 'Copied!'
               : copyStatus === 'failed'
                 ? "Couldn't copy"
                 : 'Copy booking link'}
           </button>
-          <button type="button" className="btn primary">
+          <button type="button" className="btn primary" onClick={() => setShowNewMeeting(true)}>
             + New meeting
           </button>
         </div>
@@ -562,15 +745,33 @@ export default function Calendar() {
 
       <div className="card link">
         <div>
-          <small>PUBLIC BOOKING LINK</small> <a href={BOOKING_URL}>orbit.ca/book-meeting</a>
+          <small>PUBLIC BOOKING LINK</small>{' '}
+          {bookingUrl ? (
+            <a href={bookingUrl}>{bookingUrl}</a>
+          ) : (
+            <span>No active booking link configured</span>
+          )}
+          {bookingLinks.length > 1 && (
+            <select
+              aria-label="Select booking link type"
+              value={activeToken}
+              onChange={(e) => setSelectedToken(e.target.value)}
+              style={{ marginLeft: 8 }}
+            >
+              {bookingLinks.map((link) => (
+                <option key={link.id} value={link.public_token}>
+                  {link.meeting_type_title} ({link.duration_minutes}m)
+                </option>
+              ))}
+            </select>
+          )}
           <p>
             Clients can book portfolio reviews, planning sessions, and quick check-ins directly.
           </p>
         </div>
         <span className="pill">
-          {' '}
-          {Object.keys(SESSION_TYPES).length} Session types{' '}
-          {monthlyBookingCount !== null && ` · ${monthlyBookingCount} Booked this month`}
+          {bookingLinks.length || Object.keys(SESSION_TYPES).length} Session types
+          {!loading && ` · ${monthlyBookingCount} Booked this month`}
         </span>
       </div>
 
@@ -579,7 +780,7 @@ export default function Calendar() {
           <button type="button" aria-label="Previous" onClick={() => navigateCalendar(-1)}>
             ‹
           </button>
-          {<h2>{getCalendarTitle(view, selectedDate)}</h2>}
+          <h2>{getCalendarTitle(view, selectedDate)}</h2>
           <button type="button" aria-label="Next" onClick={() => navigateCalendar(1)}>
             ›
           </button>
@@ -607,34 +808,30 @@ export default function Calendar() {
         <div className="card cal">
           {needsGoogleReconnect && (
             <div className="banner">
-              Connect Google Calendar to see your events.{' '}
+              Connect Google Calendar to generate Google Meet links and sync events.{' '}
               <button
                 type="button"
                 onClick={() => {
-                  window.location.href = calendarApi.connectUrl
+                  window.location.href = GOOGLE_AUTHORIZE_URL
                 }}
               >
                 Connect
               </button>
             </div>
           )}
-          {error && error.status !== 401 && error.status !== 409 && (
+          {error && error.status !== 409 && (
             <div className="banner">
-              Couldn't load appointments.{' '}
+              Couldn&apos;t load appointments.{' '}
               <button type="button" onClick={retry}>
                 Retry
               </button>
             </div>
-          )}{' '}
+          )}
           {view === 'day' && (
             <div className="day-head">
               <div className="day-title">
                 <div className="day-badge">
-                  <small>
-                    {formatDate(selectedDate, {
-                      weekday: 'short',
-                    }).toUpperCase()}
-                  </small>
+                  <small>{formatDate(selectedDate, { weekday: 'short' }).toUpperCase()}</small>
                   <b>{selectedDate.getDate()}</b>
                 </div>
                 <div>
@@ -684,12 +881,11 @@ export default function Calendar() {
             <h3>
               Upcoming{' '}
               <span className="pill">
-                {' '}
                 {upcomingSessions.length} {upcomingSessions.length === 1 ? 'SESSION' : 'SESSIONS'}
               </span>
             </h3>
-            {upcoming === null && <p className="muted">Loading...</p>}
-            {upcoming !== null && upcomingSessions.length === 0 && (
+            {loading && <p className="muted">Loading...</p>}
+            {!loading && upcomingSessions.length === 0 && (
               <p className="muted">Nothing scheduled.</p>
             )}
             {upcomingSessions.map((appointment) => {
@@ -705,11 +901,8 @@ export default function Calendar() {
                   </div>
                   <div>{appointment.client}</div>
                   <small style={{ color: style.fg }}>
-                    {formatDate(appointment.start, {
-                      weekday: 'short',
-                      day: 'numeric',
-                    })}{' '}
-                    · {formatTime(appointment.start)} · {appointment.minutes}m
+                    {formatDate(appointment.start, { weekday: 'short', day: 'numeric' })} ·{' '}
+                    {formatTime(appointment.start)} · {appointment.minutes}m
                   </small>
                   {appointment.meetUrl && (
                     <a
@@ -726,16 +919,14 @@ export default function Calendar() {
               )
             })}
           </div>
+
           <div className="card side">
             <h3>Session types</h3>
             {Object.values(SESSION_TYPES).map((sessionType) => (
               <div
                 key={sessionType.label}
                 className="st"
-                style={{
-                  background: sessionType.bg,
-                  borderColor: sessionType.bd,
-                }}
+                style={{ background: sessionType.bg, borderColor: sessionType.bd }}
               >
                 <div>
                   <b style={{ color: sessionType.fg }}>
@@ -751,6 +942,15 @@ export default function Calendar() {
           </div>
         </aside>
       </div>
+
+      {showNewMeeting && (
+        <NewMeetingModal
+          defaultDate={selectedDate}
+          googleConnected={Boolean(googleStatus?.connected)}
+          onClose={() => setShowNewMeeting(false)}
+          onCreated={retry}
+        />
+      )}
     </div>
   )
 }
