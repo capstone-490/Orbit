@@ -80,9 +80,27 @@ export const RISK_TOLERANCE_LABEL = Object.fromEntries(
 )
 
 export const GOAL_DURATIONS = [
-  { value: 'short_term', title: 'SHORT-TERM', formTitle: 'Short-term goals', years: '1–3 years', color: 'short' },
-  { value: 'medium_term', title: 'MID-RANGE', formTitle: 'Mid-range goals', years: '3–7 years', color: 'medium' },
-  { value: 'long_term', title: 'LONG-TERM', formTitle: 'Long-term goals', years: '7+ years', color: 'long' },
+  {
+    value: 'short_term',
+    title: 'SHORT-TERM',
+    formTitle: 'Short-term goals',
+    years: '1–3 years',
+    color: 'short',
+  },
+  {
+    value: 'medium_term',
+    title: 'MID-RANGE',
+    formTitle: 'Mid-range goals',
+    years: '3–7 years',
+    color: 'medium',
+  },
+  {
+    value: 'long_term',
+    title: 'LONG-TERM',
+    formTitle: 'Long-term goals',
+    years: '7+ years',
+    color: 'long',
+  },
 ]
 export const GOAL_DURATION_MAP = Object.fromEntries(GOAL_DURATIONS.map((g) => [g.value, g]))
 

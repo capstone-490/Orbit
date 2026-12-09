@@ -1,9 +1,9 @@
 // Substantial AI assistance used; verified with frontend tests and production build.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { createClient, listClients } from '../api/clients'
+import { upsertFinancialSummary } from '../api/financials'
 import ClientFormModal from '../components/client_profile/ClientFormModal'
-import { isValidPhoneNumber } from '../components/client_profile/clientProfileValidation'
-import { API_BASE_URL, withAuthCredentials } from '../services/AuthApi'
 import '../styles/Clients.css'
 
 function Clients() {
@@ -17,38 +17,37 @@ function Clients() {
   const [showAddClient, setShowAddClient] = useState(false)
 
   useEffect(() => {
-    let active = true
-    const fetchClients = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/clients`, withAuthCredentials())
-        if (!response.ok) throw new Error('Failed to load clients.')
-        const data = await response.json()
-        if (active) setClients(data)
-      } catch (error) {
-        if (active) setLoadError(error.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-    void fetchClients()
-    return () => {
-      active = false
-    }
+    const controller = new AbortController()
+
+    listClients({ limit: 200, signal: controller.signal })
+      .then((data) => {
+        setClients(data)
+        setLoadError('')
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return
+        setLoadError(error.message || 'Failed to load clients.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    return () => controller.abort()
   }, [])
 
   useEffect(() => {
-    if (!success) return
-
-    const timer = setTimeout(() => {
-      setSuccess('')
-    }, 3000)
-
+    if (!success) return undefined
+    const timer = setTimeout(() => setSuccess(''), 3000)
     return () => clearTimeout(timer)
   }, [success])
 
   const filteredClients = clients.filter((client) => {
     const term = search.trim().toLowerCase()
-    return client.name.toLowerCase().includes(term) || client.email.toLowerCase().includes(term)
+    if (!term) return true
+    return (
+      client.display_name.toLowerCase().includes(term) ||
+      (client.email ?? '').toLowerCase().includes(term)
+    )
   })
 
   const closeModal = () => {
@@ -57,64 +56,38 @@ function Clients() {
     setFormError('')
   }
 
-  const handleAddClient = async (formValues) => {
+  const handleAddClient = async ({ clientPayload, summaryPayload, hasSummaryChanges }) => {
     if (saving) return
     setFormError('')
     setSuccess('')
-
-    if (!isValidPhoneNumber(formValues.phone_number)) {
-      setFormError('Please enter a valid Canadian or US phone number.')
-      return
-    }
-
     setSaving(true)
 
-    const payload = {
-      name: formValues.name,
-      email: formValues.email,
-      phone_number: formValues.phone_number,
-      address: formValues.address || null,
-      date_of_birth: formValues.date_of_birth || null,
-      occupation: formValues.occupation || null,
-      timeline: formValues.timeline || null,
-      annual_income: formValues.annual_income ?? null,
-      risk_tolerance: formValues.risk_tolerance || null,
-      target_retirement_age: formValues.target_retirement_age ?? null,
-    }
-
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/clients`,
-        withAuthCredentials({
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        }),
-      )
-      if (!response.ok) {
-        const details = await response.json().catch(() => ({}))
-        throw new Error(
-          typeof details.detail === 'string'
-            ? details.detail
-            : 'Failed to add client. Please check the entered information.',
-        )
+      const created = await createClient(clientPayload)
+
+      let summaryWarning = ''
+      if (hasSummaryChanges) {
+        try {
+          await upsertFinancialSummary(created.id, summaryPayload)
+        } catch {
+          summaryWarning =
+            ' (financial summary could not be saved; edit the client profile to retry)'
+        }
       }
 
-      const created = await response.json()
-      // Re-fetch so the list always reflects the database.
       try {
-        const listResponse = await fetch(`${API_BASE_URL}/clients`, withAuthCredentials())
-        if (!listResponse.ok) throw new Error('Refresh failed')
-        setClients(await listResponse.json())
+        const updatedList = await listClients({ limit: 200 })
+        setClients(updatedList)
         setLoadError('')
       } catch {
+        setClients((current) => [created, ...current])
         setLoadError('Client saved, but the list could not be refreshed. Reload the page.')
       }
 
       setShowAddClient(false)
-      setSuccess(`Client saved successfully (ID: ${created.id}).`)
+      setSuccess(`Client "${created.display_name}" saved successfully.${summaryWarning}`)
     } catch (error) {
-      setFormError(error.message)
+      setFormError(error.message || 'Failed to add client. Please check the entered information.')
     } finally {
       setSaving(false)
     }
@@ -125,7 +98,6 @@ function Clients() {
       <div className="clients-header">
         <h1>Clients</h1>
 
-        {/* Add Client functionality */}
         <button
           type="button"
           className="add-client-button"
@@ -174,7 +146,7 @@ function Clients() {
             <div className="client-row" key={client.id}>
               <div className="client-info">
                 <div className="client-avatar">
-                  {client.name
+                  {client.display_name
                     .trim()
                     .split(/\s+/)
                     .map((part) => part[0])
@@ -184,8 +156,8 @@ function Clients() {
                 </div>
 
                 <div className="client-details">
-                  <h3>{client.name}</h3>
-                  <p>{client.email}</p>
+                  <h3>{client.display_name}</h3>
+                  <p>{client.email || 'No email on file'}</p>
                 </div>
               </div>
 
@@ -196,7 +168,7 @@ function Clients() {
               <Link
                 className="client-arrow"
                 to={`/clients/${client.id}`}
-                aria-label={`View ${client.name} information`}
+                aria-label={`View ${client.display_name} information`}
               >
                 <span aria-hidden="true">›</span>
               </Link>

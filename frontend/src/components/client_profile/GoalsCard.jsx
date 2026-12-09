@@ -11,31 +11,14 @@ import {
   FiTrendingUp,
   FiX,
 } from 'react-icons/fi'
+import { GOAL_DURATIONS } from '../../constants/enums'
 import '../../styles/GoalsCard.css'
 
-const HORIZONS = [
-  {
-    duration: 'Short-term',
-    title: 'SHORT-TERM',
-    years: '1–3 years',
-    icon: FiClock,
-    color: 'short',
-  },
-  {
-    duration: 'Medium-term',
-    title: 'MID-RANGE',
-    years: '3–7 years',
-    icon: FiRefreshCw,
-    color: 'medium',
-  },
-  {
-    duration: 'Long-term',
-    title: 'LONG-TERM',
-    years: '7+ years',
-    icon: FiTrendingUp,
-    color: 'long',
-  },
-]
+const HORIZON_ICONS = {
+  short_term: FiClock,
+  medium_term: FiRefreshCw,
+  long_term: FiTrendingUp,
+}
 
 function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDelete }) {
   const [deletingId, setDeletingId] = useState(null)
@@ -70,6 +53,7 @@ function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDe
     setGoalToDelete(null)
     setDeleteError('')
   }
+
   return (
     <section className="financial-goals-card">
       <div className="financial-goals-header">
@@ -99,17 +83,18 @@ function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDe
         <div className="goals-empty-state">
           <FiTarget className="goals-empty-icon" />
           <h4>No financial goals added yet</h4>
-          <p>Add financial goals to better understand your client's priorities and future plans.</p>
+          <p>
+            Add financial goals to better understand your client&apos;s priorities and future plans.
+          </p>
         </div>
       ) : (
         <div className="goals-horizons">
-          {HORIZONS.map((horizon) => {
-            const Icon = horizon.icon
-
-            const horizonGoals = goals.filter((goal) => goal.duration === horizon.duration)
+          {GOAL_DURATIONS.map((horizon) => {
+            const Icon = HORIZON_ICONS[horizon.value] ?? FiTarget
+            const horizonGoals = goals.filter((goal) => goal.duration === horizon.value)
 
             return (
-              <section className={`goals-horizon-panel ${horizon.color}`} key={horizon.duration}>
+              <section className={`goals-horizon-panel ${horizon.color}`} key={horizon.value}>
                 <div className="goals-horizon-heading">
                   <div className="goals-horizon-label">
                     <Icon />
@@ -124,7 +109,7 @@ function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDe
                   <div className="goals-list">
                     {horizonGoals.map((goal) => (
                       <div className="goals-goal-row" key={goal.id}>
-                        <IconCheck className="goals-goal-check" />
+                        <FiCheckCircle className="goals-goal-check" />
 
                         <span className="goals-goal-name">{goal.name}</span>
 
@@ -150,6 +135,7 @@ function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDe
           })}
         </div>
       )}
+
       {goalToDelete && (
         <div className="goal-delete-overlay">
           <div
@@ -179,7 +165,7 @@ function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDe
 
             <p id="goal-delete-description">
               Are you sure you want to delete <strong>{goalToDelete.name}</strong> from this
-              client's financial goals?
+              client&apos;s financial goals?
             </p>
 
             <p className="goal-delete-warning">This action cannot be undone.</p>
@@ -214,10 +200,6 @@ function GoalsCard({ goals = [], loading = false, error = '', onAddDetails, onDe
       )}
     </section>
   )
-}
-
-function IconCheck({ className }) {
-  return <FiCheckCircle className={className} />
 }
 
 export default GoalsCard

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { getClient, updateClient } from '../api/clients'
+import { getFinancialSummary, upsertFinancialSummary } from '../api/financials'
 import ClientDocuments from '../components/client_profile/ClientDocuments'
 import ClientFormModal from '../components/client_profile/ClientFormModal'
 import ClientMeetings from '../components/client_profile/ClientMeetings'
@@ -8,14 +10,23 @@ import ClientOverview from '../components/client_profile/ClientOverview'
 import ClientSnapshot from '../components/client_profile/ClientSnapshot'
 import ClientTask from '../components/client_profile/ClientTask'
 import ClientTimeline from '../components/client_profile/ClientTimeline'
-import { isValidPhoneNumber } from '../components/client_profile/clientProfileValidation'
-import { API_BASE_URL, withAuthCredentials } from '../services/AuthApi'
+import { isUuid } from '../constants/enums'
 import '../styles/Clients.css'
 
-function ClientInfo() {
-  const { clientId } = useParams()
+const TABS = [
+  { id: 'overview', label: 'Overview', component: ClientOverview },
+  { id: 'timeline', label: 'Timeline', component: ClientTimeline },
+  { id: 'financial-snapshot', label: 'Financial Snapshot', component: ClientSnapshot },
+  { id: 'tasks', label: 'Tasks', component: ClientTask },
+  { id: 'meetings', label: 'Meetings', component: ClientMeetings },
+  { id: 'notes', label: 'Notes', component: ClientNotes },
+  { id: 'documents', label: 'Documents', component: ClientDocuments },
+]
+
+function ClientInfoContent({ clientId }) {
   const [activeTab, setActiveTab] = useState('overview')
   const [client, setClient] = useState(null)
+  const [financialSummary, setFinancialSummary] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
@@ -23,41 +34,31 @@ function ClientInfo() {
   const [editing, setEditing] = useState(false)
   const [success, setSuccess] = useState('')
 
-  const tabs = [
-    { id: 'overview', label: 'Overview', component: ClientOverview },
-    { id: 'timeline', label: 'Timeline', component: ClientTimeline },
-    { id: 'financial-snapshot', label: 'Financial Snapshot', component: ClientSnapshot },
-    { id: 'tasks', label: 'Tasks', component: ClientTask },
-    { id: 'meetings', label: 'Meetings', component: ClientMeetings },
-    { id: 'notes', label: 'Notes', component: ClientNotes },
-    { id: 'documents', label: 'Documents', component: ClientDocuments },
-  ]
-
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
-    const fetchClient = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/clients/${clientId}`, withAuthCredentials())
-        if (!response.ok) {
-          throw new Error(
-            response.status === 404 ? 'Client not found.' : 'Unable to load client information.',
-          )
-        }
+    Promise.all([
+      getClient(clientId, { signal: controller.signal }),
+      getFinancialSummary(clientId, { signal: controller.signal }).catch(() => null),
+    ])
+      .then(([clientData, summaryData]) => {
+        setClient(clientData)
+        setFinancialSummary(summaryData)
+        setError('')
+      })
+      .catch((fetchError) => {
+        if (fetchError.name === 'AbortError') return
+        setError(
+          fetchError.status === 404
+            ? 'Client not found.'
+            : fetchError.message || 'Unable to load client information.',
+        )
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-        const data = await response.json()
-        if (active) setClient(data)
-      } catch (fetchError) {
-        if (active) setError(fetchError.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    void fetchClient()
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [clientId])
 
   const closeEditModal = () => {
@@ -66,57 +67,37 @@ function ClientInfo() {
     setFormError('')
   }
 
-  const handleUpdateClient = async (values) => {
+  const handleUpdateClient = async ({
+    clientPayload,
+    summaryPayload,
+    hasClientChanges,
+    hasSummaryChanges,
+  }) => {
     if (saving) return
     setFormError('')
     setSuccess('')
 
-    if (Object.keys(values).length === 0) {
+    if (!hasClientChanges && !hasSummaryChanges) {
       setFormError('Enter at least one profile change before saving.')
       return
     }
 
-    if (values.phone_number && !isValidPhoneNumber(values.phone_number)) {
-      setFormError('Please enter a valid Canadian or US phone number.')
-      return
-    }
-
-    const payload = { ...values }
-    if (payload.date_of_birth) {
-      const birthDate = new Date(`${payload.date_of_birth}T00:00:00`)
-      const today = new Date()
-      if (birthDate > today) {
-        setFormError('Date of birth cannot be in the future.')
-        return
-      }
-    }
-
     setSaving(true)
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/clients/${clientId}`,
-        withAuthCredentials({
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        }),
-      )
-
-      if (!response.ok) {
-        const details = await response.json().catch(() => ({}))
-        throw new Error(
-          typeof details.detail === 'string'
-            ? details.detail
-            : 'Unable to update client information.',
-        )
+      if (hasClientChanges) {
+        const updatedClient = await updateClient(clientId, clientPayload)
+        setClient((current) => ({ ...current, ...updatedClient }))
       }
 
-      const updatedClient = await response.json()
-      setClient((current) => ({ ...current, ...updatedClient }))
+      if (hasSummaryChanges) {
+        const updatedSummary = await upsertFinancialSummary(clientId, summaryPayload)
+        setFinancialSummary(updatedSummary)
+      }
+
       setEditing(false)
       setSuccess('Client profile updated successfully.')
     } catch (updateError) {
-      setFormError(updateError.message)
+      setFormError(updateError.message || 'Unable to update client information.')
     } finally {
       setSaving(false)
     }
@@ -130,20 +111,20 @@ function ClientInfo() {
     )
   }
 
-  if (error) {
+  if (error || !client) {
     return (
       <main className="client-info-page">
         <Link className="client-info-back" to="/clients">
-          Back to clients
+          ‹ Back to clients
         </Link>
         <p className="clients-error" role="alert">
-          {error}
+          {error || 'Client not found.'}
         </p>
       </main>
     )
   }
 
-  const initials = client.name
+  const initials = client.display_name
     .trim()
     .split(/\s+/)
     .map((part) => part[0])
@@ -151,7 +132,7 @@ function ClientInfo() {
     .join('')
     .toUpperCase()
 
-  const ActiveTab = tabs.find((tab) => tab.id === activeTab)?.component ?? ClientOverview
+  const ActiveTab = TABS.find((tab) => tab.id === activeTab)?.component ?? ClientOverview
 
   return (
     <main className="client-info-page">
@@ -171,7 +152,7 @@ function ClientInfo() {
           </div>
           <div>
             <p className="client-info-eyebrow">Client profile</p>
-            <h1 id="client-info-title">{client.name}</h1>
+            <h1 id="client-info-title">{client.display_name}</h1>
           </div>
           <button
             type="button"
@@ -187,7 +168,7 @@ function ClientInfo() {
         </div>
 
         <div className="client-profile-tabs" role="tablist" aria-label="Client profile sections">
-          {tabs.map(({ id, label }) => (
+          {TABS.map(({ id, label }) => (
             <button
               type="button"
               className="client-profile-tab"
@@ -199,19 +180,19 @@ function ClientInfo() {
               key={id}
               onClick={() => setActiveTab(id)}
               onKeyDown={(event) => {
-                const currentIndex = tabs.findIndex((tab) => tab.id === activeTab)
+                const currentIndex = TABS.findIndex((tab) => tab.id === activeTab)
                 let nextIndex
 
-                if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length
+                if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % TABS.length
                 else if (event.key === 'ArrowLeft')
-                  nextIndex = (currentIndex - 1 + tabs.length) % tabs.length
+                  nextIndex = (currentIndex - 1 + TABS.length) % TABS.length
                 else if (event.key === 'Home') nextIndex = 0
-                else if (event.key === 'End') nextIndex = tabs.length - 1
+                else if (event.key === 'End') nextIndex = TABS.length - 1
                 else return
 
                 event.preventDefault()
-                setActiveTab(tabs[nextIndex].id)
-                document.getElementById(`client-profile-tab-${tabs[nextIndex].id}`)?.focus()
+                setActiveTab(TABS[nextIndex].id)
+                document.getElementById(`client-profile-tab-${TABS[nextIndex].id}`)?.focus()
               }}
             >
               {label}
@@ -225,13 +206,20 @@ function ClientInfo() {
           role="tabpanel"
           aria-labelledby={`client-profile-tab-${activeTab}`}
         >
-          <ActiveTab client={client} clientId={client.id} />
+          <ActiveTab
+            client={client}
+            clientId={client.id}
+            financialSummary={financialSummary}
+            onClientUpdated={setClient}
+          />
         </div>
       </section>
+
       {editing && (
         <ClientFormModal
           mode="edit"
           client={client}
+          financialSummary={financialSummary}
           error={formError}
           onClose={closeEditModal}
           onSubmit={handleUpdateClient}
@@ -240,6 +228,25 @@ function ClientInfo() {
       )}
     </main>
   )
+}
+
+function ClientInfo() {
+  const { clientId } = useParams()
+
+  if (!isUuid(clientId)) {
+    return (
+      <main className="client-info-page">
+        <Link className="client-info-back" to="/clients">
+          ‹ Back to clients
+        </Link>
+        <p className="clients-error" role="alert">
+          Client not found.
+        </p>
+      </main>
+    )
+  }
+
+  return <ClientInfoContent key={clientId} clientId={clientId} />
 }
 
 export default ClientInfo
