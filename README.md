@@ -160,7 +160,21 @@ your background, we welcome you.
 - **Barrier Reduction:** We work to minimize technical and social barriers to entry. Whether you are fixing a typo, updating documentation, or refactoring code, your contributions are equally valued.
 - **Safe Environments:** We will not officially participate in, align with, or sponsor events unless they operate under and enforce a clear code of conduct.
 
-We recognize that we may not always get everything right, but we are committed to continuous learning, listening, and evolving our processes to ensure an equitable ecosystem.
+## Inclusion for Our Users  
+
+Orbit is used by financial advisors and by the clients who book meetings with them. These people differ in language, ability, financial knowledge and comfort with technology, and we want Orbit to work for them.
+
+## What we do today
+No account needed to book: clients can book a meeting without creating a login.
+Control stays with people: AI only suggests next steps, and the advisor decides what to do.
+Privacy for everyone: personal details are masked before anything is sent to an AI model.
+Accessibility basics: parts of our interface, such as the login tabs, use ARIA roles that help screen readers. 
+
+## What we plan to improve
+- French and English: offer the interface in both languages, since our users are in Quebec.  
+- Accessibility: check keyboard navigation, colour contrast, text size and screen reader labels against WCAG 2.1 AA.  
+- Plain language: explain financial terms simply on client-facing pages.  
+- Testing with varied users: include people with different levels of financial and technical experience in our usability tests.   
 
 ## Wiki table of contents
 
