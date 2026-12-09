@@ -1,98 +1,250 @@
 // 50% or more AI-generated code
 import { useEffect, useState } from 'react'
-import { getCurrentAdvisor } from '../../services/AuthApi'
-import { getClientMeetings, splitClientMeetings } from '../../services/MeetingApi'
+import { createMeeting, listMeetings, updateMeetingStatus } from '../../api/meetings'
+import { MEETING_MODE_LABEL, MEETING_MODES, MEETING_STATUSES } from '../../constants/enums'
 
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-})
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-
-const STATUS_LABELS = {
-  Completed: 'Completed',
-  Cancelled: 'Cancelled',
-  Scheduled: 'Not marked complete',
+function formatMeetingRange(startIso, durationMinutes) {
+  const start = new Date(startIso)
+  if (Number.isNaN(start.getTime())) return ''
+  return `${start.toLocaleString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })} (${durationMinutes} min)`
 }
 
-// "Wed, Dec 9, 2026 · 10:00 AM – 10:45 AM"
-function formatMeetingTime(meeting) {
-  const start = new Date(meeting.meeting_date)
-  const day = dateFormat.format(start)
-  if (!meeting.duration_minutes) return `${day} · ${timeFormat.format(start)}`
-  const end = new Date(start.getTime() + meeting.duration_minutes * 60000)
-  return `${day} · ${timeFormat.format(start)} – ${timeFormat.format(end)}`
-}
-
-function ClientMeetings({ clientId }) {
-  const [meetings, setMeetings] = useState(null)
+export default function ClientMeetings({ client, clientId }) {
+  const [meetings, setMeetings] = useState([])
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [busyIds, setBusyIds] = useState(() => new Set())
+
+  const [showForm, setShowForm] = useState(false)
+  const [title, setTitle] = useState('')
+  const [dateStr, setDateStr] = useState('')
+  const [timeStr, setTimeStr] = useState('10:00')
+  const [durationMinutes, setDurationMinutes] = useState(45)
+  const [meetingMode, setMeetingMode] = useState('video')
+  const [agenda, setAgenda] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
 
   useEffect(() => {
-    let active = true
-
-    getCurrentAdvisor()
-      .then((advisor) => getClientMeetings(advisor.id, Number(clientId)))
-      .then((rows) => active && setMeetings(rows))
-      .catch((loadError) => active && setError(loadError.message))
-
-    return () => {
-      active = false
-    }
+    const controller = new AbortController()
+    listMeetings({ client_id: clientId, limit: 100, signal: controller.signal })
+      .then((data) => {
+        setMeetings(data)
+        setError('')
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        setError(err.message || 'Unable to load client meetings.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
   }, [clientId])
 
-  if (error) {
-    return (
-      <p className="clients-error" role="alert">
-        {error}
-      </p>
-    )
-  }
-  if (meetings === null) return <p role="status">Loading meetings...</p>
+  const handleSchedule = async (event) => {
+    event.preventDefault()
+    setFormError('')
 
-  const { next, previous } = splitClientMeetings(meetings)
+    const start = new Date(`${dateStr}T${timeStr}:00`)
+    if (Number.isNaN(start.getTime())) {
+      setFormError('Please select a valid date and time.')
+      return
+    }
+    const end = new Date(start.getTime() + Number(durationMinutes) * 60_000)
+
+    setSaving(true)
+    try {
+      const created = await createMeeting({
+        title: title.trim() || `Consultation — ${client.display_name}`,
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+        client_id: clientId,
+        meeting_mode: meetingMode,
+        agenda: agenda.trim() || null,
+        is_busy: true,
+        create_google_meet: false,
+      })
+      setMeetings((prev) =>
+        [...prev, created].sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at)),
+      )
+      setTitle('')
+      setDateStr('')
+      setAgenda('')
+      setShowForm(false)
+    } catch (err) {
+      if (err.status === 409) {
+        setFormError('This slot conflicts with an existing meeting or booking.')
+      } else {
+        setFormError(err.message || 'Unable to schedule meeting.')
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleStatusChange = async (meetingId, nextStatus) => {
+    setBusyIds((prev) => new Set(prev).add(meetingId))
+    setError('')
+    try {
+      const updated = await updateMeetingStatus(meetingId, nextStatus)
+      setMeetings((prev) => prev.map((m) => (m.id === meetingId ? { ...m, ...updated } : m)))
+    } catch (err) {
+      setError(err.message || 'Unable to update meeting status.')
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev)
+        next.delete(meetingId)
+        return next
+      })
+    }
+  }
 
   return (
-    <div className="client-meetings">
-      <section aria-labelledby="client-next-meeting-heading">
-        <h2 id="client-next-meeting-heading">Next meeting</h2>
-        {next ? (
-          <div className="client-meetings-next">
-            <p className="client-meetings-time">{formatMeetingTime(next)}</p>
-            {next.meeting_uri && (
-              <a href={next.meeting_uri} target="_blank" rel="noopener noreferrer">
-                Join Google Meet
-              </a>
-            )}
-          </div>
-        ) : (
-          <p className="client-meetings-empty">No upcoming meeting scheduled.</p>
-        )}
-      </section>
+    <section aria-labelledby="client-meetings-heading">
+      <div className="client-section-header">
+        <h2 id="client-meetings-heading">Client Meetings</h2>
+        <button
+          type="button"
+          className="client-save-button"
+          onClick={() => {
+            setFormError('')
+            setShowForm((open) => !open)
+          }}
+        >
+          {showForm ? 'Cancel' : '+ Schedule Meeting'}
+        </button>
+      </div>
 
-      <section aria-labelledby="client-previous-meetings-heading">
-        <h2 id="client-previous-meetings-heading">Previous meetings</h2>
-        {previous.length === 0 ? (
-          <p className="client-meetings-empty">No previous meetings.</p>
-        ) : (
-          <ul className="client-meetings-list">
-            {previous.map((meeting) => (
-              <li key={meeting.id}>
-                <span>{formatMeetingTime(meeting)}</span>
-                <span
-                  className={`client-meetings-badge client-meetings-badge-${meeting.completion_status.toLowerCase()}`}
+      {showForm && (
+        <form className="client-inline-form" onSubmit={(e) => void handleSchedule(e)}>
+          <div className="client-form-grid">
+            <label className="client-form-full">
+              Title *
+              <input
+                type="text"
+                required
+                maxLength={200}
+                placeholder={`Consultation — ${client.display_name}`}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+            <label>
+              Date *
+              <input
+                type="date"
+                required
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+              />
+            </label>
+            <label>
+              Start Time *
+              <input
+                type="time"
+                required
+                value={timeStr}
+                onChange={(e) => setTimeStr(e.target.value)}
+              />
+            </label>
+            <label>
+              Duration
+              <select
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(Number(e.target.value))}
+              >
+                {[15, 30, 45, 60, 90].map((m) => (
+                  <option key={m} value={m}>
+                    {m} min
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Mode
+              <select value={meetingMode} onChange={(e) => setMeetingMode(e.target.value)}>
+                {MEETING_MODES.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="client-form-full">
+              Agenda
+              <textarea
+                maxLength={5000}
+                value={agenda}
+                onChange={(e) => setAgenda(e.target.value)}
+              />
+            </label>
+          </div>
+          {formError && (
+            <p className="clients-error" role="alert">
+              {formError}
+            </p>
+          )}
+          <button type="submit" className="client-save-button" disabled={saving}>
+            {saving ? 'Scheduling...' : 'Save Meeting'}
+          </button>
+        </form>
+      )}
+
+      {error && (
+        <p className="clients-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <p role="status">Loading meetings...</p>
+      ) : meetings.length === 0 ? (
+        <p className="client-profile-empty">No meetings scheduled for this client yet.</p>
+      ) : (
+        <ul className="client-sublist">
+          {meetings.map((meeting) => (
+            <li key={meeting.id} className="client-sublist-item">
+              <div>
+                <strong>{meeting.title}</strong>
+                <small>
+                  {formatMeetingRange(meeting.scheduled_at, meeting.duration_minutes)} ·{' '}
+                  {MEETING_MODE_LABEL[meeting.meeting_mode] ?? meeting.meeting_mode}
+                  {meeting.location_or_platform ? ` · ${meeting.location_or_platform}` : ''}
+                </small>
+                {meeting.agenda && <p>{meeting.agenda}</p>}
+                {meeting.meeting_url && (
+                  <a href={meeting.meeting_url} target="_blank" rel="noreferrer">
+                    Join Meeting
+                  </a>
+                )}
+              </div>
+
+              <div className="client-sublist-actions">
+                <select
+                  aria-label={`Status for ${meeting.title}`}
+                  value={meeting.completion_status}
+                  disabled={busyIds.has(meeting.id)}
+                  onChange={(e) => void handleStatusChange(meeting.id, e.target.value)}
                 >
-                  {STATUS_LABELS[meeting.completion_status] ?? meeting.completion_status}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
+                  {MEETING_STATUSES.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
-
-export default ClientMeetings

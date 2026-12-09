@@ -7,12 +7,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   createClientNote,
-  deleteClientNote,
-  getClientNoteHistory,
-  getClientNotes,
-  updateClientNote,
-} from '../../services/NotesApi'
-
+  deleteNote,
+  listClientNotes,
+  listNoteHistory,
+  updateNote,
+} from '../../api/notes'
 import '../../styles/ClientNotes.css'
 import ClientNoteCard from './ClientNoteCard'
 import ClientNoteDeleteDialog from './ClientNoteDeleteDialog'
@@ -36,42 +35,35 @@ function ClientNotesContent({ client, clientId }) {
   const [history, setHistory] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
-  const dialogRef = useRef(null)
-  const requestGenerationRef = useRef(0)
-  const historyDialogRef = useRef(null)
-  const historyRequestRef = useRef(0)
   const [noteToDelete, setNoteToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+
+  const dialogRef = useRef(null)
+  const historyDialogRef = useRef(null)
   const deleteDialogRef = useRef(null)
+  const requestGenerationRef = useRef(0)
+  const historyRequestRef = useRef(0)
 
   useEffect(() => {
-    let active = true
-
+    const controller = new AbortController()
     requestGenerationRef.current += 1
 
-    const fetchNotes = async () => {
-      try {
-        const data = await getClientNotes(clientId)
-
-        if (active) {
-          setNotes(data)
-        }
-      } catch (fetchError) {
-        if (active) {
-          setError(fetchError.message)
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
-      }
-    }
-
-    void fetchNotes()
+    listClientNotes(clientId, { limit: 100, signal: controller.signal })
+      .then((data) => {
+        setNotes(data)
+        setError('')
+      })
+      .catch((fetchError) => {
+        if (fetchError.name === 'AbortError') return
+        setError(fetchError.message || 'Unable to load client notes.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
     return () => {
-      active = false
+      controller.abort()
       requestGenerationRef.current += 1
     }
   }, [clientId])
@@ -83,6 +75,7 @@ function ClientNotesContent({ client, clientId }) {
     setFormError('')
     dialogRef.current?.showModal()
   }
+
   const openEditDialog = (note) => {
     setEditingNote(note)
     setTitle(note.title)
@@ -101,7 +94,6 @@ function ClientNotesContent({ client, clientId }) {
     if (!content.trim() || saving) return
 
     const requestGeneration = requestGenerationRef.current
-
     const payload = {
       title: title.trim() || 'Advisor Note',
       content: content.trim(),
@@ -112,12 +104,10 @@ function ClientNotesContent({ client, clientId }) {
 
     try {
       const savedNote = editingNote
-        ? await updateClientNote(clientId, editingNote.id, payload)
+        ? await updateNote(editingNote.id, payload)
         : await createClientNote(clientId, payload)
 
-      if (requestGeneration !== requestGenerationRef.current) {
-        return
-      }
+      if (requestGeneration !== requestGenerationRef.current) return
 
       if (editingNote) {
         setNotes((previousNotes) =>
@@ -130,7 +120,7 @@ function ClientNotesContent({ client, clientId }) {
       closeDialog()
     } catch (saveError) {
       if (requestGeneration === requestGenerationRef.current) {
-        setFormError(saveError.message)
+        setFormError(saveError.message || 'Unable to save note.')
       }
     } finally {
       if (requestGeneration === requestGenerationRef.current) {
@@ -155,14 +145,13 @@ function ClientNotesContent({ client, clientId }) {
     historyDialogRef.current?.showModal()
 
     try {
-      const data = await getClientNoteHistory(clientId, note.id)
-
+      const data = await listNoteHistory(note.id)
       if (isCurrentRequest()) {
         setHistory(data)
       }
     } catch (fetchError) {
       if (isCurrentRequest()) {
-        setHistoryError(fetchError.message)
+        setHistoryError(fetchError.message || 'Unable to load note history.')
       }
     } finally {
       if (isCurrentRequest()) {
@@ -198,18 +187,15 @@ function ClientNotesContent({ client, clientId }) {
     setDeleteError('')
 
     try {
-      await deleteClientNote(clientId, noteId)
+      await deleteNote(noteId)
 
-      if (requestGeneration !== requestGenerationRef.current) {
-        return
-      }
+      if (requestGeneration !== requestGenerationRef.current) return
 
       setNotes((previousNotes) => previousNotes.filter((note) => note.id !== noteId))
-
       closeDeleteDialog()
     } catch (deleteRequestError) {
       if (requestGeneration === requestGenerationRef.current) {
-        setDeleteError(deleteRequestError.message)
+        setDeleteError(deleteRequestError.message || 'Unable to delete note.')
       }
     } finally {
       if (requestGeneration === requestGenerationRef.current) {

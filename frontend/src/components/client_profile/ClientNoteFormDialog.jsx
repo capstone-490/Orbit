@@ -40,8 +40,8 @@ function ClientNoteFormDialog({
 
         <p>
           {editingNote
-            ? `Edit an existing note for ${client.name}.`
-            : `Add an advisor note for ${client.name}.`}
+            ? `Edit an existing note for ${client.display_name}.`
+            : `Add an advisor note for ${client.display_name}.`}
         </p>
 
         {formError && (
@@ -57,7 +57,7 @@ function ClientNoteFormDialog({
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
           placeholder="e.g. Meeting preparation"
-          maxLength={200}
+          maxLength={250}
           disabled={saving}
         />
 
@@ -69,12 +69,12 @@ function ClientNoteFormDialog({
           onChange={(event) => onContentChange(event.target.value)}
           placeholder="Write your note here..."
           rows={6}
-          maxLength={5000}
+          maxLength={20000}
           required
           disabled={saving}
         />
 
-        <span className="client-notes-character-count">{content.length}/5000</span>
+        <span className="client-notes-character-count">{content.length}/20000</span>
 
         <div className="client-notes-modal-actions">
           <button
