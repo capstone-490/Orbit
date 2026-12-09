@@ -2,7 +2,9 @@
 // AI was used to assist with component extraction and refactoring.
 
 function ClientNoteCard({ note, onEdit, onDelete, onViewHistory }) {
-  const isEdited = new Date(note.updated_at).getTime() > new Date(note.created_at).getTime()
+  const isEdited =
+    (note.version ?? 1) > 1 ||
+    new Date(note.updated_at).getTime() > new Date(note.created_at).getTime()
 
   return (
     <article className="client-note-card">
@@ -52,7 +54,7 @@ function ClientNoteCard({ note, onEdit, onDelete, onViewHistory }) {
 
       <div className="client-note-footer">
         <span className="client-note-author">
-          {note.author_type === 'Agent' ? 'AI-generated note' : 'Advisor note'}
+          {note.author_agent_id ? 'AI-generated note' : 'Advisor note'}
         </span>
 
         {isEdited && (

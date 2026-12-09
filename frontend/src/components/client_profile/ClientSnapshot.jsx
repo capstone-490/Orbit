@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { API_BASE_URL, withAuthCredentials } from '../../services/AuthApi'
+import {
+  createFinancialSnapshot,
+  finalizeFinancialSnapshot,
+  getLatestFinancialSnapshot,
+  replaceFinancialSnapshot,
+} from '../../api/financials'
 import { calculateSnapshotTotals, formatSnapshotAmount as formatAmount } from './snapshotTotals'
 
 const emptyExpense = () => ({
@@ -30,24 +35,42 @@ function ClientSnapshot({ client }) {
 }
 
 function ClientSnapshotForClient({ clientId }) {
+  const [snapshotMeta, setSnapshotMeta] = useState(null)
   const [expenses, setExpenses] = useState([])
   const [income, setIncome] = useState([])
   const [assets, setAssets] = useState([])
   const [debts, setDebts] = useState([])
+  const [dirty, setDirty] = useState(false)
+
   const totals = useMemo(
     () => calculateSnapshotTotals(expenses, income, assets, debts),
     [expenses, income, assets, debts],
   )
+
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [finalizing, setFinalizing] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const nextTemporaryId = useRef(0)
-  const activeRequest = useRef(null)
 
-  const applySnapshot = useCallback((snapshot) => {
+  const isFinalized = snapshotMeta?.status === 'finalized'
+  const isBusy = saving || finalizing
+
+  const applySnapshot = useCallback((detail) => {
+    if (!detail) {
+      setSnapshotMeta(null)
+      setExpenses([])
+      setIncome([])
+      setAssets([])
+      setDebts([])
+      setDirty(false)
+      return
+    }
+
+    setSnapshotMeta(detail.snapshot ?? null)
     setExpenses(
-      snapshot.expenses.map(({ id, description, amount, frequency }) => ({
+      (detail.expenses ?? []).map(({ id, description, amount, frequency }) => ({
         id,
         description,
         amount: String(amount),
@@ -55,7 +78,7 @@ function ClientSnapshotForClient({ clientId }) {
       })),
     )
     setIncome(
-      snapshot.income.map(({ id, description, amount, frequency }) => ({
+      (detail.incomes ?? []).map(({ id, description, amount, frequency }) => ({
         id,
         description,
         amount: String(amount),
@@ -63,84 +86,75 @@ function ClientSnapshotForClient({ clientId }) {
       })),
     )
     setAssets(
-      snapshot.assets.map(({ id, description, value }) => ({
+      (detail.assets ?? []).map(({ id, description, value }) => ({
         id,
         description,
         value: String(value),
       })),
     )
     setDebts(
-      snapshot.debts.map(({ id, description, balance, interest_rate }) => ({
+      (detail.debts ?? []).map(({ id, description, balance, interest_rate }) => ({
         id,
         description,
         balance: String(balance),
         interest_rate: String(interest_rate),
       })),
     )
+    setDirty(false)
   }, [])
 
   const addEntry = (setEntries, createEntry) => {
     const id = `new-${nextTemporaryId.current++}`
     setEntries((current) => [...current, { ...createEntry(), id }])
+    setDirty(true)
   }
 
   useEffect(() => {
-    let active = true
-    const requestScope = { active: true }
-    activeRequest.current = requestScope
+    const controller = new AbortController()
 
-    const fetchSnapshot = async () => {
-      try {
-        const response = await fetch(
-          `${API_BASE_URL}/clients/${clientId}/financial-snapshot`,
-          withAuthCredentials(),
-        )
-        if (!response.ok) throw new Error('Unable to load the financial snapshot.')
-        const snapshot = await response.json()
-        if (!active) return
-        applySnapshot(snapshot)
-      } catch (fetchError) {
-        if (active) setError(fetchError.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
+    getLatestFinancialSnapshot(clientId, { signal: controller.signal })
+      .then((detail) => {
+        applySnapshot(detail)
+        setError('')
+      })
+      .catch((fetchError) => {
+        if (fetchError.name === 'AbortError') return
+        setError(fetchError.message || 'Unable to load the financial snapshot.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-    void fetchSnapshot()
-    return () => {
-      active = false
-      requestScope.active = false
-    }
+    return () => controller.abort()
   }, [clientId, applySnapshot])
 
   const updateExpense = (id, field, value) => {
     setExpenses((current) =>
       current.map((expense) => (expense.id === id ? { ...expense, [field]: value } : expense)),
     )
+    setDirty(true)
   }
 
   const updateIncome = (id, field, value) => {
     setIncome((current) => current.map((inc) => (inc.id === id ? { ...inc, [field]: value } : inc)))
+    setDirty(true)
   }
 
   const updateAsset = (id, field, value) => {
     setAssets((current) =>
       current.map((asset) => (asset.id === id ? { ...asset, [field]: value } : asset)),
     )
+    setDirty(true)
   }
 
   const updateDebt = (id, field, value) => {
     setDebts((current) =>
       current.map((debt) => (debt.id === id ? { ...debt, [field]: value } : debt)),
     )
+    setDirty(true)
   }
 
-  const handleSave = async (event) => {
-    event.preventDefault()
-    setError('')
-    setSuccess('')
-
-    // Validate expenses
+  const validateEntries = () => {
     if (
       expenses.some(
         (expense) =>
@@ -149,11 +163,9 @@ function ClientSnapshotForClient({ clientId }) {
           Number(expense.amount) <= 0,
       )
     ) {
-      setError('Each expense needs a description and an amount greater than zero.')
-      return
+      return 'Each expense needs a description and an amount greater than zero.'
     }
 
-    // Validate income
     if (
       income.some(
         (inc) =>
@@ -162,11 +174,9 @@ function ClientSnapshotForClient({ clientId }) {
           Number(inc.amount) <= 0,
       )
     ) {
-      setError('Each income item needs a description and an amount greater than zero.')
-      return
+      return 'Each income item needs a description and an amount greater than zero.'
     }
 
-    // Validate assets
     if (
       assets.some(
         (asset) =>
@@ -175,11 +185,9 @@ function ClientSnapshotForClient({ clientId }) {
           Number(asset.value) <= 0,
       )
     ) {
-      setError('Each asset needs a description and a value greater than zero.')
-      return
+      return 'Each asset needs a description and a value greater than zero.'
     }
 
-    // Validate debts
     if (
       debts.some(
         (debt) =>
@@ -190,60 +198,99 @@ function ClientSnapshotForClient({ clientId }) {
           Number(debt.interest_rate) < 0,
       )
     ) {
-      setError(
-        'Each debt needs a description, balance greater than zero, and a non-negative interest rate.',
-      )
+      return 'Each debt needs a description, balance greater than zero, and a non-negative interest rate.'
+    }
+
+    return ''
+  }
+
+  const buildPayload = () => ({
+    expenses: expenses.map(({ description, amount, frequency }) => ({
+      description: description.trim(),
+      amount: Number(amount),
+      frequency,
+    })),
+    incomes: income.map(({ description, amount, frequency }) => ({
+      description: description.trim(),
+      amount: Number(amount),
+      frequency,
+    })),
+    assets: assets.map(({ description, value }) => ({
+      description: description.trim(),
+      value: Number(value),
+    })),
+    debts: debts.map(({ description, balance, interest_rate }) => ({
+      description: description.trim(),
+      balance: Number(balance),
+      interest_rate: Number(interest_rate),
+    })),
+  })
+
+  const handleSave = async (event) => {
+    event.preventDefault()
+    if (isFinalized || isBusy) return
+
+    setError('')
+    setSuccess('')
+
+    const validationError = validateEntries()
+    if (validationError) {
+      setError(validationError)
       return
     }
 
     setSaving(true)
-    const requestScope = activeRequest.current
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/clients/${clientId}/financial-snapshot`,
-        withAuthCredentials({
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            expenses: expenses.map(({ description, amount, frequency }) => ({
-              description: description.trim(),
-              amount: Number(amount),
-              frequency,
-            })),
-            income: income.map(({ description, amount, frequency }) => ({
-              description: description.trim(),
-              amount: Number(amount),
-              frequency,
-            })),
-            assets: assets.map(({ description, value }) => ({
-              description: description.trim(),
-              value: Number(value),
-            })),
-            debts: debts.map(({ description, balance, interest_rate }) => ({
-              description: description.trim(),
-              balance: Number(balance),
-              interest_rate: Number(interest_rate),
-            })),
-          }),
-        }),
-      )
-      if (!response.ok) {
-        const details = await response.json().catch(() => ({}))
-        throw new Error(
-          typeof details.detail === 'string'
-            ? details.detail
-            : 'Unable to save the financial snapshot.',
-        )
-      }
+      const payload = buildPayload()
+      const saved = snapshotMeta
+        ? await replaceFinancialSnapshot(clientId, snapshotMeta.id, payload)
+        : await createFinancialSnapshot(clientId, payload)
 
-      const snapshot = await response.json()
-      if (!requestScope?.active) return
-      applySnapshot(snapshot)
+      applySnapshot(saved)
       setSuccess('Financial snapshot saved.')
     } catch (saveError) {
-      if (requestScope?.active) setError(saveError.message)
+      setError(saveError.message || 'Unable to save the financial snapshot.')
     } finally {
-      if (requestScope?.active) setSaving(false)
+      setSaving(false)
+    }
+  }
+
+  const handleStartNewDraft = async () => {
+    if (isBusy) return
+    setError('')
+    setSuccess('')
+    setSaving(true)
+
+    try {
+      const draft = await createFinancialSnapshot(clientId, { clone_from_latest: true })
+      applySnapshot(draft)
+      setSuccess(`Started draft snapshot v${draft.snapshot.version_number}.`)
+    } catch (draftError) {
+      setError(draftError.message || 'Unable to start a new draft snapshot.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleFinalize = async () => {
+    if (!snapshotMeta || isFinalized || isBusy) return
+    if (dirty) {
+      setError('Save your changes before finalizing this snapshot.')
+      return
+    }
+
+    setError('')
+    setSuccess('')
+    setFinalizing(true)
+
+    try {
+      const finalized = await finalizeFinancialSnapshot(clientId, snapshotMeta.id)
+      applySnapshot(finalized)
+      setSuccess(`Snapshot v${finalized.snapshot.version_number} finalized.`)
+    } catch (finalizeError) {
+      setError(finalizeError.message || 'Unable to finalize the financial snapshot.')
+    } finally {
+      setFinalizing(false)
     }
   }
 
@@ -251,6 +298,25 @@ function ClientSnapshotForClient({ clientId }) {
 
   return (
     <section className="client-snapshot" aria-label="Financial snapshot">
+      {snapshotMeta && (
+        <div className="client-section-header">
+          <p role="status">
+            <strong>Snapshot v{snapshotMeta.version_number}</strong> · As of{' '}
+            {snapshotMeta.as_of_date} · {isFinalized ? 'Finalized (read-only)' : 'Draft'}
+          </p>
+          {isFinalized && (
+            <button
+              type="button"
+              className="client-save-button"
+              disabled={isBusy}
+              onClick={() => void handleStartNewDraft()}
+            >
+              {saving ? 'Creating draft...' : 'Start New Draft'}
+            </button>
+          )}
+        </div>
+      )}
+
       {error && (
         <p className="clients-error" role="alert">
           {error}
@@ -264,6 +330,7 @@ function ClientSnapshotForClient({ clientId }) {
 
       <form onSubmit={handleSave}>
         <p>Preview totals include valid positive amounts, including unsaved changes.</p>
+
         {/* Income Section */}
         <fieldset className="client-snapshot-section client-snapshot-income">
           <legend>Income Source</legend>
@@ -281,13 +348,16 @@ function ClientSnapshotForClient({ clientId }) {
               <strong>{formatAmount(totals.income.annual_total)}</strong>
             </div>
           </div>
-          <button
-            type="button"
-            className="client-save-button"
-            onClick={() => addEntry(setIncome, emptyIncome)}
-          >
-            Add income
-          </button>
+          {!isFinalized && (
+            <button
+              type="button"
+              className="client-save-button"
+              disabled={isBusy}
+              onClick={() => addEntry(setIncome, emptyIncome)}
+            >
+              Add income
+            </button>
+          )}
           {income.length === 0 ? (
             <p className="client-snapshot-empty">No income added yet.</p>
           ) : (
@@ -299,7 +369,8 @@ function ClientSnapshotForClient({ clientId }) {
                     <input
                       type="text"
                       aria-label="Income description"
-                      maxLength="120"
+                      maxLength={120}
+                      disabled={isFinalized || isBusy}
                       value={inc.description}
                       onChange={(event) => updateIncome(inc.id, 'description', event.target.value)}
                     />
@@ -311,6 +382,7 @@ function ClientSnapshotForClient({ clientId }) {
                       aria-label="Income amount"
                       min="0.01"
                       step="0.01"
+                      disabled={isFinalized || isBusy}
                       value={inc.amount}
                       onChange={(event) => updateIncome(inc.id, 'amount', event.target.value)}
                     />
@@ -319,6 +391,7 @@ function ClientSnapshotForClient({ clientId }) {
                     Frequency
                     <select
                       aria-label="Income frequency"
+                      disabled={isFinalized || isBusy}
                       value={inc.frequency}
                       onChange={(event) => updateIncome(inc.id, 'frequency', event.target.value)}
                     >
@@ -327,16 +400,20 @@ function ClientSnapshotForClient({ clientId }) {
                       <option value="annually">Annually</option>
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    className="client-snapshot-remove"
-                    aria-label={`Remove ${inc.description || 'income'}`}
-                    onClick={() =>
-                      setIncome((current) => current.filter((item) => item.id !== inc.id))
-                    }
-                  >
-                    Remove
-                  </button>
+                  {!isFinalized && (
+                    <button
+                      type="button"
+                      className="client-snapshot-remove"
+                      disabled={isBusy}
+                      aria-label={`Remove ${inc.description || 'income'}`}
+                      onClick={() => {
+                        setIncome((current) => current.filter((item) => item.id !== inc.id))
+                        setDirty(true)
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -360,13 +437,16 @@ function ClientSnapshotForClient({ clientId }) {
               <strong>{formatAmount(totals.expenses.annual_total)}</strong>
             </div>
           </div>
-          <button
-            type="button"
-            className="client-save-button"
-            onClick={() => addEntry(setExpenses, emptyExpense)}
-          >
-            Add expense
-          </button>
+          {!isFinalized && (
+            <button
+              type="button"
+              className="client-save-button"
+              disabled={isBusy}
+              onClick={() => addEntry(setExpenses, emptyExpense)}
+            >
+              Add expense
+            </button>
+          )}
           {expenses.length === 0 ? (
             <p className="client-snapshot-empty">No expenses added yet.</p>
           ) : (
@@ -378,7 +458,8 @@ function ClientSnapshotForClient({ clientId }) {
                     <input
                       type="text"
                       aria-label="Expense description"
-                      maxLength="120"
+                      maxLength={120}
+                      disabled={isFinalized || isBusy}
                       value={expense.description}
                       onChange={(event) =>
                         updateExpense(expense.id, 'description', event.target.value)
@@ -392,6 +473,7 @@ function ClientSnapshotForClient({ clientId }) {
                       aria-label="Expense amount"
                       min="0.01"
                       step="0.01"
+                      disabled={isFinalized || isBusy}
                       value={expense.amount}
                       onChange={(event) => updateExpense(expense.id, 'amount', event.target.value)}
                     />
@@ -400,6 +482,7 @@ function ClientSnapshotForClient({ clientId }) {
                     Frequency
                     <select
                       aria-label="Expense frequency"
+                      disabled={isFinalized || isBusy}
                       value={expense.frequency}
                       onChange={(event) =>
                         updateExpense(expense.id, 'frequency', event.target.value)
@@ -410,16 +493,20 @@ function ClientSnapshotForClient({ clientId }) {
                       <option value="annually">Annually</option>
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    className="client-snapshot-remove"
-                    aria-label={`Remove ${expense.description || 'expense'}`}
-                    onClick={() =>
-                      setExpenses((current) => current.filter((item) => item.id !== expense.id))
-                    }
-                  >
-                    Remove
-                  </button>
+                  {!isFinalized && (
+                    <button
+                      type="button"
+                      className="client-snapshot-remove"
+                      disabled={isBusy}
+                      aria-label={`Remove ${expense.description || 'expense'}`}
+                      onClick={() => {
+                        setExpenses((current) => current.filter((item) => item.id !== expense.id))
+                        setDirty(true)
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -435,13 +522,16 @@ function ClientSnapshotForClient({ clientId }) {
               <strong>{formatAmount(totals.assets.total)}</strong>
             </div>
           </div>
-          <button
-            type="button"
-            className="client-save-button"
-            onClick={() => addEntry(setAssets, emptyAsset)}
-          >
-            Add asset
-          </button>
+          {!isFinalized && (
+            <button
+              type="button"
+              className="client-save-button"
+              disabled={isBusy}
+              onClick={() => addEntry(setAssets, emptyAsset)}
+            >
+              Add asset
+            </button>
+          )}
           {assets.length === 0 ? (
             <p className="client-snapshot-empty">No assets added yet.</p>
           ) : (
@@ -453,7 +543,8 @@ function ClientSnapshotForClient({ clientId }) {
                     <input
                       type="text"
                       aria-label="Asset description"
-                      maxLength="120"
+                      maxLength={120}
+                      disabled={isFinalized || isBusy}
                       value={asset.description}
                       onChange={(event) => updateAsset(asset.id, 'description', event.target.value)}
                     />
@@ -465,20 +556,25 @@ function ClientSnapshotForClient({ clientId }) {
                       aria-label="Asset value"
                       min="0.01"
                       step="0.01"
+                      disabled={isFinalized || isBusy}
                       value={asset.value}
                       onChange={(event) => updateAsset(asset.id, 'value', event.target.value)}
                     />
                   </label>
-                  <button
-                    type="button"
-                    className="client-snapshot-remove"
-                    aria-label={`Remove ${asset.description || 'asset'}`}
-                    onClick={() =>
-                      setAssets((current) => current.filter((item) => item.id !== asset.id))
-                    }
-                  >
-                    Remove
-                  </button>
+                  {!isFinalized && (
+                    <button
+                      type="button"
+                      className="client-snapshot-remove"
+                      disabled={isBusy}
+                      aria-label={`Remove ${asset.description || 'asset'}`}
+                      onClick={() => {
+                        setAssets((current) => current.filter((item) => item.id !== asset.id))
+                        setDirty(true)
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -494,13 +590,16 @@ function ClientSnapshotForClient({ clientId }) {
               <strong>{formatAmount(totals.debts.total)}</strong>
             </div>
           </div>
-          <button
-            type="button"
-            className="client-save-button"
-            onClick={() => addEntry(setDebts, emptyDebt)}
-          >
-            Add debt
-          </button>
+          {!isFinalized && (
+            <button
+              type="button"
+              className="client-save-button"
+              disabled={isBusy}
+              onClick={() => addEntry(setDebts, emptyDebt)}
+            >
+              Add debt
+            </button>
+          )}
           {debts.length === 0 ? (
             <p className="client-snapshot-empty">No debts added yet.</p>
           ) : (
@@ -512,7 +611,8 @@ function ClientSnapshotForClient({ clientId }) {
                     <input
                       type="text"
                       aria-label="Debt description"
-                      maxLength="120"
+                      maxLength={120}
+                      disabled={isFinalized || isBusy}
                       value={debt.description}
                       onChange={(event) => updateDebt(debt.id, 'description', event.target.value)}
                     />
@@ -524,6 +624,7 @@ function ClientSnapshotForClient({ clientId }) {
                       aria-label="Debt balance"
                       min="0.01"
                       step="0.01"
+                      disabled={isFinalized || isBusy}
                       value={debt.balance}
                       onChange={(event) => updateDebt(debt.id, 'balance', event.target.value)}
                     />
@@ -535,20 +636,25 @@ function ClientSnapshotForClient({ clientId }) {
                       aria-label="Interest rate"
                       min="0"
                       step="0.01"
+                      disabled={isFinalized || isBusy}
                       value={debt.interest_rate}
                       onChange={(event) => updateDebt(debt.id, 'interest_rate', event.target.value)}
                     />
                   </label>
-                  <button
-                    type="button"
-                    className="client-snapshot-remove"
-                    aria-label={`Remove ${debt.description || 'debt'}`}
-                    onClick={() =>
-                      setDebts((current) => current.filter((item) => item.id !== debt.id))
-                    }
-                  >
-                    Remove
-                  </button>
+                  {!isFinalized && (
+                    <button
+                      type="button"
+                      className="client-snapshot-remove"
+                      disabled={isBusy}
+                      aria-label={`Remove ${debt.description || 'debt'}`}
+                      onClick={() => {
+                        setDebts((current) => current.filter((item) => item.id !== debt.id))
+                        setDirty(true)
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -589,11 +695,23 @@ function ClientSnapshotForClient({ clientId }) {
           </div>
         </fieldset>
 
-        <div className="client-modal-actions">
-          <button type="submit" className="client-save-button" disabled={saving}>
-            {saving ? 'Saving...' : 'Save snapshot'}
-          </button>
-        </div>
+        {!isFinalized && (
+          <div className="client-modal-actions">
+            {snapshotMeta && (
+              <button
+                type="button"
+                className="client-cancel-button"
+                disabled={isBusy}
+                onClick={() => void handleFinalize()}
+              >
+                {finalizing ? 'Finalizing...' : 'Finalize snapshot'}
+              </button>
+            )}
+            <button type="submit" className="client-save-button" disabled={isBusy}>
+              {saving ? 'Saving...' : 'Save snapshot'}
+            </button>
+          </div>
+        )}
       </form>
     </section>
   )

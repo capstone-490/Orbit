@@ -8,7 +8,7 @@ import ClientMeetings from '../components/client_profile/ClientMeetings'
 import ClientNotes from '../components/client_profile/ClientNotes'
 import ClientOverview from '../components/client_profile/ClientOverview'
 import ClientSnapshot from '../components/client_profile/ClientSnapshot'
-import ClientTask from '../components/client_profile/ClientTask'
+import ClientTasks from '../components/client_profile/ClientTasks'
 import ClientTimeline from '../components/client_profile/ClientTimeline'
 import { isUuid } from '../constants/enums'
 import '../styles/Clients.css'
@@ -17,7 +17,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', component: ClientOverview },
   { id: 'timeline', label: 'Timeline', component: ClientTimeline },
   { id: 'financial-snapshot', label: 'Financial Snapshot', component: ClientSnapshot },
-  { id: 'tasks', label: 'Tasks', component: ClientTask },
+  { id: 'tasks', label: 'Tasks', component: ClientTasks },
   { id: 'meetings', label: 'Meetings', component: ClientMeetings },
   { id: 'notes', label: 'Notes', component: ClientNotes },
   { id: 'documents', label: 'Documents', component: ClientDocuments },
