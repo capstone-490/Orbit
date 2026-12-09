@@ -1,10 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { updateTask } from '../../api/tasks'
 import DashboardTasks from '../../components/dashboard/DashboardTasks'
-import { API_BASE_URL } from '../../services/AuthApi'
+
+vi.mock('../../api/tasks', () => ({
+  updateTask: vi.fn(),
+}))
 
 const renderDashboardTasks = (props) =>
   render(
@@ -15,107 +19,98 @@ const renderDashboardTasks = (props) =>
 
 function StatefulDashboardTasks({ tasks }) {
   const [currentTasks, setCurrentTasks] = useState(tasks)
-
   const handleTaskUpdated = (updatedTask) => {
     setCurrentTasks((current) =>
       current.map((task) => (task.id === updatedTask.id ? { ...task, ...updatedTask } : task)),
     )
   }
-
   return <DashboardTasks priorityTasks={currentTasks} onTaskUpdated={handleTaskUpdated} />
 }
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
+  vi.clearAllMocks()
 })
 
 describe('DashboardTasks Component', () => {
   const mockTasks = [
     {
-      id: 1,
-      taskTitle: 'Follow up after Corporate Introduction',
-      clientName: 'Sarah Smith',
-      dueDate: '2026-10-16',
-      status: 'TO_DO',
+      id: 'task-1',
+      title: 'Follow up after Corporate Introduction',
+      client_display_name: 'Sarah Smith',
+      due_at: '2026-10-16T16:00:00Z',
+      task_status: 'todo',
+      version: 1,
     },
     {
-      id: 2,
-      taskTitle: 'Schedule Insurance Education (FC3)',
-      clientName: 'Elena Rostova',
-      dueDate: '2026-10-17',
-      status: 'TO_DO',
+      id: 'task-2',
+      title: 'Schedule Insurance Education (FC3)',
+      client_display_name: 'Elena Rostova',
+      due_at: '2026-10-17T16:00:00Z',
+      task_status: 'todo',
+      version: 1,
     },
     {
-      id: 3,
-      taskTitle: 'Prepare personalized financial plan',
-      clientName: 'Marcus Sterling',
-      dueDate: '2026-10-20',
-      status: 'TO_DO',
+      id: 'task-3',
+      title: 'Prepare personalized financial plan',
+      client_display_name: 'Marcus Sterling',
+      due_at: '2026-10-20T16:00:00Z',
+      task_status: 'todo',
+      version: 1,
     },
     {
-      id: 4,
-      taskTitle: 'Extra Task Beyond Limit',
-      clientName: 'David Vance',
-      dueDate: '2026-10-30',
-      status: 'TO_DO',
+      id: 'task-4',
+      title: 'Extra Task Beyond Limit',
+      client_display_name: 'David Vance',
+      due_at: '2026-10-30T16:00:00Z',
+      task_status: 'todo',
+      version: 1,
     },
   ]
 
   test('renders tasks limited by slice constraint and displays titles, clients, and formatted dates', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-16T12:00:00'))
-
     renderDashboardTasks({ priorityTasks: mockTasks })
 
-    // Verify first 3 tasks render
     expect(screen.getByText('Follow up after Corporate Introduction')).toBeInTheDocument()
     expect(screen.getByText('Sarah Smith')).toBeInTheDocument()
     expect(screen.getByText('TODAY')).toBeInTheDocument()
-
     expect(screen.getByText('Schedule Insurance Education (FC3)')).toBeInTheDocument()
     expect(screen.getByText('TOMORROW')).toBeInTheDocument()
-
     expect(screen.getByText('Prepare personalized financial plan')).toBeInTheDocument()
     expect(screen.getByText('OCT 20')).toBeInTheDocument()
-
-    // Verify the 4th task is excluded due to slice(0, 3)
     expect(screen.queryByText('Extra Task Beyond Limit')).not.toBeInTheDocument()
   })
 
   test('shows a message when a task has no assigned client', () => {
-    renderDashboardTasks({ priorityTasks: [{ ...mockTasks[0], clientName: null }] })
-
+    renderDashboardTasks({ priorityTasks: [{ ...mockTasks[0], client_display_name: null }] })
     expect(screen.getByText('No client assigned')).toBeInTheDocument()
   })
 
   test('displays the task workflow status', () => {
     renderDashboardTasks({
       priorityTasks: [
-        { ...mockTasks[0], status: 'TO_DO' },
-        { ...mockTasks[1], status: 'IN_PROGRESS' },
-        { ...mockTasks[2], status: 'IN_REVIEW' },
+        { ...mockTasks[0], task_status: 'todo' },
+        { ...mockTasks[1], task_status: 'in_progress' },
+        { ...mockTasks[2], task_status: 'in_review' },
       ],
     })
-
-    expect(screen.getByText('To do')).toBeInTheDocument()
-    expect(screen.getByText('In progress')).toBeInTheDocument()
-    expect(screen.getByText('In review')).toBeInTheDocument()
+    expect(screen.getByText('To Do')).toBeInTheDocument()
+    expect(screen.getByText('In Progress')).toBeInTheDocument()
+    expect(screen.getByText('In Review')).toBeInTheDocument()
   })
 
   test('flags past due incomplete tasks as overdue', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-16T12:00:00'))
-
     renderDashboardTasks({
       priorityTasks: [
-        { ...mockTasks[0], dueDate: '2026-10-15' },
-        { ...mockTasks[1], dueDate: '2026-10-17' },
+        { ...mockTasks[0], due_at: '2026-10-15T16:00:00Z' },
+        { ...mockTasks[1], due_at: '2026-10-17T16:00:00Z' },
       ],
     })
-
     expect(screen.getByText('OVERDUE · OCT 15')).toBeInTheDocument()
     expect(document.querySelector('.task-item.overdue')).toBeInTheDocument()
     expect(document.querySelectorAll('.task-item.overdue')).toHaveLength(1)
@@ -124,50 +119,41 @@ describe('DashboardTasks Component', () => {
   test('does not display completed past due tasks', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-16T12:00:00'))
-
     renderDashboardTasks({
-      priorityTasks: [{ ...mockTasks[0], dueDate: '2026-10-15', status: 'COMPLETED' }],
+      priorityTasks: [
+        { ...mockTasks[0], due_at: '2026-10-15T16:00:00Z', task_status: 'completed' },
+      ],
     })
-
-    expect(screen.queryByText(mockTasks[0].taskTitle)).not.toBeInTheDocument()
+    expect(screen.queryByText(mockTasks[0].title)).not.toBeInTheDocument()
     expect(document.querySelector('.task-item.overdue')).not.toBeInTheDocument()
   })
 
-  test('updates task completion through the API and notifies the parent', async () => {
-    const updatedTask = { ...mockTasks[0], status: 'COMPLETED' }
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => updatedTask,
-    })
-    vi.stubGlobal('fetch', fetchMock)
+  test('updates task completion through the v2 API with expected_version and notifies the parent', async () => {
+    const updatedTask = { ...mockTasks[0], task_status: 'completed', version: 2 }
+    updateTask.mockResolvedValue(updatedTask)
 
     render(
       <MemoryRouter>
         <StatefulDashboardTasks tasks={mockTasks} />
       </MemoryRouter>,
     )
+
     fireEvent.click(screen.getAllByRole('checkbox')[0])
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        `${API_BASE_URL}/advisors/tasks/1`,
-        expect.objectContaining({
-          method: 'PATCH',
-          credentials: 'include',
-          body: JSON.stringify({ status: 'COMPLETED' }),
-        }),
-      )
-      expect(screen.queryByText(mockTasks[0].taskTitle)).not.toBeInTheDocument()
-      expect(screen.getByText(mockTasks[3].taskTitle)).toBeInTheDocument()
+      expect(updateTask).toHaveBeenCalledWith('task-1', {
+        task_status: 'completed',
+        expected_version: 1,
+      })
+      expect(screen.queryByText(mockTasks[0].title)).not.toBeInTheDocument()
+      expect(screen.getByText(mockTasks[3].title)).toBeInTheDocument()
     })
   })
 
   test('shows an error and re-enables the checkbox if the update fails', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false })
-    vi.stubGlobal('fetch', fetchMock)
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-
+    updateTask.mockRejectedValue(new Error('Could not update task. Please try again.'))
     renderDashboardTasks({ priorityTasks: mockTasks })
+
     const checkbox = screen.getAllByRole('checkbox')[0]
     fireEvent.click(checkbox)
 
@@ -179,7 +165,6 @@ describe('DashboardTasks Component', () => {
 
   test('links to the Tasks page', () => {
     renderDashboardTasks({ priorityTasks: mockTasks })
-
     expect(screen.getByRole('link', { name: 'View All (4) Tasks' })).toHaveAttribute(
       'href',
       '/tasks',

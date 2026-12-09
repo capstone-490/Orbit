@@ -245,7 +245,7 @@ function Availability() {
                   disabled={key < today}
                   aria-label={`${key}: ${
                     hours.length
-                      ? hours.map(([s, e]) => `${formatHours(s)} to${formatHours(e)}`).join(', ')
+                      ? hours.map(([s, e]) => `${formatHours(s)} to ${formatHours(e)}`).join(', ')
                       : 'off'
                   }`}
                   onClick={() => setSelected(key)}

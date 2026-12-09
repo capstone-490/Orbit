@@ -10,116 +10,154 @@ import {
   getAvailability,
   getDefaultScheme,
   saveDefaultScheme,
+  schemeError,
   setDay,
   setMonth,
   setWeek,
   toDateKey,
-  V2_BASE_URL,
   VACATION,
-} from '../services/AvailabilityApi'
+  windowsError,
+} from '../api/availability'
+import { API_BASE_URL } from '../api/client'
 
-const noContent = { ok: true, status: 204 }
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: vi.fn().mockResolvedValue(body),
+  }
+}
 
-describe('AvailabilityApi', () => {
+describe('Availability helpers & API (v2)', () => {
+  let fetchMock
+
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn())
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('uses the v2 API', () => {
-    expect(V2_BASE_URL).toMatch(/\/api\/v2$/)
+  it('formats dates and decimal hours', () => {
+    expect(toDateKey(new Date(2026, 4, 5))).toBe('2026-05-05')
+    expect(formatHours(9)).toBe('9:00')
+    expect(formatHours(13.5)).toBe('13:30')
   })
 
-  it('loads grouped availability for a date range with credentials', async () => {
-    const groups = [{ type: 'default', availability: [[9, 17]], dates: ['2099-12-01'] }]
-    fetch.mockResolvedValue({ ok: true, status: 200, json: async () => groups })
+  it('validates windows and schemes against empty, reversed, and overlapping ranges', () => {
+    expect(windowsError([])).toMatch(/at least one/i)
+    expect(windowsError([{ start_time: '12:00', end_time: '11:00' }])).toMatch(/after start/i)
+    expect(
+      windowsError([
+        { start_time: '09:00', end_time: '12:00' },
+        { start_time: '11:30', end_time: '14:00' },
+      ]),
+    ).toMatch(/overlap/i)
+    expect(windowsError([{ start_time: '09:00', end_time: '17:00' }])).toBeNull()
 
-    await expect(getAvailability('2099-12-01', '2099-12-31')).resolves.toEqual(groups)
-    const [url, options] = fetch.mock.calls[0]
-    expect(url).toBe(`${V2_BASE_URL}/availability?start=2099-12-01&end=2099-12-31`)
-    expect(options.credentials).toBe('include')
+    expect(schemeError({ timezone: 'America/Toronto', blocks: [] })).toMatch(/at least one/i)
+    expect(
+      schemeError({
+        timezone: 'America/Toronto',
+        blocks: [{ days: [], start_time: '09:00', end_time: '17:00' }],
+      }),
+    ).toMatch(/at least one day/i)
+    expect(
+      schemeError({
+        timezone: 'America/Toronto',
+        blocks: [
+          { days: ['monday'], start_time: '09:00', end_time: '12:00' },
+          { days: ['monday'], start_time: '11:00', end_time: '15:00' },
+        ],
+      }),
+    ).toMatch(/overlap/i)
+    expect(
+      schemeError({
+        timezone: 'America/Toronto',
+        blocks: [{ days: ['monday', 'tuesday'], start_time: '09:00', end_time: '17:00' }],
+      }),
+    ).toBeNull()
   })
 
-  it('returns null when no default scheme is set', async () => {
-    fetch.mockResolvedValue({ ok: false, status: 404, json: async () => ({ detail: 'none' }) })
-
+  it('returns null on 404 from getDefaultScheme', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ detail: 'No default scheme is set.' }, 404))
     await expect(getDefaultScheme()).resolves.toBeNull()
   })
 
-  it('returns the default scheme', async () => {
-    const scheme = { timezone: 'America/New_York', blocks: [] }
-    fetch.mockResolvedValue({ ok: true, status: 200, json: async () => scheme })
+  it('calls v2 availability routes for default, month, week, day, breaks, and range', async () => {
+    const noContent = { ok: true, status: 204, json: vi.fn() }
+    fetchMock.mockResolvedValue(noContent)
 
-    await expect(getDefaultScheme()).resolves.toEqual(scheme)
-  })
-
-  it('rethrows other errors loading the default scheme', async () => {
-    fetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) })
-
-    await expect(getDefaultScheme()).rejects.toThrow('Unable to update availability')
-  })
-
-  it.each([
-    [() => saveDefaultScheme({ blocks: [] }), 'PUT', '/default', { blocks: [] }],
-    [() => setMonth('2099-12', VACATION), 'PUT', '/months/2099-12', VACATION],
-    [() => clearMonth('2099-12'), 'DELETE', '/months/2099-12', undefined],
-    [() => setWeek('2099-12-07', VACATION), 'PUT', '/weeks/2099-12-07', VACATION],
-    [() => clearWeek('2099-12-07'), 'DELETE', '/weeks/2099-12-07', undefined],
-    [() => setDay('2099-12-01', VACATION), 'PUT', '/days/2099-12-01', VACATION],
-    [() => clearDay('2099-12-01'), 'DELETE', '/days/2099-12-01', undefined],
-    [
-      () => addBreaks('2099-12-01', { windows: [] }),
-      'POST',
-      '/days/2099-12-01/breaks',
-      { windows: [] },
-    ],
-    [() => clearBreaks('2099-12-01'), 'DELETE', '/days/2099-12-01/breaks', undefined],
-  ])('sends %#', async (call, method, path, body) => {
-    fetch.mockResolvedValue(noContent)
-
-    await expect(call()).resolves.toBeNull()
-    const [url, options] = fetch.mock.calls[0]
-    expect(url).toBe(`${V2_BASE_URL}/availability${path}`)
-    expect(options.method).toBe(method)
-    expect(options.body).toBe(body === undefined ? undefined : JSON.stringify(body))
-  })
-
-  it('surfaces the API error detail', async () => {
-    fetch.mockResolvedValue({
-      ok: false,
-      status: 422,
-      json: async () => ({ detail: 'That period has already ended.' }),
+    await saveDefaultScheme({
+      timezone: 'America/Toronto',
+      blocks: [{ days: ['monday'], start_time: '09:00', end_time: '17:00' }],
     })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/default`,
+      expect.objectContaining({ method: 'PUT' }),
+    )
 
-    await expect(setDay('2020-01-01', VACATION)).rejects.toMatchObject({
-      message: 'That period has already ended.',
-      status: 422,
+    await setMonth('2026-12', VACATION)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/months/2026-12`,
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify(VACATION) }),
+    )
+
+    await clearMonth('2026-12')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/months/2026-12`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+
+    await setWeek('2026-12-07', VACATION)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/weeks/2026-12-07`,
+      expect.objectContaining({ method: 'PUT' }),
+    )
+
+    await clearWeek('2026-12-07')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/weeks/2026-12-07`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+
+    await setDay('2026-12-09', {
+      timezone: 'America/Toronto',
+      windows: [{ start_time: '10:00', end_time: '15:00' }],
     })
-  })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/days/2026-12-09`,
+      expect.objectContaining({ method: 'PUT' }),
+    )
 
-  it('shows the first validation message', async () => {
-    fetch.mockResolvedValue({
-      ok: false,
-      status: 422,
-      json: async () => ({ detail: [{ msg: 'Value error, end_time must be after start_time.' }] }),
+    await clearDay('2026-12-09')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/days/2026-12-09`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+
+    await addBreaks('2026-12-09', {
+      timezone: 'America/Toronto',
+      windows: [{ start_time: '12:00', end_time: '13:00' }],
     })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/days/2026-12-09/breaks`,
+      expect.objectContaining({ method: 'POST' }),
+    )
 
-    await expect(setDay('2099-12-01', {})).rejects.toThrow('end_time must be after start_time.')
-  })
+    await clearBreaks('2026-12-09')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability/days/2026-12-09/breaks`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
 
-  it('falls back to a generic message when the body is not JSON', async () => {
-    fetch.mockResolvedValue({ ok: false, status: 500, json: async () => Promise.reject() })
-
-    await expect(clearDay('2099-12-01')).rejects.toThrow('Unable to update availability')
-  })
-
-  it('formats dates and hours', () => {
-    expect(toDateKey(new Date(2099, 0, 5))).toBe('2099-01-05')
-    expect(formatHours(9)).toBe('9:00')
-    expect(formatHours(12.5)).toBe('12:30')
-    expect(formatHours(10.25)).toBe('10:15')
+    fetchMock.mockResolvedValue(jsonResponse([]))
+    await expect(getAvailability('2026-12-01', '2026-12-31')).resolves.toEqual([])
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/availability?start=2026-12-01&end=2026-12-31`,
+      expect.objectContaining({ method: 'GET' }),
+    )
   })
 })

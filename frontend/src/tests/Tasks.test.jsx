@@ -1,15 +1,31 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '@testing-library/jest-dom/vitest'
+import { listClients } from '../api/clients'
+import { createTask, listTasks, updateTask } from '../api/tasks'
 import TasksPage, { TasksList } from '../pages/Tasks'
 
-vi.mock('../services/AuthApi', () => ({
-  API_BASE_URL: 'http://127.0.0.1:8001/api/v1',
-  getCurrentAdvisor: vi.fn().mockResolvedValue({ id: 5 }),
+vi.mock('../api/clients', () => ({
+  listClients: vi.fn(),
+}))
+vi.mock('../api/tasks', () => ({
+  listTasks: vi.fn(),
+  createTask: vi.fn(),
+  updateTask: vi.fn(),
 }))
 
-afterEach(() => {
-  vi.unstubAllGlobals()
+const CLIENT_1 = '0195a1b2-c3d4-7e5f-8a9b-000000000001'
+const CLIENT_2 = '0195a1b2-c3d4-7e5f-8a9b-000000000002'
+const TASK_1 = '0195a1b2-c3d4-7e5f-8a9b-100000000001'
+const TASK_2 = '0195a1b2-c3d4-7e5f-8a9b-100000000002'
+
+beforeEach(() => {
   vi.clearAllMocks()
+})
+
+afterEach(() => {
+  cleanup()
 })
 
 describe('TasksList', () => {
@@ -18,18 +34,20 @@ describe('TasksList', () => {
       <TasksList
         tasks={[
           {
-            id: 1,
-            taskTitle: 'Call client',
-            clientName: 'Sarah Smith',
-            dueDate: '2026-11-12',
-            status: 'TO_DO',
+            id: TASK_1,
+            title: 'Call client',
+            client_display_name: 'Sarah Smith',
+            due_at: '2026-11-12T17:00:00Z',
+            task_status: 'todo',
+            version: 1,
           },
           {
-            id: 2,
-            taskTitle: 'Prepare review',
-            clientName: null,
-            dueDate: null,
-            status: 'COMPLETED',
+            id: TASK_2,
+            title: 'Prepare review',
+            client_display_name: null,
+            due_at: null,
+            task_status: 'completed',
+            version: 1,
           },
         ]}
         isLoading={false}
@@ -41,15 +59,15 @@ describe('TasksList', () => {
     expect(screen.getByText('Sarah Smith')).toBeInTheDocument()
     expect(screen.getByText('Prepare review')).toBeInTheDocument()
     expect(screen.getByText('No client assigned')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'To do' })).toContainElement(
+    expect(screen.getByRole('region', { name: 'To Do' })).toContainElement(
       screen.getByText('Call client'),
     )
     expect(screen.getByRole('region', { name: 'Completed' })).toContainElement(
       screen.getByText('Prepare review'),
     )
-    expect(screen.getByRole('combobox', { name: 'Move Call client to' })).toHaveValue('TO_DO')
+    expect(screen.getByRole('combobox', { name: 'Move Call client to' })).toHaveValue('todo')
     expect(screen.getByRole('combobox', { name: 'Move Prepare review to' })).toHaveValue(
-      'COMPLETED',
+      'completed',
     )
   })
 
@@ -57,8 +75,18 @@ describe('TasksList', () => {
     render(
       <TasksList
         tasks={[
-          { id: 1, taskTitle: 'Call client', clientName: 'Sarah Smith', status: 'TO_DO' },
-          { id: 2, taskTitle: 'Prepare review', clientName: 'Alex Jones', status: 'TO_DO' },
+          {
+            id: TASK_1,
+            title: 'Call client',
+            client_display_name: 'Sarah Smith',
+            task_status: 'todo',
+          },
+          {
+            id: TASK_2,
+            title: 'Prepare review',
+            client_display_name: 'Alex Jones',
+            task_status: 'todo',
+          },
         ]}
         isLoading={false}
         error=""
@@ -77,23 +105,23 @@ describe('TasksList', () => {
     render(
       <TasksList
         clients={[
-          { id: 1, name: 'Sarah Smith' },
-          { id: 2, name: 'Alex Jones' },
+          { id: CLIENT_1, display_name: 'Sarah Smith' },
+          { id: CLIENT_2, display_name: 'Alex Jones' },
         ]}
         tasks={[
           {
-            id: 1,
-            clientId: 1,
-            taskTitle: 'Call Sarah',
-            clientName: 'Sarah Smith',
-            status: 'TO_DO',
+            id: TASK_1,
+            client_id: CLIENT_1,
+            title: 'Call Sarah',
+            client_display_name: 'Sarah Smith',
+            task_status: 'todo',
           },
           {
-            id: 2,
-            clientId: 2,
-            taskTitle: 'Review Alex',
-            clientName: 'Alex Jones',
-            status: 'TO_DO',
+            id: TASK_2,
+            client_id: CLIENT_2,
+            title: 'Review Alex',
+            client_display_name: 'Alex Jones',
+            task_status: 'todo',
           },
         ]}
         isLoading={false}
@@ -104,7 +132,7 @@ describe('TasksList', () => {
     const clientFilter = screen.getByRole('combobox', { name: 'Filter tasks by client' })
     expect(clientFilter.querySelectorAll('option')).toHaveLength(3)
 
-    fireEvent.change(clientFilter, { target: { value: '2' } })
+    fireEvent.change(clientFilter, { target: { value: CLIENT_2 } })
 
     expect(screen.getByText('Review Alex')).toBeInTheDocument()
     expect(screen.queryByText('Call Sarah')).not.toBeInTheDocument()
@@ -113,6 +141,13 @@ describe('TasksList', () => {
 
   it('moves a task to another column when the card is dropped there', () => {
     const onStatusChange = vi.fn()
+    const task = {
+      id: TASK_1,
+      title: 'Call client',
+      client_display_name: 'Sarah Smith',
+      task_status: 'todo',
+      version: 1,
+    }
     const dataTransfer = {
       effectAllowed: '',
       dropEffect: '',
@@ -125,107 +160,68 @@ describe('TasksList', () => {
       },
     }
 
-    render(
-      <TasksList
-        tasks={[{ id: 1, taskTitle: 'Call client', clientName: 'Sarah Smith', status: 'TO_DO' }]}
-        isLoading={false}
-        error=""
-        onStatusChange={onStatusChange}
-      />,
-    )
+    render(<TasksList tasks={[task]} isLoading={false} error="" onStatusChange={onStatusChange} />)
 
     const card = screen.getByText('Call client').closest('.tasks-card')
-    const inProgressColumn = screen.getByRole('region', { name: 'In progress' })
-
+    const inProgressColumn = screen.getByRole('region', { name: 'In Progress' })
     fireEvent.dragStart(card, { dataTransfer })
     fireEvent.dragOver(inProgressColumn, { dataTransfer })
     fireEvent.drop(inProgressColumn, { dataTransfer })
 
-    expect(onStatusChange).toHaveBeenCalledWith(1, 'IN_PROGRESS')
+    expect(onStatusChange).toHaveBeenCalledWith(task, 'in_progress')
   })
 })
 
 describe('TasksPage', () => {
   it('creates a task and shows it on the board', async () => {
-    const fetchMock = vi.fn((url, options) => {
-      if (options?.method === 'POST') {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({
-            id: 2,
-            taskTitle: 'Call Sarah',
-            dueDate: '2026-11-20',
-            clientId: 7,
-            clientName: 'Sarah Smith',
-            status: 'TO_DO',
-          }),
-        })
-      }
-
-      return Promise.resolve({
-        ok: true,
-        json: async () =>
-          url.endsWith('/clients')
-            ? [{ id: 7, name: 'Sarah Smith' }]
-            : [{ id: 1, taskTitle: 'Review portfolio', status: 'TO_DO' }],
-      })
+    listTasks.mockResolvedValue([
+      { id: TASK_1, title: 'Review portfolio', task_status: 'todo', version: 1 },
+    ])
+    listClients.mockResolvedValue([{ id: CLIENT_1, display_name: 'Sarah Smith' }])
+    createTask.mockResolvedValue({
+      id: TASK_2,
+      title: 'Call Sarah',
+      due_at: '2026-11-20T17:00:00.000Z',
+      client_id: CLIENT_1,
+      client_display_name: 'Sarah Smith',
+      task_status: 'todo',
+      priority: 'medium',
+      version: 1,
     })
-    vi.stubGlobal('fetch', fetchMock)
 
     render(<TasksPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a new task' }))
 
-    fireEvent.change(screen.getByLabelText('Task title'), {
-      target: { value: 'Call Sarah' },
-    })
-    fireEvent.change(screen.getByLabelText('Due date'), {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a new task' }))
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Call Sarah' } })
+    fireEvent.change(screen.getByLabelText('Due date (optional)'), {
       target: { value: '2026-11-20' },
     })
-    fireEvent.change(screen.getByLabelText('Client (optional)'), {
-      target: { value: '7' },
-    })
+    fireEvent.change(screen.getByLabelText('Client (optional)'), { target: { value: CLIENT_1 } })
     fireEvent.click(screen.getByRole('button', { name: 'Add Task', exact: true }))
 
     expect(await screen.findByText('Call Sarah')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://127.0.0.1:8001/api/v1/advisors/5/tasks',
+    expect(createTask).toHaveBeenCalledWith(
       expect.objectContaining({
-        method: 'POST',
-        credentials: 'include',
-        body: JSON.stringify({
-          taskTitle: 'Call Sarah',
-          dueDate: '2026-11-20',
-          clientId: 7,
-        }),
+        title: 'Call Sarah',
+        task_type: 'general',
+        priority: 'medium',
+        client_id: CLIENT_1,
+        task_status: 'todo',
+        due_at: expect.any(String),
       }),
     )
   })
 
   it('keeps the task form open and shows an API error', async () => {
-    const fetchMock = vi.fn((url, options) =>
-      Promise.resolve(
-        options?.method === 'POST'
-          ? {
-              ok: false,
-              json: async () => ({ detail: 'Unable to save task.' }),
-            }
-          : {
-              ok: true,
-              json: async () => (url.endsWith('/clients') ? [] : []),
-            },
-      ),
-    )
-    vi.stubGlobal('fetch', fetchMock)
+    listTasks.mockResolvedValue([])
+    listClients.mockResolvedValue([])
+    createTask.mockRejectedValue(new Error('Unable to save task.'))
 
     render(<TasksPage />)
+
     fireEvent.click(await screen.findByRole('button', { name: 'Add a new task' }))
-    fireEvent.change(screen.getByLabelText('Task title'), {
-      target: { value: 'Call Sarah' },
-    })
-    fireEvent.change(screen.getByLabelText('Due date'), {
-      target: { value: '2026-11-20' },
-    })
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Call Sarah' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add Task', exact: true }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to save task.')
@@ -233,45 +229,36 @@ describe('TasksPage', () => {
   })
 
   it('loads the full advisor task list and passes it to TasksList', async () => {
-    const tasks = [
+    listTasks.mockResolvedValue([
       {
-        id: 1,
-        clientId: 7,
-        taskTitle: 'Review portfolio',
-        clientName: 'Sarah Smith',
-        status: 'TO_DO',
+        id: TASK_1,
+        client_id: CLIENT_1,
+        title: 'Review portfolio',
+        client_display_name: 'Sarah Smith',
+        task_status: 'todo',
+        version: 1,
       },
-    ]
-    const clients = [{ id: 7, name: 'Sarah Smith' }]
-    const fetchMock = vi.fn((url) =>
-      Promise.resolve({
-        ok: true,
-        json: async () => (url.endsWith('/tasks') ? tasks : clients),
-      }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
+    ])
+    listClients.mockResolvedValue([{ id: CLIENT_1, display_name: 'Sarah Smith' }])
 
     render(<TasksPage />)
 
     expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:8001/api/v1/advisors/5/tasks', {
-      credentials: 'include',
+    expect(listTasks).toHaveBeenCalledWith({
+      task_type: 'general',
+      limit: 200,
+      signal: expect.any(AbortSignal),
     })
-    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:8001/api/v1/advisors/5/clients', {
-      credentials: 'include',
+    expect(listClients).toHaveBeenCalledWith({
+      limit: 200,
+      signal: expect.any(AbortSignal),
     })
     expect(screen.getByRole('option', { name: 'Sarah Smith' })).toBeInTheDocument()
   })
 
   it('reports a task-loading error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url) =>
-        Promise.resolve(
-          url.endsWith('/tasks') ? { ok: false } : { ok: true, json: async () => [] },
-        ),
-      ),
-    )
+    listTasks.mockRejectedValue(new Error('Unable to load tasks. Please try again.'))
+    listClients.mockResolvedValue([])
 
     render(<TasksPage />)
 
@@ -280,39 +267,26 @@ describe('TasksPage', () => {
     )
   })
 
-  it('persists a changed task status', async () => {
-    const tasks = [{ id: 1, taskTitle: 'Review portfolio', status: 'TO_DO' }]
-    const fetchMock = vi.fn((url, options) => {
-      if (options?.method === 'PATCH') {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({ id: 1, status: 'IN_REVIEW' }),
-        })
-      }
-
-      return Promise.resolve({
-        ok: true,
-        json: async () => (url.endsWith('/tasks') ? tasks : []),
-      })
-    })
-    vi.stubGlobal('fetch', fetchMock)
+  it('persists a changed task status with optimistic locking version', async () => {
+    listTasks.mockResolvedValue([
+      { id: TASK_1, title: 'Review portfolio', task_status: 'todo', version: 3 },
+    ])
+    listClients.mockResolvedValue([])
+    updateTask.mockResolvedValue({ id: TASK_1, task_status: 'in_review', version: 4 })
 
     render(<TasksPage />)
+
     const status = await screen.findByRole('combobox', { name: 'Move Review portfolio to' })
-    fireEvent.change(status, { target: { value: 'IN_REVIEW' } })
+    fireEvent.change(status, { target: { value: 'in_review' } })
 
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'Move Review portfolio to' })).toHaveValue(
-        'IN_REVIEW',
+        'in_review',
       )
     })
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      'http://127.0.0.1:8001/api/v1/advisors/tasks/1',
-      expect.objectContaining({
-        method: 'PATCH',
-        credentials: 'include',
-        body: JSON.stringify({ status: 'IN_REVIEW' }),
-      }),
-    )
+    expect(updateTask).toHaveBeenCalledWith(TASK_1, {
+      task_status: 'in_review',
+      expected_version: 3,
+    })
   })
 })

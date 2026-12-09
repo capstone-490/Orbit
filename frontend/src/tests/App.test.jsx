@@ -4,12 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import App from '../App'
 
-// Bypass feature flag loading and always render V1.
 vi.mock('../context/FeatureFlagsContext', () => ({
   FeatureFlagsProvider: ({ children }) => children,
-}))
-vi.mock('../components/FlaggedView', () => ({
-  FlaggedView: ({ v1: Component }) => <Component />,
 }))
 vi.mock('../components/DevFeatureFlagBar', () => ({
   default: () => null,
@@ -55,7 +51,7 @@ describe('App routes', () => {
   it('renders the book a meeting page', async () => {
     window.history.pushState({}, '', '/book-meeting')
     render(<App />)
-    expect(await screen.findByRole('heading', { name: /welcome to orbit/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /orbit scheduling/i })).toBeInTheDocument()
   })
 
   it('renders the dashboard page', async () => {

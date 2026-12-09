@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DevFeatureFlagBar from '../components/DevFeatureFlagBar'
 import { useFeatureFlags } from '../context/useFeatureFlags'
 
@@ -25,15 +25,24 @@ describe('DevFeatureFlagBar', () => {
     vi.clearAllMocks()
   })
 
-  it.each([
-    [false, 'Flags (v1)'],
-    [true, 'Flags (v2)'],
-  ])('renders collapsed button with %s -> %s', (v2Enabled, label) => {
-    mockFlags({ serverFlags: { use_v2_workspace: v2Enabled } })
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('renders nothing when no flags are configured', () => {
+    mockFlags()
+
+    const { container } = render(<DevFeatureFlagBar />)
+
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('renders collapsed button with the total flag count', () => {
+    mockFlags({ serverFlags: { ai_copilot: true, beta_ui: false } })
 
     render(<DevFeatureFlagBar />)
 
-    expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Flags (2)' })).toBeInTheDocument()
     expect(screen.queryByText('Dev Flags')).not.toBeInTheDocument()
   })
 
@@ -43,14 +52,12 @@ describe('DevFeatureFlagBar', () => {
     })
 
     render(<DevFeatureFlagBar />)
-    fireEvent.click(screen.getByRole('button', { name: 'Flags (v1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Flags (2)' }))
 
     expect(screen.getByText('Dev Flags')).toBeInTheDocument()
 
-    const labels = screen
-      .getAllByText(/alpha_flag|use_v2_workspace|zeta_flag/)
-      .map((el) => el.textContent.trim())
-    expect(labels).toEqual(['alpha_flag', 'use_v2_workspace', 'zeta_flag'])
+    const labels = screen.getAllByText(/alpha_flag|zeta_flag/).map((el) => el.textContent.trim())
+    expect(labels).toEqual(['alpha_flag', 'zeta_flag'])
 
     fireEvent.click(screen.getByRole('button', { name: '✕' }))
     expect(screen.queryByText('Dev Flags')).not.toBeInTheDocument()
@@ -62,11 +69,9 @@ describe('DevFeatureFlagBar', () => {
     })
 
     render(<DevFeatureFlagBar />)
-    fireEvent.click(screen.getByRole('button', { name: 'Flags (v1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Flags (1)' }))
 
-    const offButtons = screen.getAllByRole('button', { name: 'OFF' })
-    // alpha/beta comes before use_v2_workspace
-    fireEvent.click(offButtons[0])
+    fireEvent.click(screen.getByRole('button', { name: 'OFF' }))
 
     expect(setDevOverride).toHaveBeenCalledWith('beta_feature', true)
   })
@@ -78,7 +83,7 @@ describe('DevFeatureFlagBar', () => {
     })
 
     render(<DevFeatureFlagBar />)
-    fireEvent.click(screen.getByRole('button', { name: 'Flags (v1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Flags (1)' }))
 
     expect(screen.getByText('alpha_flag (local)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ON' })).toBeInTheDocument()

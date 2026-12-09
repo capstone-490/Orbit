@@ -2,10 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logoutAdvisor } from '../api/auth'
 import Navbar from '../components/dashboard/Navbar'
-import { logoutAdvisor } from '../services/AuthApi'
 
-vi.mock('../services/AuthApi', () => ({
+vi.mock('../api/auth', () => ({
   logoutAdvisor: vi.fn(),
 }))
 

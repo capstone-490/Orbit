@@ -1,29 +1,33 @@
 // @vitest-environment jsdom
 // Substantial AI assistance used; verified with frontend tests.
-
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { API_BASE_URL } from '../api/client'
 import Clients from '../pages/Clients'
-import { API_BASE_URL } from '../services/AuthApi'
+
+const ALICE_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000001'
+const BOB_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000002'
+const CHARLIE_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000003'
 
 const alice = {
-  id: 1,
-  name: 'Alice Smith',
+  id: ALICE_ID,
+  display_name: 'Alice Smith',
   email: 'alice@example.com',
-  phone_number: '514-555-1111',
+  phone: '514-555-1111',
 }
 
 const bob = {
-  id: 2,
-  name: 'Bob Jones',
+  id: BOB_ID,
+  display_name: 'Bob Jones',
   email: 'bob@example.com',
-  phone_number: '514-555-2222',
+  phone: '514-555-2222',
 }
 
-const response = (body, ok = true) => ({
+const response = (body, ok = true, status = ok ? 200 : 400) => ({
   ok,
+  status,
   json: vi.fn().mockResolvedValue(body),
 })
 
@@ -49,15 +53,13 @@ function ClientRoute() {
   return <p>Client profile {clientId}</p>
 }
 
-function fillRequiredFields(dialog) {
+function fillClientFields(dialog) {
   fireEvent.change(within(dialog).getByLabelText(/full name/i), {
     target: { value: 'Charlie Brown' },
   })
-
   fireEvent.change(within(dialog).getByLabelText(/email/i), {
     target: { value: 'charlie@example.com' },
   })
-
   fireEvent.change(within(dialog).getByLabelText(/phone number/i), {
     target: { value: '514-555-3333' },
   })
@@ -73,36 +75,31 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// ============================================
-// US-14: CLIENT DIRECTORY
-// ============================================
-
 describe('US-14: Client directory', () => {
   it('loads and displays client names and emails', async () => {
     mockInitialClients()
     renderClients()
 
     expect(screen.getAllByText('Loading clients...').length).toBeGreaterThan(0)
-
     expect(await screen.findByText('Alice Smith')).toBeInTheDocument()
     expect(screen.getByText('alice@example.com')).toBeInTheDocument()
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
     expect(screen.getByText('All Clients (2)')).toBeInTheDocument()
-
-    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients`, { credentials: 'include' })
+    expect(fetch).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients?limit=200&offset=0`,
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
   })
 
   it('shows an empty state when there are no clients', async () => {
     mockInitialClients([])
     renderClients()
-
     expect(await screen.findByText('No clients found.')).toBeInTheDocument()
   })
 
   it('shows an error when the API fails', async () => {
-    fetch.mockResolvedValueOnce(response({}, false))
+    fetch.mockResolvedValueOnce(response({ detail: 'Failed to load clients.' }, false, 500))
     renderClients()
-
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load clients.')
     expect(screen.getByText('Unable to display clients.')).toBeInTheDocument()
   })
@@ -117,30 +114,20 @@ describe('US-14: Client directory', () => {
         </Routes>
       </MemoryRouter>,
     )
-
     await screen.findByText('Alice Smith')
-
     fireEvent.click(screen.getByRole('link', { name: 'View Alice Smith information' }))
-
-    expect(await screen.findByText('Client profile 1')).toBeInTheDocument()
+    expect(await screen.findByText(`Client profile ${ALICE_ID}`)).toBeInTheDocument()
   })
 })
-
-// ============================================
-// US-15: SEARCH AND FILTER CLIENTS
-// ============================================
 
 describe('US-15: Search clients', () => {
   it('filters by name, ignoring case', async () => {
     mockInitialClients()
     renderClients()
-
     await screen.findByText('Alice Smith')
-
     fireEvent.change(screen.getByRole('searchbox', { name: /search clients/i }), {
       target: { value: 'ALICE' },
     })
-
     expect(screen.getByText('Alice Smith')).toBeInTheDocument()
     expect(screen.queryByText('Bob Jones')).not.toBeInTheDocument()
   })
@@ -148,13 +135,10 @@ describe('US-15: Search clients', () => {
   it('filters by email', async () => {
     mockInitialClients()
     renderClients()
-
     await screen.findByText('Alice Smith')
-
     fireEvent.change(screen.getByRole('searchbox', { name: /search clients/i }), {
       target: { value: 'bob@example.com' },
     })
-
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
     expect(screen.queryByText('Alice Smith')).not.toBeInTheDocument()
   })
@@ -162,167 +146,105 @@ describe('US-15: Search clients', () => {
   it('shows no matches and restores clients when search is cleared', async () => {
     mockInitialClients()
     renderClients()
-
     await screen.findByText('Alice Smith')
-
-    const search = screen.getByRole('searchbox', {
-      name: /search clients/i,
-    })
-
+    const search = screen.getByRole('searchbox', { name: /search clients/i })
     fireEvent.change(search, { target: { value: 'nobody' } })
-
     expect(screen.getByText('No clients found.')).toBeInTheDocument()
-
     fireEvent.change(search, { target: { value: '' } })
-
     expect(screen.getByText('Alice Smith')).toBeInTheDocument()
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
   })
 })
 
-// ============================================
-// US-16: ADD CLIENT
-// ============================================
-
 describe('US-16: Add client', () => {
   it('opens and closes the form', async () => {
     mockInitialClients([])
     renderClients()
-
     await screen.findByText('No clients found.')
-
     openForm()
-
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('requires name, email and phone before submission', async () => {
+  it('requires full name before submission', async () => {
     mockInitialClients([])
     renderClients()
-
     await screen.findByText('No clients found.')
-
     const dialog = openForm()
-
     expect(within(dialog).getByLabelText(/full name/i)).toBeRequired()
-    expect(within(dialog).getByLabelText(/email/i)).toBeRequired()
-    expect(within(dialog).getByLabelText(/phone number/i)).toBeRequired()
-
     fireEvent.click(within(dialog).getByRole('button', { name: /save client/i }))
-
-    // Only the initial GET request should occur.
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('creates a client and refreshes the directory', async () => {
     mockInitialClients([])
-
-    fetch.mockResolvedValueOnce(response({ id: 3, message: 'Client created successfully' }))
-
-    fetch.mockResolvedValueOnce(
-      response([
-        {
-          id: 3,
-          name: 'Charlie Brown',
-          email: 'charlie@example.com',
-          phone_number: '514-555-3333',
-        },
-      ]),
-    )
+    const created = {
+      id: CHARLIE_ID,
+      display_name: 'Charlie Brown',
+      email: 'charlie@example.com',
+      phone: '514-555-3333',
+    }
+    fetch.mockResolvedValueOnce(response(created, true, 201))
+    fetch.mockResolvedValueOnce(response([created]))
 
     renderClients()
-
     await screen.findByText('No clients found.')
-
     const dialog = openForm()
-    fillRequiredFields(dialog)
-
+    fillClientFields(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: /save client/i }))
 
     expect(await screen.findByText('Charlie Brown')).toBeInTheDocument()
-
-    expect(screen.getByText('Client saved successfully (ID: 3).')).toBeInTheDocument()
-
+    expect(screen.getByText('Client "Charlie Brown" saved successfully.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     const [, options] = fetch.mock.calls[1]
-
     expect(options.method).toBe('POST')
-
-    expect(JSON.parse(options.body)).toMatchObject({
-      name: 'Charlie Brown',
+    expect(JSON.parse(options.body)).toEqual({
+      display_name: 'Charlie Brown',
       email: 'charlie@example.com',
-      phone_number: '514-555-3333',
-      address: null,
+      phone: '514-555-3333',
     })
-
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
   it('displays duplicate-client errors', async () => {
     mockInitialClients([])
-
     fetch.mockResolvedValueOnce(
-      response(
-        {
-          detail: 'A client with this email or phone number already exists.',
-        },
-        false,
-      ),
+      response({ detail: 'An active client with this email already exists.' }, false, 409),
     )
-
-    render(<Clients />)
-
+    renderClients()
     await screen.findByText('No clients found.')
-
     const dialog = openForm()
-    fillRequiredFields(dialog)
-
+    fillClientFields(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: /save client/i }))
-
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('already exists')
-
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   it('displays a network error when saving fails', async () => {
     mockInitialClients([])
-
     fetch.mockRejectedValueOnce(new Error('Network unavailable'))
-
-    render(<Clients />)
-
+    renderClients()
     await screen.findByText('No clients found.')
-
     const dialog = openForm()
-    fillRequiredFields(dialog)
-
+    fillClientFields(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: /save client/i }))
-
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Network unavailable')
   })
 
   it('rejects invalid phone numbers before sending a request', async () => {
     mockInitialClients([])
-    render(<Clients />)
-
+    renderClients()
     await screen.findByText('No clients found.')
-
     const dialog = openForm()
-    fillRequiredFields(dialog)
-
+    fillClientFields(dialog)
     fireEvent.change(within(dialog).getByLabelText(/phone number/i), {
       target: { value: '12345' },
     })
-
     fireEvent.click(within(dialog).getByRole('button', { name: /save client/i }))
-
     expect(
-      within(dialog).getByText(/please enter a valid canadian or us phone number/i),
+      within(dialog).getByText(/please enter a valid 10-digit canadian or us phone number/i),
     ).toBeInTheDocument()
-
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

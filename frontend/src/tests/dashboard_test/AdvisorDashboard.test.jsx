@@ -1,22 +1,23 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
-import { fireEvent } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { listClients } from '../../api/clients'
+import { listMeetings, rescheduleMeeting } from '../../api/meetings'
+import { listTasks } from '../../api/tasks'
 import AdvisorDashboard from '../../pages/AdvisorDashboard'
-import { API_BASE_URL, getCurrentAdvisor } from '../../services/AuthApi'
-import { getAdvisorMeetings, rescheduleMeeting } from '../../services/MeetingApi'
 
-vi.mock('../../services/AuthApi', () => ({
-  API_BASE_URL: 'http://127.0.0.1:8001',
-  getCurrentAdvisor: vi.fn(),
+vi.mock('../../api/clients', () => ({
+  listClients: vi.fn(),
 }))
-
-vi.mock('../../services/MeetingApi', () => ({
-  getAdvisorMeetings: vi.fn(),
+vi.mock('../../api/meetings', () => ({
+  listMeetings: vi.fn(),
   rescheduleMeeting: vi.fn(),
 }))
-
+vi.mock('../../api/tasks', () => ({
+  listTasks: vi.fn(),
+  updateTask: vi.fn(),
+}))
 vi.mock('../../hooks/usePriorityActions', () => ({
   usePriorityActions: () => ({
     actions: [],
@@ -35,71 +36,51 @@ vi.mock('../../hooks/usePriorityActions', () => ({
   }),
 }))
 
-vi.mock('../../services/AdvisorDashboardApi', () => ({
-  getAdvisorDashboard: vi.fn().mockResolvedValue({
-    advisor: { firstName: 'Nayiri' },
-    dashboardSummaryData: {
-      totalClient: 1,
-      addedClient: 0,
-      nbMeetings: 1,
-      nextMeeting: '10:00 AM',
-      pendingTasks: 1,
-      overdueTasks: 0,
-      pendingFNAPlans: 0,
-      currentFNAPlans: 0,
-    },
-  }),
-}))
+const MEETING_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000042'
+const CLIENT_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000101'
+const TASK_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000201'
 
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
 
 describe('AdvisorDashboard', () => {
-  test('loads authenticated advisor data and displays real meetings', async () => {
-    getCurrentAdvisor.mockResolvedValue({ id: 1 })
-
-    getAdvisorMeetings.mockResolvedValue([
+  test('loads authenticated advisor data and displays real meetings, tasks, and clients', async () => {
+    listMeetings.mockResolvedValue([
       {
-        id: 2,
-        client_id: 101,
-        advisor_id: 1,
-        meeting_date: '2030-10-25T10:00:00',
+        id: MEETING_ID,
+        client_id: CLIENT_ID,
+        title: 'Portfolio Review',
+        scheduled_at: '2030-10-25T14:00:00Z',
+        ends_at: '2030-10-25T14:30:00Z',
         duration_minutes: 30,
-        completion_status: 'Scheduled',
-        client_name: 'Sarah Smith',
+        completion_status: 'scheduled',
+        client_display_name: 'Sarah Smith',
+        category: 'Consultation',
+        agenda: 'Review Q4 allocations',
+        location_or_platform: 'Google Meet',
+        meeting_url: null,
       },
     ])
-
-    const fetchMock = vi.fn((url) => {
-      if (url.endsWith('/tasks')) {
-        return Promise.resolve({
-          ok: true,
-          json: async () => [
-            {
-              id: 1,
-              taskTitle: 'Call client',
-              clientName: 'Sarah Smith',
-              dueDate: '2026-10-25',
-              status: 'TO_DO',
-            },
-          ],
-        })
-      }
-
-      if (url.endsWith('/clients')) {
-        return Promise.resolve({
-          ok: true,
-          json: async () => [[101, 'Sarah Smith']],
-        })
-      }
-
-      throw new Error(`Unexpected request: ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
+    listTasks.mockResolvedValue([
+      {
+        id: TASK_ID,
+        title: 'Call client',
+        client_id: CLIENT_ID,
+        client_display_name: 'Sarah Smith',
+        due_at: '2026-10-25T16:00:00Z',
+        task_status: 'todo',
+        version: 1,
+      },
+    ])
+    listClients.mockResolvedValue([
+      {
+        id: CLIENT_ID,
+        display_name: 'Sarah Smith',
+        created_at: new Date().toISOString(),
+      },
+    ])
 
     render(
       <MemoryRouter>
@@ -114,32 +95,18 @@ describe('AdvisorDashboard', () => {
     expect(screen.getByText('TOTAL CLIENTS')).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(getCurrentAdvisor).toHaveBeenCalled()
-      expect(getAdvisorMeetings).toHaveBeenCalledWith(1)
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-    })
-
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/advisors/1/tasks`, {
-      credentials: 'include',
-    })
-
-    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/advisors/1/clients`, {
-      credentials: 'include',
+      expect(listTasks).toHaveBeenCalledWith(
+        expect.objectContaining({ task_type: 'general', limit: 200 }),
+      )
+      expect(listMeetings).toHaveBeenCalledWith(expect.objectContaining({ limit: 200 }))
+      expect(listClients).toHaveBeenCalledWith(expect.objectContaining({ limit: 200 }))
     })
   })
 
   test('shows an error when dashboard API requests fail', async () => {
-    getCurrentAdvisor.mockResolvedValue({ id: 1 })
-    getAdvisorMeetings.mockResolvedValue([])
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: false,
-        json: async () => [],
-      }),
-    )
+    listTasks.mockRejectedValue(new Error('Failed to fetch dashboard data'))
+    listMeetings.mockResolvedValue([])
+    listClients.mockResolvedValue([])
 
     render(
       <MemoryRouter>
@@ -153,37 +120,31 @@ describe('AdvisorDashboard', () => {
   })
 
   test('refreshes the meeting schedule after a successful reschedule', async () => {
-    getCurrentAdvisor.mockResolvedValue({ id: 1 })
-
     const originalMeeting = {
-      id: 2,
-      client_id: 101,
-      advisor_id: 1,
-      meeting_date: '2030-10-25T10:00:00',
+      id: MEETING_ID,
+      client_id: CLIENT_ID,
+      title: 'Portfolio Review',
+      scheduled_at: '2030-10-25T14:00:00Z',
+      ends_at: '2030-10-25T14:30:00Z',
       duration_minutes: 30,
-      completion_status: 'Scheduled',
-      client_name: 'Sarah Smith',
+      completion_status: 'scheduled',
+      client_display_name: 'Sarah Smith',
     }
-
-    getAdvisorMeetings.mockResolvedValueOnce([originalMeeting]).mockResolvedValueOnce([
+    listMeetings.mockResolvedValueOnce([originalMeeting]).mockResolvedValueOnce([
       {
         ...originalMeeting,
-        meeting_date: '2030-10-26T14:30:00',
+        scheduled_at: '2030-10-26T18:30:00Z',
+        ends_at: '2030-10-26T19:00:00Z',
+        completion_status: 'rescheduled',
       },
     ])
-
     rescheduleMeeting.mockResolvedValue({
-      id: 2,
-      meeting_date: '2030-10-26T14:30:00',
+      id: MEETING_ID,
+      scheduled_at: '2030-10-26T18:30:00Z',
+      ends_at: '2030-10-26T19:00:00Z',
     })
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => [],
-      }),
-    )
+    listTasks.mockResolvedValue([])
+    listClients.mockResolvedValue([])
 
     render(
       <MemoryRouter>
@@ -191,20 +152,13 @@ describe('AdvisorDashboard', () => {
       </MemoryRouter>,
     )
 
-    const rescheduleButton = await screen.findByRole('button', {
-      name: 'Reschedule',
-    })
-
+    const rescheduleButton = await screen.findByRole('button', { name: 'Reschedule' })
     fireEvent.click(rescheduleButton)
-
     expect(screen.getByRole('dialog')).toBeInTheDocument()
 
-    // Select a future date using the calendar.
     const today = new Date()
     const futureDate = new Date(today)
     futureDate.setDate(futureDate.getDate() + 7)
-
-    // Navigate to the next month when necessary.
     if (
       futureDate.getMonth() !== today.getMonth() ||
       futureDate.getFullYear() !== today.getFullYear()
@@ -217,35 +171,24 @@ describe('AdvisorDashboard', () => {
       String(futureDate.getMonth() + 1).padStart(2, '0'),
       String(futureDate.getDate()).padStart(2, '0'),
     ].join('-')
-
     const dateCell = document.querySelector(
       `[data-day="${dateString}"]:not([data-hidden="true"]):not([data-outside="true"])`,
     )
-
     expect(dateCell).not.toBeNull()
-
     const dateButton = dateCell.querySelector('button')
-
     expect(dateButton).not.toBeNull()
     expect(dateButton).toBeEnabled()
-
     fireEvent.click(dateButton)
 
-    fireEvent.change(screen.getByLabelText('New start time'), {
-      target: { value: '14:30' },
-    })
-
+    fireEvent.change(screen.getByLabelText('New start time'), { target: { value: '14:30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Reschedule' }))
 
     await waitFor(() => {
       expect(rescheduleMeeting).toHaveBeenCalledOnce()
-      expect(getAdvisorMeetings).toHaveBeenCalledTimes(2)
+      expect(listMeetings).toHaveBeenCalledTimes(2)
     })
-
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
-
-    expect(getAdvisorMeetings).toHaveBeenLastCalledWith(1)
   })
 })
