@@ -1,20 +1,43 @@
 import { useEffect, useState } from 'react'
-import { getActionableIssues } from '../../services/ActionableIssuesApi'
-import { createClientGoals, deleteClientGoal, getClientGoals } from '../../services/GoalsApi'
+import { useNavigate } from 'react-router-dom'
+import { deleteClient } from '../../api/clients'
+import { getActionableIssues } from '../../api/financials'
+import { createClientGoals, deleteClientGoal, listClientGoals } from '../../api/goals'
 import {
   createProtectionNeeds,
   deleteProtectionNeed,
-  getProtectionNeeds,
+  listProtectionNeeds,
   updateProtectionNeed,
-} from '../../services/ProtectionApi'
+} from '../../api/protectionNeeds'
+import {
+  CLIENT_STATUS_LABEL,
+  ONBOARDING_STAGE_MAP,
+  RISK_TOLERANCE_LABEL,
+} from '../../constants/enums'
+import '../../styles/Clients.css'
 import ActionableIssuesCard from './ActionableIssuesCard'
 import GoalsCard from './GoalsCard'
 import GoalsForm from './GoalsForm'
 import ProtectionCard from './ProtectionCard'
 import ProtectionForm from './ProtectionForm'
-import '../../styles/Clients.css'
 
-function ClientOverview({ client }) {
+function formatDateTime(iso) {
+  if (!iso) return null
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function ClientOverviewContent({ client, financialSummary }) {
+  const navigate = useNavigate()
+  const clientId = client.id
+
   const [goals, setGoals] = useState([])
   const [goalsLoading, setGoalsLoading] = useState(true)
   const [goalsError, setGoalsError] = useState('')
@@ -30,122 +53,72 @@ function ClientOverview({ client }) {
   const [issuesLoading, setIssuesLoading] = useState(true)
   const [issuesError, setIssuesError] = useState('')
 
-  const clientId = client.id
+  const [deletingClient, setDeletingClient] = useState(false)
+  const [deleteClientError, setDeleteClientError] = useState('')
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
-    async function loadGoals() {
-      setGoalsLoading(true)
-      setGoalsError('')
-      setGoals([])
+    listClientGoals(clientId, { signal: controller.signal })
+      .then((data) => {
+        setGoals(data)
+        setGoalsError('')
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return
+        setGoalsError(error.message || 'Unable to load financial goals.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setGoalsLoading(false)
+      })
 
-      try {
-        const data = await getClientGoals(clientId)
+    listProtectionNeeds(clientId, { signal: controller.signal })
+      .then((data) => {
+        setProtectionNeeds(data)
+        setProtectionError('')
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return
+        setProtectionError(error.message || 'Unable to load protection needs.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProtectionLoading(false)
+      })
 
-        if (active) {
-          setGoals(data)
-        }
-      } catch (error) {
-        if (active) {
-          setGoalsError(error.message)
-        }
-      } finally {
-        if (active) {
-          setGoalsLoading(false)
-        }
-      }
-    }
+    getActionableIssues(clientId, { signal: controller.signal })
+      .then((data) => {
+        setActionableIssues(data)
+        setIssuesError('')
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return
+        setIssuesError(error.message || 'Unable to load actionable issues.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIssuesLoading(false)
+      })
 
-    void loadGoals()
-
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [clientId])
 
-  useEffect(() => {
-    let active = true
-
-    async function loadProtectionNeeds() {
-      setProtectionLoading(true)
-      setProtectionError('')
-      setProtectionNeeds([])
-      setIsProtectionFormOpen(false)
-      setEditingProtection(null)
-
-      try {
-        const data = await getProtectionNeeds(clientId)
-
-        if (active) {
-          setProtectionNeeds(data)
-        }
-      } catch (error) {
-        if (active) {
-          setProtectionError(error.message)
-        }
-      } finally {
-        if (active) {
-          setProtectionLoading(false)
-        }
-      }
+  const handleSaveGoals = async ({ goalsToCreate, goalIdsToDelete }) => {
+    if (goalIdsToDelete.length > 0) {
+      await Promise.all(goalIdsToDelete.map((goalId) => deleteClientGoal(clientId, goalId)))
+    }
+    if (goalsToCreate.length > 0) {
+      await createClientGoals(clientId, goalsToCreate)
     }
 
-    void loadProtectionNeeds()
-
-    return () => {
-      active = false
+    if (goalIdsToDelete.length > 0 || goalsToCreate.length > 0) {
+      const updatedGoals = await listClientGoals(clientId)
+      setGoals(updatedGoals)
     }
-  }, [clientId])
-
-  useEffect(() => {
-    let active = true
-
-    async function loadActionableIssues() {
-      setIssuesLoading(true)
-      setIssuesError('')
-      setActionableIssues([])
-
-      try {
-        const data = await getActionableIssues(clientId)
-
-        if (active) {
-          setActionableIssues(data)
-        }
-      } catch (error) {
-        if (active) {
-          setIssuesError(error.message)
-        }
-      } finally {
-        if (active) {
-          setIssuesLoading(false)
-        }
-      }
-    }
-
-    void loadActionableIssues()
-
-    return () => {
-      active = false
-    }
-  }, [clientId])
-
-  // Save selected financial goals
-  const handleSaveGoals = async (selectedGoals) => {
-    await createClientGoals(clientId, selectedGoals)
-
-    // Reload goals from the database
-    const updatedGoals = await getClientGoals(clientId)
-
-    setGoals(updatedGoals)
     setIsGoalsFormOpen(false)
   }
 
   const handleDeleteGoal = async (goalId) => {
     await deleteClientGoal(clientId, goalId)
-
-    const updatedGoals = await getClientGoals(clientId)
-    setGoals(updatedGoals)
+    setGoals((previous) => previous.filter((goal) => goal.id !== goalId))
   }
 
   const handleAddProtection = () => {
@@ -165,44 +138,78 @@ function ClientOverview({ client }) {
 
   const handleSaveProtection = async (data) => {
     if (editingProtection) {
-      const response = await updateProtectionNeed(clientId, editingProtection.id, data)
-
+      const updated = await updateProtectionNeed(clientId, editingProtection.id, data)
       setProtectionNeeds((previous) =>
-        previous.map((need) =>
-          need.id === editingProtection.id ? response.protection_need : need,
-        ),
+        previous.map((need) => (need.id === editingProtection.id ? updated : need)),
       )
     } else {
-      const response = await createProtectionNeeds(clientId, data)
-
-      setProtectionNeeds((previous) => [...previous, ...response.protection_needs])
+      const createdList = await createProtectionNeeds(clientId, data)
+      setProtectionNeeds((previous) => [...previous, ...createdList])
     }
   }
 
   const handleDeleteProtection = async (protectionId) => {
     await deleteProtectionNeed(clientId, protectionId)
-
     setProtectionNeeds((previous) => previous.filter((need) => need.id !== protectionId))
   }
 
+  const handleDeleteClient = async () => {
+    if (deletingClient) return
+    if (!window.confirm(`Archive and remove "${client.display_name}" from your client list?`)) {
+      return
+    }
+    setDeletingClient(true)
+    setDeleteClientError('')
+    try {
+      await deleteClient(clientId)
+      navigate('/clients', { replace: true })
+    } catch (err) {
+      setDeleteClientError(err.message || 'Unable to delete client.')
+      setDeletingClient(false)
+    }
+  }
+
+  const stageLabel = client.onboarding_stage
+    ? (ONBOARDING_STAGE_MAP[client.onboarding_stage]?.label ?? client.onboarding_stage)
+    : null
+
   const details = [
     ['Email', client.email],
-    ['Phone number', client.phone_number],
+    ['Phone number', client.phone],
     ['Address', client.address],
-    ['Age', client.age == null ? null : `${client.age} years`],
+    [
+      'Age',
+      client.age == null
+        ? null
+        : `${client.age} years${client.date_of_birth ? ` (DOB: ${client.date_of_birth})` : ''}`,
+    ],
     ['Occupation', client.occupation],
-    ['Planning stage', client.timeline],
+    ['Planning stage', stageLabel],
+    ['Status', CLIENT_STATUS_LABEL[client.status] ?? client.status],
+    ['Last contacted', formatDateTime(client.last_contacted_at)],
   ]
 
-  const financialSummary = [
+  const financialDetails = [
     [
       'Annual income',
-      client.annual_income == null ? null : Number(client.annual_income).toLocaleString(),
+      financialSummary?.annual_income == null
+        ? null
+        : Number(financialSummary.annual_income).toLocaleString('en-CA', {
+            style: 'currency',
+            currency: 'CAD',
+          }),
     ],
-    ['Risk tolerance', client.risk_tolerance],
+    [
+      'Risk tolerance',
+      financialSummary?.risk_tolerance
+        ? (RISK_TOLERANCE_LABEL[financialSummary.risk_tolerance] ?? financialSummary.risk_tolerance)
+        : null,
+    ],
     [
       'Target retirement age',
-      client.target_retirement_age == null ? null : `${client.target_retirement_age} years`,
+      financialSummary?.target_retirement_age == null
+        ? null
+        : `${financialSummary.target_retirement_age} years`,
     ],
   ]
 
@@ -223,7 +230,7 @@ function ClientOverview({ client }) {
         <h2 id="financial-summary-title">Financial summary</h2>
 
         <dl className="client-profile-details">
-          {financialSummary.map(([label, value]) => (
+          {financialDetails.map(([label, value]) => (
             <div className="client-profile-detail" key={label}>
               <dt>{label}</dt>
               <dd>{value ?? 'Not provided'}</dd>
@@ -259,6 +266,23 @@ function ClientOverview({ client }) {
         />
       </div>
 
+      {deleteClientError && (
+        <p className="clients-error" role="alert">
+          {deleteClientError}
+        </p>
+      )}
+
+      <div className="client-modal-actions">
+        <button
+          type="button"
+          className="client-cancel-button"
+          disabled={deletingClient}
+          onClick={() => void handleDeleteClient()}
+        >
+          {deletingClient ? 'Removing...' : 'Delete Client'}
+        </button>
+      </div>
+
       {isGoalsFormOpen && (
         <GoalsForm
           goals={goals}
@@ -276,6 +300,10 @@ function ClientOverview({ client }) {
       )}
     </>
   )
+}
+
+function ClientOverview(props) {
+  return <ClientOverviewContent key={props.client.id} {...props} />
 }
 
 export default ClientOverview

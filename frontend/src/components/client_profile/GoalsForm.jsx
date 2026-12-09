@@ -2,82 +2,59 @@
 // Below 50% AI-generated
 import { useEffect, useState } from 'react'
 import { FiPlus, FiX } from 'react-icons/fi'
-import { getGoalTypes } from '../../services/GoalsApi'
+import { listGoalTypes } from '../../api/goals'
+import { GOAL_DURATIONS } from '../../constants/enums'
 import '../../styles/GoalsForm.css'
 
-const HORIZONS = [
-  {
-    duration: 'Short-term',
-    title: 'Short-term goals',
-    years: '1–3 years',
-  },
-  {
-    duration: 'Medium-term',
-    title: 'Mid-range goals',
-    years: '3–7 years',
-  },
-  {
-    duration: 'Long-term',
-    title: 'Long-term goals',
-    years: '7+ years',
-  },
-]
+function isCustomGoal(goal) {
+  return !goal.goal_type || goal.goal_type === 'other'
+}
 
-function getGoalKey(goal) {
-  return `${goal.duration}:${goal.type}`
+function getGoalKey(duration, goalType) {
+  return `${duration}:${goalType}`
 }
 
 function GoalsForm({ goals = [], onClose, onSave }) {
   const [goalTypes, setGoalTypes] = useState([])
-  const [selectedGoals, setSelectedGoals] = useState([])
-  const [customGoals, setCustomGoals] = useState([])
+  const [selectedGoals, setSelectedGoals] = useState(() =>
+    goals
+      .filter((goal) => !isCustomGoal(goal))
+      .map((goal) => getGoalKey(goal.duration, goal.goal_type)),
+  )
+  const [customGoals, setCustomGoals] = useState(() =>
+    goals.filter(isCustomGoal).map((goal, index) => ({
+      id: `existing-${goal.id ?? index}`,
+      existingId: goal.id,
+      initialName: goal.name,
+      initialDuration: goal.duration ?? '',
+      name: goal.name,
+      duration: goal.duration ?? '',
+    })),
+  )
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
-    async function loadGoalTypes() {
-      try {
-        const data = await getGoalTypes()
-
-        if (!active) return
-
+    listGoalTypes({ signal: controller.signal })
+      .then((data) => {
         setGoalTypes(data)
-        setSelectedGoals(goals.filter((goal) => goal.type !== 'other').map(getGoalKey))
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        setError(err.message || 'Unable to load financial goals.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-        // Restore previously saved custom goals.
-        setCustomGoals(
-          goals
-            .filter((goal) => goal.type === 'other')
-            .map((goal, index) => ({
-              id: `existing-${goal.id ?? index}`,
-              name: goal.name,
-              duration: goal.duration,
-            })),
-        )
-      } catch (err) {
-        if (active) {
-          setError(err.message || 'Unable to load financial goals.')
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
-      }
-    }
+    return () => controller.abort()
+  }, [])
 
-    void loadGoalTypes()
-
-    return () => {
-      active = false
-    }
-  }, [goals])
-
-  const toggleGoal = (goal) => {
-    const key = getGoalKey(goal)
-
+  const toggleGoal = (duration, goalType) => {
+    const key = getGoalKey(duration, goalType)
     setSelectedGoals((previous) =>
       previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key],
     )
@@ -88,6 +65,7 @@ function GoalsForm({ goals = [], onClose, onSave }) {
       ...previous,
       {
         id: `new-${previous.length}-${Date.now()}`,
+        existingId: null,
         name: '',
         duration: '',
       },
@@ -109,30 +87,74 @@ function GoalsForm({ goals = [], onClose, onSave }) {
     setError('')
 
     const incompleteCustomGoal = customGoals.some((goal) => !goal.name.trim() || !goal.duration)
-
     if (incompleteCustomGoal) {
       setError('Please enter a description and timeframe for every custom goal.')
       return
     }
 
-    const selectedPredefinedGoals = goalTypes
-      .filter((goal) => selectedGoals.includes(`${goal.duration}:${goal.code}`))
-      .map((goal) => ({
-        duration: goal.duration,
-        type: goal.code,
-      }))
+    const existingPredefinedByKey = new Map(
+      goals
+        .filter((goal) => !isCustomGoal(goal))
+        .map((goal) => [getGoalKey(goal.duration, goal.goal_type), goal]),
+    )
 
-    const selectedCustomGoals = customGoals.map((goal) => ({
-      duration: goal.duration,
-      type: 'other',
-      name: goal.name.trim(),
-    }))
+    const selectedSet = new Set(selectedGoals)
+    const goalIdsToDelete = []
+    const goalsToCreate = []
 
-    const payload = [...selectedPredefinedGoals, ...selectedCustomGoals]
+    // Predefined goals removed by unchecking
+    for (const [key, goal] of existingPredefinedByKey.entries()) {
+      if (!selectedSet.has(key)) {
+        goalIdsToDelete.push(goal.id)
+      }
+    }
+
+    // Newly checked predefined goals
+    for (const option of goalTypes) {
+      const key = getGoalKey(option.duration, option.code)
+      if (selectedSet.has(key) && !existingPredefinedByKey.has(key)) {
+        goalsToCreate.push({
+          duration: option.duration,
+          goal_type: option.code,
+        })
+      }
+    }
+
+    // Custom goals: diff existing vs edited/removed/new
+    const survivingExistingCustomIds = new Set()
+    for (const custom of customGoals) {
+      const cleanName = custom.name.trim()
+      if (custom.existingId) {
+        const unchanged =
+          cleanName === custom.initialName && custom.duration === custom.initialDuration
+        if (unchanged) {
+          survivingExistingCustomIds.add(custom.existingId)
+        } else {
+          goalIdsToDelete.push(custom.existingId)
+          goalsToCreate.push({
+            duration: custom.duration,
+            goal_type: 'other',
+            name: cleanName,
+          })
+        }
+      } else {
+        goalsToCreate.push({
+          duration: custom.duration,
+          goal_type: 'other',
+          name: cleanName,
+        })
+      }
+    }
+
+    for (const goal of goals.filter(isCustomGoal)) {
+      if (!survivingExistingCustomIds.has(goal.id) && !goalIdsToDelete.includes(goal.id)) {
+        goalIdsToDelete.push(goal.id)
+      }
+    }
 
     try {
       setSaving(true)
-      await onSave(payload)
+      await onSave({ goalsToCreate, goalIdsToDelete })
     } catch (err) {
       setError(err.message || 'Unable to save financial goals.')
     } finally {
@@ -172,13 +194,13 @@ function GoalsForm({ goals = [], onClose, onSave }) {
         ) : (
           <form onSubmit={handleSubmit}>
             <div className="goals-modal-body">
-              {HORIZONS.map((horizon) => {
-                const options = goalTypes.filter((goal) => goal.duration === horizon.duration)
+              {GOAL_DURATIONS.map((horizon) => {
+                const options = goalTypes.filter((goal) => goal.duration === horizon.value)
 
                 return (
-                  <section className="goals-form-horizon" key={horizon.duration}>
+                  <section className="goals-form-horizon" key={horizon.value}>
                     <div className="goals-form-horizon-header">
-                      <h3>{horizon.title}</h3>
+                      <h3>{horizon.formTitle}</h3>
                       <span>{horizon.years}</span>
                     </div>
 
@@ -190,18 +212,8 @@ function GoalsForm({ goals = [], onClose, onSave }) {
                           <label className="goals-option" key={goal.code}>
                             <input
                               type="checkbox"
-                              checked={selectedGoals.includes(
-                                getGoalKey({
-                                  duration: goal.duration,
-                                  type: goal.code,
-                                }),
-                              )}
-                              onChange={() =>
-                                toggleGoal({
-                                  duration: goal.duration,
-                                  type: goal.code,
-                                })
-                              }
+                              checked={selectedGoals.includes(getGoalKey(goal.duration, goal.code))}
+                              onChange={() => toggleGoal(goal.duration, goal.code)}
                             />
                             <span>{goal.name}</span>
                           </label>
@@ -218,7 +230,7 @@ function GoalsForm({ goals = [], onClose, onSave }) {
                   <span>Optional</span>
                 </div>
 
-                <p>Add a goal that isn't included in the predefined list.</p>
+                <p>Add a goal that isn&apos;t included in the predefined list.</p>
 
                 {customGoals.map((goal) => (
                   <div className="custom-goal-fields" key={goal.id}>
@@ -242,9 +254,9 @@ function GoalsForm({ goals = [], onClose, onSave }) {
                         }
                       >
                         <option value="">Select timeframe</option>
-                        {HORIZONS.map((horizon) => (
-                          <option key={horizon.duration} value={horizon.duration}>
-                            {horizon.title} ({horizon.years})
+                        {GOAL_DURATIONS.map((horizon) => (
+                          <option key={horizon.value} value={horizon.value}>
+                            {horizon.formTitle} ({horizon.years})
                           </option>
                         ))}
                       </select>

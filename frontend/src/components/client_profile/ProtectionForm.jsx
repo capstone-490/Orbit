@@ -2,16 +2,8 @@
 // Below 50% AI-generated
 import { useState } from 'react'
 import { FiPlus, FiShield, FiTrash2, FiX } from 'react-icons/fi'
+import { PROTECTION_NEED_TYPES } from '../../constants/enums'
 import '../../styles/ProtectionForm.css'
-
-const PROTECTION_TYPES = [
-  'Debt Repayment',
-  'Income Replacement',
-  'Mortgage Repayment',
-  'Education Funding',
-  'Final Expenses',
-  'Emergency Fund',
-]
 
 function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
   const isEditing = protectionNeed !== null
@@ -19,9 +11,9 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
   const [needs, setNeeds] = useState([
     {
       key: 0,
-      type: protectionNeed?.type ?? '',
-      amount: protectionNeed?.amount ?? '',
-      secured: protectionNeed?.secured ?? false,
+      need_type: protectionNeed?.need_type ?? '',
+      amount: protectionNeed?.amount != null ? String(protectionNeed.amount) : '',
+      is_secured: protectionNeed?.is_secured ?? false,
     },
   ])
 
@@ -40,9 +32,9 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
       ...previous,
       {
         key: nextKey,
-        type: '',
+        need_type: '',
         amount: '',
-        secured: false,
+        is_secured: false,
       },
     ])
 
@@ -58,16 +50,14 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
     setError('')
 
     const payload = needs.map((need) => ({
-      type: need.type,
+      need_type: need.need_type,
       amount: Number(need.amount),
-      secured: need.secured,
+      is_secured: need.is_secured,
     }))
 
     try {
       setSaving(true)
-
       await onSave(isEditing ? payload[0] : payload)
-
       onClose()
     } catch (err) {
       setError(err.message || 'Unable to save protection needs.')
@@ -104,7 +94,7 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
         </div>
 
         <p className="protection-form-description">
-          Record your client's financial protection needs.
+          Record your client&apos;s financial protection needs.
         </p>
 
         <form onSubmit={handleSubmit}>
@@ -126,16 +116,16 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
                 <label className="protection-form-field">
                   Protection type
                   <select
-                    value={need.type}
-                    onChange={(event) => updateNeed(need.key, 'type', event.target.value)}
+                    value={need.need_type}
+                    onChange={(event) => updateNeed(need.key, 'need_type', event.target.value)}
                     required
                     disabled={saving}
                   >
                     <option value="">Select protection type</option>
 
-                    {PROTECTION_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
+                    {PROTECTION_NEED_TYPES.map(({ value, label }) => (
+                      <option key={value} value={value}>
+                        {label}
                       </option>
                     ))}
                   </select>
@@ -164,8 +154,8 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
                       <input
                         type="radio"
                         name={`secured-${need.key}`}
-                        checked={need.secured === true}
-                        onChange={() => updateNeed(need.key, 'secured', true)}
+                        checked={need.is_secured === true}
+                        onChange={() => updateNeed(need.key, 'is_secured', true)}
                         disabled={saving}
                       />
                       Secured
@@ -175,8 +165,8 @@ function ProtectionForm({ protectionNeed = null, onClose, onSave }) {
                       <input
                         type="radio"
                         name={`secured-${need.key}`}
-                        checked={need.secured === false}
-                        onChange={() => updateNeed(need.key, 'secured', false)}
+                        checked={need.is_secured === false}
+                        onChange={() => updateNeed(need.key, 'is_secured', false)}
                         disabled={saving}
                       />
                       Not secured
