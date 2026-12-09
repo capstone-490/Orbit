@@ -8,6 +8,7 @@ from app.api.v1.routers import (
     advisors,
     client_presentations,
     clients,
+    feature_flags,
     follow_ups,
     goals,
     google_meet_integration,
