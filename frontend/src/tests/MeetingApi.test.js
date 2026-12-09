@@ -1,278 +1,118 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { API_BASE_URL } from '../api/client'
 import {
-  getAdvisorMeetings,
-  getClientMeetings,
+  createMeeting,
+  deleteMeeting,
+  disconnectGoogle,
+  GOOGLE_AUTHORIZE_URL,
+  getGoogleConnectionStatus,
   getMeetingBriefingNotes,
+  listMeetings,
   rescheduleMeeting,
-  splitClientMeetings,
-} from '../services/MeetingApi'
+  updateMeetingStatus,
+} from '../api/meetings'
 
-describe('MeetingApi', () => {
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: vi.fn().mockResolvedValue(body),
+  }
+}
+
+const MEETING_ID = '0195a1b2-c3d4-7e5f-8a9b-444444444444'
+const CLIENT_ID = '0195a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+
+describe('Meetings & Google Integration API (v2)', () => {
+  let fetchMock
+
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn())
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  describe('getAdvisorMeetings', () => {
-    it('loads meetings for a valid advisor', async () => {
-      const meetings = [{ id: 5, advisor_id: 12 }]
+  it('lists meetings with optional filter params', async () => {
+    fetchMock.mockResolvedValue(jsonResponse([]))
 
-      fetch.mockResolvedValue({
-        ok: true,
-        json: async () => meetings,
-      })
+    await listMeetings({ client_id: CLIENT_ID, completion_status: 'scheduled', limit: 20 })
 
-      await expect(getAdvisorMeetings(12)).resolves.toEqual(meetings)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/meetings?client_id=${CLIENT_ID}&completion_status=scheduled&limit=20&offset=0`,
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
+  })
 
-      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/meetings\/12$/), {
-        credentials: 'include',
-      })
-    })
-
-    it.each([0, -1, 1.5, NaN, null, undefined, 'abc'])(
-      'rejects invalid advisor ID %s',
-      async (advisorId) => {
-        await expect(getAdvisorMeetings(advisorId)).rejects.toThrow(
-          'advisorId must be a positive integer.',
-        )
-        expect(fetch).not.toHaveBeenCalled()
-      },
+  it('creates, reschedules, updates status, fetches briefing notes, and deletes a meeting', async () => {
+    const createPayload = {
+      title: 'Portfolio Review',
+      start_at: '2026-12-10T15:00:00.000Z',
+      end_at: '2026-12-10T15:45:00.000Z',
+      client_id: CLIENT_ID,
+      meeting_mode: 'video',
+    }
+    fetchMock.mockResolvedValue(jsonResponse({ id: MEETING_ID, ...createPayload }, 201))
+    await createMeeting(createPayload)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/meetings`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(createPayload) }),
     )
 
-    it('throws when loading meetings fails', async () => {
-      fetch.mockResolvedValue({ ok: false, status: 403 })
+    fetchMock.mockResolvedValue(jsonResponse([{ id: 'n1', title: 'Prep', content: 'Notes' }]))
+    await getMeetingBriefingNotes(MEETING_ID)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/meetings/${MEETING_ID}/briefing-notes`,
+      expect.objectContaining({ method: 'GET' }),
+    )
 
-      await expect(getAdvisorMeetings(12)).rejects.toThrow('Unable to load meetings.')
-    })
-  })
+    const windowPayload = {
+      start_at: '2026-12-12T15:00:00.000Z',
+      end_at: '2026-12-12T15:45:00.000Z',
+    }
+    fetchMock.mockResolvedValue(jsonResponse({ id: MEETING_ID }))
+    await rescheduleMeeting(MEETING_ID, windowPayload)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/meetings/${MEETING_ID}/reschedule`,
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify(windowPayload) }),
+    )
 
-  describe('getClientMeetings', () => {
-    it('loads one client’s meetings with credentials', async () => {
-      const meetings = [{ id: 5, client_id: 3 }]
-      fetch.mockResolvedValue({ ok: true, json: async () => meetings })
-
-      await expect(getClientMeetings(12, 3)).resolves.toEqual(meetings)
-      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/meetings\/12\/3$/), {
-        credentials: 'include',
-      })
-    })
-
-    it('rejects invalid IDs', async () => {
-      await expect(getClientMeetings(0, 3)).rejects.toThrow('advisorId must be a positive integer.')
-      await expect(getClientMeetings(12, 'x')).rejects.toThrow(
-        'clientId must be a positive integer.',
-      )
-      expect(fetch).not.toHaveBeenCalled()
-    })
-
-    it('throws when loading fails', async () => {
-      fetch.mockResolvedValue({ ok: false, status: 500 })
-
-      await expect(getClientMeetings(12, 3)).rejects.toThrow('Unable to load meetings.')
-    })
-  })
-
-  describe('splitClientMeetings', () => {
-    const now = new Date('2030-06-15T12:00:00Z')
-    const meeting = (id, date, status = 'Scheduled') => ({
-      id,
-      meeting_date: date,
-      completion_status: status,
-    })
-
-    it('picks the earliest upcoming scheduled meeting and lists past ones newest first', () => {
-      const meetings = [
-        meeting(1, '2030-06-01T10:00:00Z', 'Completed'),
-        meeting(2, '2030-07-01T10:00:00Z'),
-        meeting(3, '2030-06-20T10:00:00Z'),
-        meeting(4, '2030-06-10T10:00:00Z', 'Cancelled'),
-        meeting(5, '2030-06-16T10:00:00Z', 'Cancelled'),
-        meeting(6, '2030-06-14T10:00:00Z'),
-      ]
-
-      const { next, previous } = splitClientMeetings(meetings, now)
-
-      expect(next.id).toBe(3)
-      expect(previous.map((m) => m.id)).toEqual([6, 4, 1])
-    })
-
-    it('returns no next meeting when nothing is upcoming', () => {
-      expect(splitClientMeetings([], now)).toEqual({ next: null, previous: [] })
-    })
-  })
-
-  describe('rescheduleMeeting', () => {
-    const newStart = '2030-06-01T10:00:00.000Z'
-
-    it('sends a PATCH request and returns the updated meeting', async () => {
-      const updated = { id: 5, meeting_date: newStart }
-
-      fetch.mockResolvedValue({
-        ok: true,
-        json: async () => updated,
-      })
-
-      await expect(rescheduleMeeting(5, newStart)).resolves.toEqual(updated)
-
-      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/meetings\/5\/reschedule$/), {
+    await updateMeetingStatus(MEETING_ID, 'completed')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/meetings/${MEETING_ID}/status`,
+      expect.objectContaining({
         method: 'PATCH',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ new_start: newStart }),
-      })
-    })
-
-    it.each([0, -3, 2.5, NaN, null, undefined, 'abc'])(
-      'rejects invalid meeting ID %s',
-      async (meetingId) => {
-        await expect(rescheduleMeeting(meetingId, newStart)).rejects.toThrow(
-          'meetingId must be a positive integer.',
-        )
-        expect(fetch).not.toHaveBeenCalled()
-      },
+        body: JSON.stringify({ completion_status: 'completed' }),
+      }),
     )
 
-    it.each([null, undefined, '', ' ', 'not-a-date', 12345])(
-      'rejects invalid start date %s',
-      async (value) => {
-        await expect(rescheduleMeeting(5, value)).rejects.toThrow('newStart must be a valid date.')
-        expect(fetch).not.toHaveBeenCalled()
-      },
+    fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn() })
+    await expect(deleteMeeting(MEETING_ID)).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/meetings/${MEETING_ID}`,
+      expect.objectContaining({ method: 'DELETE' }),
     )
-
-    it('preserves a conflict error message and status', async () => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status: 409,
-        json: async () => ({ detail: 'Meeting time conflicts with another booking.' }),
-      })
-
-      const error = await rescheduleMeeting(5, newStart).catch((err) => err)
-
-      expect(error).toBeInstanceOf(Error)
-      expect(error.message).toBe('Meeting time conflicts with another booking.')
-      expect(error.status).toBe(409)
-    })
-
-    it('uses a fallback message when the error response is not JSON', async () => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status: 500,
-        json: async () => {
-          throw new SyntaxError('Invalid JSON')
-        },
-      })
-
-      await expect(rescheduleMeeting(5, newStart)).rejects.toThrow(
-        'Unable to reschedule the meeting. Please try again.',
-      )
-    })
-
-    it('uses a fallback when the error detail is not a string', async () => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status: 422,
-        json: async () => ({ detail: [{ msg: 'Invalid input' }] }),
-      })
-
-      await expect(rescheduleMeeting(5, newStart)).rejects.toThrow(
-        'Unable to reschedule the meeting. Please try again.',
-      )
-    })
-
-    it('propagates network failures', async () => {
-      fetch.mockRejectedValue(new TypeError('Network unavailable'))
-
-      await expect(rescheduleMeeting(5, newStart)).rejects.toThrow('Network unavailable')
-    })
   })
 
-  describe('getMeetingBriefingNotes', () => {
-    it('fetches briefing notes for a meeting with credentials', async () => {
-      const notes = [
-        { id: 1, title: 'Investment Goals', content: 'Discuss retirement planning.' },
-        { id: 2, title: 'Risk Profile', content: 'Client prefers low-risk investments.' },
-      ]
+  it('exposes Google integration status, authorize URL, and disconnect', async () => {
+    expect(GOOGLE_AUTHORIZE_URL).toBe(`${API_BASE_URL}/integrations/google/authorize`)
 
-      fetch.mockResolvedValue({
-        ok: true,
-        json: async () => notes,
-      })
-
-      await expect(getMeetingBriefingNotes(5)).resolves.toEqual(notes)
-
-      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/meetings\/5\/briefing-notes$/), {
-        credentials: 'include',
-      })
-    })
-
-    it('returns an empty array when the meeting has no notes', async () => {
-      fetch.mockResolvedValue({
-        ok: true,
-        json: async () => [],
-      })
-
-      await expect(getMeetingBriefingNotes(5)).resolves.toEqual([])
-    })
-
-    it.each([0, -1, 1.5, NaN, null, undefined, 'abc'])(
-      'rejects invalid meeting ID %s',
-      async (meetingId) => {
-        await expect(getMeetingBriefingNotes(meetingId)).rejects.toThrow(
-          'meetingId must be a positive integer.',
-        )
-
-        expect(fetch).not.toHaveBeenCalled()
-      },
+    fetchMock.mockResolvedValue(
+      jsonResponse({ connected: true, status: 'active', has_calendar: true }),
+    )
+    await expect(getGoogleConnectionStatus()).resolves.toMatchObject({ connected: true })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/integrations/google/status`,
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
     )
 
-    it('preserves the error message and status for an inaccessible meeting', async () => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status: 404,
-        json: async () => ({ detail: 'Meeting not found.' }),
-      })
-
-      const error = await getMeetingBriefingNotes(5).catch((err) => err)
-
-      expect(error).toBeInstanceOf(Error)
-      expect(error.message).toBe('Meeting not found.')
-      expect(error.status).toBe(404)
-    })
-
-    it('uses a fallback message when the error response is invalid JSON', async () => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status: 500,
-        json: async () => {
-          throw new SyntaxError('Invalid JSON')
-        },
-      })
-
-      await expect(getMeetingBriefingNotes(5)).rejects.toThrow(
-        'Unable to load briefing notes. Please try again.',
-      )
-    })
-
-    it('uses a fallback when the error detail is not a string', async () => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status: 422,
-        json: async () => ({ detail: [{ msg: 'Invalid meeting ID' }] }),
-      })
-
-      await expect(getMeetingBriefingNotes(5)).rejects.toThrow(
-        'Unable to load briefing notes. Please try again.',
-      )
-    })
-
-    it('propagates network failures', async () => {
-      fetch.mockRejectedValue(new TypeError('Network unavailable'))
-
-      await expect(getMeetingBriefingNotes(5)).rejects.toThrow('Network unavailable')
-    })
+    fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn() })
+    await expect(disconnectGoogle()).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/integrations/google`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 })

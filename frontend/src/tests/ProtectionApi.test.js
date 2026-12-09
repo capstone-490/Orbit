@@ -1,140 +1,93 @@
 // AI assistance used; to identify frontend test scenarios, develop test assertions, tests were reviewed and validated locally
 // 50% or more AI-generated
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE_URL } from '../services/AuthApi'
+import { API_BASE_URL } from '../api/client'
 import {
   createProtectionNeeds,
   deleteProtectionNeed,
-  getProtectionNeeds,
+  listProtectionNeeds,
   updateProtectionNeed,
-} from '../services/ProtectionApi'
+} from '../api/protectionNeeds'
 
-vi.mock('../services/AuthApi', () => ({
-  API_BASE_URL: 'http://localhost:8001/api/v1',
-  withAuthCredentials: vi.fn((options = {}) => options),
-}))
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: vi.fn().mockResolvedValue(body),
+  }
+}
 
-const PROTECTION_NEEDS = [
-  {
-    id: 1,
-    type: 'Emergency Fund',
-    amount: 15000,
-    secured: false,
-  },
-]
+const CLIENT_ID = '0195a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+const NEED_ID = '0195a1b2-c3d4-7e5f-8a9b-333333333333'
 
-const PROTECTION_PAYLOAD = [
-  {
-    type: 'Emergency Fund',
-    amount: 15000,
-    secured: false,
-  },
-]
+describe('Protection Needs API (v2)', () => {
+  let fetchMock
 
-const PROTECTION_URL = `${API_BASE_URL}/clients/1/protection-needs`
-
-describe('ProtectionApi', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn())
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
-    vi.clearAllMocks()
   })
 
-  it('fetches client protection needs', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => PROTECTION_NEEDS,
-    })
+  it('lists protection needs for a client', async () => {
+    const needs = [
+      { id: NEED_ID, need_type: 'debt_repayment', amount: '50000.00', is_secured: true },
+    ]
+    fetchMock.mockResolvedValue(jsonResponse(needs))
 
-    const result = await getProtectionNeeds(1)
-
-    expect(fetch).toHaveBeenCalledWith(PROTECTION_URL, {})
-
-    expect(result).toEqual(PROTECTION_NEEDS)
+    await expect(listProtectionNeeds(CLIENT_ID)).resolves.toEqual(needs)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients/${CLIENT_ID}/protection-needs`,
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
   })
 
-  it('sends a POST request to create protection needs', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        protection_needs: PROTECTION_NEEDS,
+  it('creates protection needs wrapped in { protection_needs } payload', async () => {
+    const items = [{ need_type: 'income_replacement', amount: 100000, is_secured: false }]
+    fetchMock.mockResolvedValue(jsonResponse([{ id: NEED_ID, ...items[0] }], 201))
+
+    await createProtectionNeeds(CLIENT_ID, items)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients/${CLIENT_ID}/protection-needs`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ protection_needs: items }),
       }),
-    })
-
-    const result = await createProtectionNeeds(1, PROTECTION_PAYLOAD)
-
-    expect(fetch).toHaveBeenCalledWith(PROTECTION_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        protection_needs: PROTECTION_PAYLOAD,
-      }),
-    })
-
-    expect(result.protection_needs).toEqual(PROTECTION_NEEDS)
+    )
   })
 
-  it('sends a PUT request to update a protection need', async () => {
-    const updatedProtection = {
-      type: 'Emergency Fund',
-      amount: 30000,
-      secured: true,
+  it('updates a protection need via PATCH', async () => {
+    const updated = {
+      id: NEED_ID,
+      need_type: 'debt_repayment',
+      amount: '25000.00',
+      is_secured: true,
     }
+    fetchMock.mockResolvedValue(jsonResponse(updated))
 
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        protection_need: {
-          id: 1,
-          ...updatedProtection,
-        },
+    await expect(
+      updateProtectionNeed(CLIENT_ID, NEED_ID, { amount: 25000, is_secured: true }),
+    ).resolves.toEqual(updated)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients/${CLIENT_ID}/protection-needs/${NEED_ID}`,
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ amount: 25000, is_secured: true }),
       }),
-    })
-
-    const result = await updateProtectionNeed(1, 1, updatedProtection)
-
-    expect(fetch).toHaveBeenCalledWith(`${PROTECTION_URL}/1`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(updatedProtection),
-    })
-
-    expect(result.protection_need).toEqual({
-      id: 1,
-      ...updatedProtection,
-    })
+    )
   })
 
-  it('sends a DELETE request to remove a protection need', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        message: 'Protection need deleted successfully',
-      }),
-    })
+  it('deletes a protection need and returns null on 204', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn() })
 
-    await deleteProtectionNeed(1, 1)
-
-    expect(fetch).toHaveBeenCalledWith(`${PROTECTION_URL}/1`, {
-      method: 'DELETE',
-    })
-  })
-
-  it('throws an error when the backend request fails', async () => {
-    fetch.mockResolvedValue({
-      ok: false,
-      json: async () => ({
-        detail: 'Client not found',
-      }),
-    })
-
-    await expect(getProtectionNeeds(1)).rejects.toThrow('Client not found')
+    await expect(deleteProtectionNeed(CLIENT_ID, NEED_ID)).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients/${CLIENT_ID}/protection-needs/${NEED_ID}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 })

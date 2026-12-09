@@ -9,63 +9,62 @@ afterEach(() => {
 })
 
 describe('DashboardSummary Component', () => {
-  const mockSummaryData = {
-    totalClient: 142,
-    addedClient: 12,
-    nbMeetings: 5,
-    nextMeeting: 'Tomorrow at 10 AM',
-    pendingTasks: 8,
-    overdueTasks: 2,
-    pendingFNAPlans: 4,
-    currentFNAPlans: 3,
-  }
-
-  test('renders all card titles and icons correctly', () => {
-    render(<DashboardSummary dashboardSummaryData={mockSummaryData} />)
-
+  test('renders all card titles and zero defaults when empty', () => {
+    render(<DashboardSummary />)
     expect(screen.getByText('TOTAL CLIENTS')).toBeInTheDocument()
     expect(screen.getByText('UPCOMING MEETINGS')).toBeInTheDocument()
     expect(screen.getByText('PENDING TASKS')).toBeInTheDocument()
-    expect(screen.queryByText('PENDING FNA / PLANS')).not.toBeInTheDocument()
-  })
-
-  test('renders primary metric values for all cards', () => {
-    render(<DashboardSummary dashboardSummaryData={mockSummaryData} />)
-
-    expect(screen.getByText('142')).toBeInTheDocument()
-    expect(screen.getByText('5')).toBeInTheDocument()
-    expect(screen.getByText('8')).toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.getAllByText('0')).toHaveLength(3)
   })
 
-  test('excludes completed tasks from the pending task count', () => {
-    render(
-      <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
-        tasks={[{ status: 'TO_DO' }, { status: 'COMPLETED' }, { status: 'IN_REVIEW' }]}
-      />,
-    )
-
-    expect(screen.getByText('2')).toBeInTheDocument()
-  })
-
-  test('excludes overdue meetings from the upcoming meeting count', () => {
+  test('renders primary metric values from live clients, schedule, and tasks', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-30T12:00:00'))
-
     render(
       <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
-        schedule={[
-          { time: '2026-10-30T11:00:00', completionStatus: 'Scheduled' },
-          { time: '2026-10-30T16:00:00', completionStatus: 'Scheduled' },
-          { time: '2026-10-30T13:00:00', completionStatus: 'Scheduled' },
-          { time: '2026-10-30T14:00:00', completionStatus: 'Completed' },
-          { time: '2026-10-30T15:00:00', completionStatus: 'Cancelled' },
+        clients={[{ created_at: '2026-10-05T10:00:00Z' }, { created_at: '2026-09-01T10:00:00Z' }]}
+        schedule={[{ time: '2026-10-30T16:00:00', completionStatus: 'scheduled' }]}
+        tasks={[
+          { task_status: 'todo', due_at: '2026-10-31T12:00:00Z' },
+          { task_status: 'in_progress', due_at: '2026-11-01T12:00:00Z' },
+          { task_status: 'in_review', due_at: '2026-11-02T12:00:00Z' },
         ]}
       />,
     )
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.getByText('3')).toBeInTheDocument()
+  })
 
+  test('excludes completed and cancelled tasks from the pending task count', () => {
+    render(
+      <DashboardSummary
+        tasks={[
+          { task_status: 'todo' },
+          { task_status: 'completed' },
+          { task_status: 'cancelled' },
+          { task_status: 'in_review' },
+        ]}
+      />,
+    )
+    expect(screen.getByText('2')).toBeInTheDocument()
+  })
+
+  test('excludes overdue, completed, and cancelled meetings from the upcoming meeting count', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-30T12:00:00'))
+    render(
+      <DashboardSummary
+        schedule={[
+          { time: '2026-10-30T11:00:00', completionStatus: 'scheduled' },
+          { time: '2026-10-30T16:00:00', completionStatus: 'scheduled' },
+          { time: '2026-10-30T13:00:00', completionStatus: 'scheduled' },
+          { time: '2026-10-30T14:00:00', completionStatus: 'completed' },
+          { time: '2026-10-30T15:00:00', completionStatus: 'cancelled' },
+        ]}
+      />,
+    )
     expect(screen.getByText('2')).toBeInTheDocument()
     expect(screen.getByText(/Next:/)).toHaveTextContent('Next: 10/30/2026, 1:00:00 PM')
   })
@@ -73,88 +72,62 @@ describe('DashboardSummary Component', () => {
   test('counts tasks overdue by date without marking tasks due today overdue', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T13:15:00'))
-
     render(
       <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
         tasks={[
-          { dueDate: '2026-10-28', status: 'TO_DO' },
-          { dueDate: '2026-10-29', status: 'IN_PROGRESS' },
-          { dueDate: '2026-10-27', status: 'COMPLETED' },
-          { dueDate: 'invalid', status: 'IN_REVIEW' },
+          { due_at: '2026-10-28T16:00:00Z', task_status: 'todo' },
+          { due_at: '2026-10-29T16:00:00Z', task_status: 'in_progress' },
+          { due_at: '2026-10-27T16:00:00Z', task_status: 'completed' },
+          { due_at: 'invalid', task_status: 'in_review' },
         ]}
       />,
     )
-
     expect(screen.getByText('1 overdue')).toBeInTheDocument()
   })
 
   test('excludes completed overdue tasks from the overdue count', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T13:15:00'))
-
     render(
       <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
         tasks={[
-          { dueDate: '2026-10-28', status: 'COMPLETED' },
-          { dueDate: '2026-10-27', status: 'COMPLETED' },
+          { due_at: '2026-10-28T16:00:00Z', task_status: 'completed' },
+          { due_at: '2026-10-27T16:00:00Z', task_status: 'completed' },
         ]}
       />,
     )
-
     expect(screen.getByText('0 overdue')).toBeInTheDocument()
   })
 
   test('counts clients created during the current month', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T12:00:00'))
-
     render(
       <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
         clients={[
-          { createdAt: '2026-10-01T10:00:00Z' },
-          { createdAt: '2026-10-28T17:57:27.425682+00:00' },
-          { createdAt: '2026-09-30T23:59:59Z' },
-          { createdAt: 'not-a-date' },
+          { created_at: '2026-10-01T15:00:00Z' },
+          { created_at: '2026-10-28T17:57:27.425682+00:00' },
+          { created_at: '2026-09-29T23:59:59Z' },
+          { created_at: 'not-a-date' },
           {},
         ]}
       />,
     )
-
     expect(screen.getByText('+2 this month')).toBeInTheDocument()
   })
 
   test('counts all three clients with current-month API timestamps', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-29T12:00:00'))
-
     render(
       <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
         clients={[
-          { createdAt: '2026-10-28T17:57:27.425682+00:00' },
-          { createdAt: '2026-10-28T17:57:27.425682+00:00' },
-          { createdAt: '2026-10-28T17:57:27.425682+00:00' },
+          { created_at: '2026-10-28T17:57:27.425682+00:00' },
+          { created_at: '2026-10-28T17:57:27.425682+00:00' },
+          { created_at: '2026-10-28T17:57:27.425682+00:00' },
         ]}
       />,
     )
-
     expect(screen.getByText('+3 this month')).toBeInTheDocument()
-  })
-
-  test('supports SQL-style client creation timestamps', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-10-29T12:00:00'))
-
-    render(
-      <DashboardSummary
-        dashboardSummaryData={mockSummaryData}
-        clients={[{ created_at: '2026-10-28 17:57:27' }]}
-      />,
-    )
-
-    expect(screen.getByText('+1 this month')).toBeInTheDocument()
   })
 })

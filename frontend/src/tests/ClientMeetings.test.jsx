@@ -1,74 +1,180 @@
 // 50% or more AI-generated code
-import { cleanup, render, screen, within } from '@testing-library/react'
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '@testing-library/jest-dom/vitest'
+import { createMeeting, listMeetings, updateMeetingStatus } from '../api/meetings'
 import ClientMeetings from '../components/client_profile/ClientMeetings'
-import { getCurrentAdvisor } from '../services/AuthApi'
-import { getClientMeetings } from '../services/MeetingApi'
 
-vi.mock('../services/AuthApi', () => ({ getCurrentAdvisor: vi.fn() }))
-vi.mock('../services/MeetingApi', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getClientMeetings: vi.fn(),
+vi.mock('../api/meetings', () => ({
+  listMeetings: vi.fn(),
+  createMeeting: vi.fn(),
+  updateMeetingStatus: vi.fn(),
 }))
+
+const CLIENT_ID = '0195a1b2-c3d4-7e5f-8a9b-000000000004'
+const CLIENT = { id: CLIENT_ID, display_name: 'Alice Smith' }
 
 const DAY = 24 * 60 * 60 * 1000
 const fromNow = (days) => new Date(Date.now() + days * DAY).toISOString()
 
 describe('ClientMeetings', () => {
   beforeEach(() => {
-    getCurrentAdvisor.mockResolvedValue({ id: 7 })
+    vi.clearAllMocks()
   })
 
   afterEach(() => {
     cleanup()
-    vi.clearAllMocks()
   })
 
-  it('shows the next meeting with its Meet link and the previous meetings', async () => {
-    getClientMeetings.mockResolvedValue([
+  it('loads and displays client meetings with meet links and status selector', async () => {
+    listMeetings.mockResolvedValue([
       {
-        id: 1,
-        meeting_date: fromNow(3),
+        id: 'meeting-1',
+        title: 'Portfolio Review',
+        scheduled_at: fromNow(3),
         duration_minutes: 45,
-        completion_status: 'Scheduled',
-        meeting_uri: 'https://meet.google.com/abc-defg-hij',
+        meeting_mode: 'video',
+        location_or_platform: 'Google Meet',
+        agenda: 'Review RRSP contributions',
+        completion_status: 'scheduled',
+        meeting_url: 'https://meet.google.com/abc-defg-hij',
       },
-      { id: 2, meeting_date: fromNow(-2), duration_minutes: 60, completion_status: 'Completed' },
-      { id: 3, meeting_date: fromNow(-10), completion_status: 'Cancelled' },
-      { id: 4, meeting_date: fromNow(-1), completion_status: 'Scheduled' },
+      {
+        id: 'meeting-2',
+        title: 'Initial Intro',
+        scheduled_at: fromNow(-2),
+        duration_minutes: 60,
+        meeting_mode: 'phone',
+        location_or_platform: null,
+        agenda: null,
+        completion_status: 'completed',
+        meeting_url: null,
+      },
     ])
-    render(<ClientMeetings clientId={4} />)
 
-    const next = await screen.findByRole('region', { name: 'Next meeting' })
-    expect(within(next).getByRole('link', { name: 'Join Google Meet' })).toHaveAttribute(
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
+
+    expect(await screen.findByText('Portfolio Review')).toBeInTheDocument()
+    expect(screen.getByText('Review RRSP contributions')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Join Meeting' })).toHaveAttribute(
       'href',
       'https://meet.google.com/abc-defg-hij',
     )
-    expect(within(next).getByText(/–/)).toBeInTheDocument()
-    expect(getClientMeetings).toHaveBeenCalledWith(7, 4)
+    expect(screen.getByText('Initial Intro')).toBeInTheDocument()
+    expect(screen.getByLabelText('Status for Portfolio Review')).toHaveValue('scheduled')
+    expect(screen.getByLabelText('Status for Initial Intro')).toHaveValue('completed')
 
-    const previous = screen.getByRole('region', { name: 'Previous meetings' })
-    const items = within(previous).getAllByRole('listitem')
-    expect(items.map((item) => item.lastChild.textContent)).toEqual([
-      'Not marked complete',
-      'Completed',
-      'Cancelled',
-    ])
+    expect(listMeetings).toHaveBeenCalledWith({
+      client_id: CLIENT_ID,
+      limit: 100,
+      signal: expect.any(AbortSignal),
+    })
   })
 
-  it('shows empty states', async () => {
-    getClientMeetings.mockResolvedValue([])
-    render(<ClientMeetings clientId="4" />)
+  it('updates a meeting completion status via PATCH', async () => {
+    listMeetings.mockResolvedValue([
+      {
+        id: 'meeting-1',
+        title: 'Portfolio Review',
+        scheduled_at: fromNow(1),
+        duration_minutes: 30,
+        meeting_mode: 'video',
+        completion_status: 'scheduled',
+      },
+    ])
+    updateMeetingStatus.mockResolvedValue({
+      id: 'meeting-1',
+      completion_status: 'completed',
+    })
 
-    expect(await screen.findByText('No upcoming meeting scheduled.')).toBeInTheDocument()
-    expect(screen.getByText('No previous meetings.')).toBeInTheDocument()
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
+
+    const select = await screen.findByLabelText('Status for Portfolio Review')
+    fireEvent.change(select, { target: { value: 'completed' } })
+
+    await waitFor(() => {
+      expect(updateMeetingStatus).toHaveBeenCalledWith('meeting-1', 'completed')
+      expect(select).toHaveValue('completed')
+    })
+  })
+
+  it('schedules a new meeting from the inline form', async () => {
+    listMeetings.mockResolvedValue([])
+    const created = {
+      id: 'meeting-new',
+      title: 'Tax Planning Session',
+      scheduled_at: '2026-12-20T15:00:00.000Z',
+      duration_minutes: 60,
+      meeting_mode: 'video',
+      agenda: 'Discuss TFSA room',
+      completion_status: 'scheduled',
+    }
+    createMeeting.mockResolvedValue(created)
+
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
+
+    await screen.findByText('No meetings scheduled for this client yet.')
+    fireEvent.click(screen.getByRole('button', { name: '+ Schedule Meeting' }))
+
+    fireEvent.change(screen.getByLabelText(/Title/), {
+      target: { value: 'Tax Planning Session' },
+    })
+    fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
+    fireEvent.change(screen.getByLabelText(/Start Time/), { target: { value: '10:00' } })
+    fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '60' } })
+    fireEvent.change(screen.getByLabelText('Agenda'), {
+      target: { value: 'Discuss TFSA room' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Meeting' }))
+
+    expect(await screen.findByText('Tax Planning Session')).toBeInTheDocument()
+    expect(createMeeting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Tax Planning Session',
+        client_id: CLIENT_ID,
+        meeting_mode: 'video',
+        agenda: 'Discuss TFSA room',
+        is_busy: true,
+        create_google_meet: false,
+      }),
+    )
+    const [{ start_at, end_at }] = createMeeting.mock.calls[0]
+    expect((new Date(end_at) - new Date(start_at)) / 60_000).toBe(60)
+  })
+
+  it('shows empty state when no meetings exist', async () => {
+    listMeetings.mockResolvedValue([])
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
+    expect(
+      await screen.findByText('No meetings scheduled for this client yet.'),
+    ).toBeInTheDocument()
   })
 
   it('shows a loading message, then an error when meetings cannot load', async () => {
-    getClientMeetings.mockRejectedValue(new Error('Unable to load meetings.'))
-    render(<ClientMeetings clientId={4} />)
-
+    listMeetings.mockRejectedValue(new Error('Unable to load meetings.'))
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
     expect(screen.getByRole('status')).toHaveTextContent('Loading meetings')
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load meetings.')
+  })
+
+  it('displays conflict error when scheduling overlaps', async () => {
+    listMeetings.mockResolvedValue([])
+    const conflict = new Error('Conflict')
+    conflict.status = 409
+    createMeeting.mockRejectedValue(conflict)
+
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
+    await screen.findByText('No meetings scheduled for this client yet.')
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Schedule Meeting' }))
+    fireEvent.change(screen.getByLabelText(/Title/), { target: { value: 'Overlap Call' } })
+    fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Meeting' }))
+
+    const section = screen.getByRole('region', { name: 'Client Meetings' })
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      'This slot conflicts with an existing meeting or booking.',
+    )
   })
 })

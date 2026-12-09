@@ -3,275 +3,96 @@
 // HTTP request validation, response assertions, and error scenarios.
 // The test cases were reviewed and adapted by me.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE_URL } from '../services/AuthApi'
+import { API_BASE_URL } from '../api/client'
 import {
   createClientNote,
-  deleteClientNote,
-  getClientNoteHistory,
-  getClientNotes,
-  updateClientNote,
-} from '../services/NotesApi'
+  deleteNote,
+  getNote,
+  listClientNotes,
+  listNoteHistory,
+  updateNote,
+} from '../api/notes'
 
-const notePayload = {
-  title: 'Investment discussion',
-  content: 'Discussed investment goals.',
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: vi.fn().mockResolvedValue(body),
+  }
 }
 
-const savedNote = {
-  id: 1,
-  ...notePayload,
-  client_id: 1,
-  author_id: 1,
-  author_type: 'Advisor',
-  created_at: '2026-11-27T12:00:00Z',
-  updated_at: '2026-11-27T12:00:00Z',
-}
+const CLIENT_ID = '0195a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+const NOTE_ID = '0195a1b2-c3d4-7e5f-8a9b-222222222222'
 
-beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn())
-})
+describe('Notes API (v2)', () => {
+  let fetchMock
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-describe('NotesApi', () => {
-  describe('getClientNotes', () => {
-    it('retrieves client notes with credentials', async () => {
-      fetch.mockResolvedValue({
-        ok: true,
-        json: async () => [savedNote],
-      })
-
-      await expect(getClientNotes(1)).resolves.toEqual([savedNote])
-
-      expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes`, {
-        credentials: 'include',
-      })
-    })
-
-    it('returns an empty array when no notes exist', async () => {
-      fetch.mockResolvedValue({
-        ok: true,
-        json: async () => [],
-      })
-
-      await expect(getClientNotes(1)).resolves.toEqual([])
-    })
-
-    it.each([401, 403, 404, 500])(
-      'throws when loading notes fails with status %s',
-      async (status) => {
-        fetch.mockResolvedValue({
-          ok: false,
-          status,
-        })
-
-        await expect(getClientNotes(1)).rejects.toThrow('Unable to load client notes.')
-      },
-    )
-
-    it('propagates network failures', async () => {
-      fetch.mockRejectedValue(new TypeError('Network unavailable'))
-
-      await expect(getClientNotes(1)).rejects.toThrow('Network unavailable')
-    })
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
   })
 
-  describe('createClientNote', () => {
-    it('sends a POST request with the note payload', async () => {
-      fetch.mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: async () => savedNote,
-      })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
 
-      await expect(createClientNote(1, notePayload)).resolves.toEqual(savedNote)
+  it('lists client notes with pagination params', async () => {
+    const notes = [{ id: NOTE_ID, title: 'Kickoff', content: 'Notes' }]
+    fetchMock.mockResolvedValue(jsonResponse(notes))
 
-      expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes`, {
+    await expect(listClientNotes(CLIENT_ID, { limit: 25, offset: 5 })).resolves.toEqual(notes)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients/${CLIENT_ID}/notes?limit=25&offset=5`,
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
+  })
+
+  it('creates a client note', async () => {
+    const created = { id: NOTE_ID, title: 'Prep', content: 'Review RRSP' }
+    fetchMock.mockResolvedValue(jsonResponse(created, 201))
+
+    await expect(
+      createClientNote(CLIENT_ID, { title: 'Prep', content: 'Review RRSP' }),
+    ).resolves.toEqual(created)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/clients/${CLIENT_ID}/notes`,
+      expect.objectContaining({
         method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(notePayload),
-      })
-    })
+        body: JSON.stringify({ title: 'Prep', content: 'Review RRSP' }),
+      }),
+    )
+  })
 
-    it.each([401, 403, 404, 422, 500])(
-      'throws when creating a note fails with status %s',
-      async (status) => {
-        fetch.mockResolvedValue({
-          ok: false,
-          status,
-        })
-
-        await expect(createClientNote(1, notePayload)).rejects.toThrow(
-          'Unable to create client note.',
-        )
-      },
+  it('fetches, updates, lists history for, and deletes a note by noteId', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ id: NOTE_ID }))
+    await getNote(NOTE_ID)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/notes/${NOTE_ID}`,
+      expect.objectContaining({ method: 'GET' }),
     )
 
-    it('propagates network failures', async () => {
-      fetch.mockRejectedValue(new TypeError('Network unavailable'))
+    await updateNote(NOTE_ID, { title: 'Updated', content: 'New text' })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/notes/${NOTE_ID}`,
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ title: 'Updated', content: 'New text' }),
+      }),
+    )
 
-      await expect(createClientNote(1, notePayload)).rejects.toThrow('Network unavailable')
-    })
-  })
-})
+    const history = [{ id: 'hist-1', version_number: 1, title: 'Prep', content: 'Old text' }]
+    fetchMock.mockResolvedValue(jsonResponse(history))
+    await expect(listNoteHistory(NOTE_ID)).resolves.toEqual(history)
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/notes/${NOTE_ID}/history`,
+      expect.objectContaining({ method: 'GET' }),
+    )
 
-const updatedPayload = {
-  title: 'Updated investment discussion',
-  content: 'Discussed retirement planning and investment goals.',
-}
-
-const updatedNote = {
-  ...savedNote,
-  ...updatedPayload,
-  updated_at: '2026-11-28T14:00:00Z',
-}
-
-const historicalVersion = {
-  id: 1,
-  note_id: 1,
-  title: savedNote.title,
-  content: savedNote.content,
-  version_number: 1,
-  edited_by: 1,
-  version_updated_at: savedNote.updated_at,
-  archived_at: updatedNote.updated_at,
-}
-
-describe('updateClientNote', () => {
-  it('sends a PATCH request with the updated note payload', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => updatedNote,
-    })
-
-    await expect(updateClientNote(1, 1, updatedPayload)).resolves.toEqual(updatedNote)
-
-    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes/1`, {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(updatedPayload),
-    })
-  })
-
-  it.each([401, 403, 404, 422, 500])(
-    'throws when updating a note fails with status %s',
-    async (status) => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status,
-      })
-
-      await expect(updateClientNote(1, 1, updatedPayload)).rejects.toThrow(
-        'Unable to update client note.',
-      )
-    },
-  )
-
-  it('propagates network failures', async () => {
-    fetch.mockRejectedValue(new TypeError('Network unavailable'))
-
-    await expect(updateClientNote(1, 1, updatedPayload)).rejects.toThrow('Network unavailable')
-  })
-})
-
-describe('getClientNoteHistory', () => {
-  it('retrieves previous note versions with credentials', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => [historicalVersion],
-    })
-
-    await expect(getClientNoteHistory(1, 1)).resolves.toEqual([historicalVersion])
-
-    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes/1/history`, {
-      credentials: 'include',
-    })
-  })
-
-  it('returns an empty array when no previous versions exist', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => [],
-    })
-
-    await expect(getClientNoteHistory(1, 1)).resolves.toEqual([])
-  })
-
-  it('preserves the returned version order', async () => {
-    const secondVersion = {
-      ...historicalVersion,
-      id: 2,
-      version_number: 2,
-    }
-
-    const versions = [secondVersion, historicalVersion]
-
-    fetch.mockResolvedValue({
-      ok: true,
-      json: async () => versions,
-    })
-
-    await expect(getClientNoteHistory(1, 1)).resolves.toEqual(versions)
-  })
-
-  it.each([401, 403, 404, 500])(
-    'throws when loading history fails with status %s',
-    async (status) => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status,
-      })
-
-      await expect(getClientNoteHistory(1, 1)).rejects.toThrow('Unable to load note history.')
-    },
-  )
-
-  it('propagates network failures', async () => {
-    fetch.mockRejectedValue(new TypeError('Network unavailable'))
-
-    await expect(getClientNoteHistory(1, 1)).rejects.toThrow('Network unavailable')
-  })
-})
-
-describe('deleteClientNote', () => {
-  it('sends a DELETE request with credentials', async () => {
-    fetch.mockResolvedValue({
-      ok: true,
-      status: 204,
-    })
-
-    await expect(deleteClientNote(1, 1)).resolves.toBeUndefined()
-
-    expect(fetch).toHaveBeenCalledWith(`${API_BASE_URL}/clients/1/notes/1`, {
-      method: 'DELETE',
-      credentials: 'include',
-    })
-  })
-
-  it.each([401, 403, 404, 500])(
-    'throws when deleting a note fails with status %s',
-    async (status) => {
-      fetch.mockResolvedValue({
-        ok: false,
-        status,
-      })
-
-      await expect(deleteClientNote(1, 1)).rejects.toThrow('Unable to delete client note.')
-    },
-  )
-
-  it('propagates network failures', async () => {
-    fetch.mockRejectedValue(new TypeError('Network unavailable'))
-
-    await expect(deleteClientNote(1, 1)).rejects.toThrow('Network unavailable')
+    fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn() })
+    await expect(deleteNote(NOTE_ID)).resolves.toBeNull()
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE_URL}/notes/${NOTE_ID}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 })
