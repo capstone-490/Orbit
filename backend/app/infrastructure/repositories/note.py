@@ -6,7 +6,7 @@ from uuid import UUID, uuid7
 
 from sqlalchemy import RowMapping, insert, select, update
 
-from app.domain.entities import Note
+from app.domain.entities import Note, NoteHistoryEntry
 from app.domain.repositories import AbstractNoteRepository
 from app.infrastructure.repositories.helpers import (
     BaseSqlAlchemyRepository,
@@ -78,6 +78,39 @@ class SqlAlchemyNoteRepository(BaseSqlAlchemyRepository, AbstractNoteRepository)
                 c.c.primary_advisor_membership_id == advisor_membership_id
             )
         return [self._row_to_entity(row) for row in await self._all(stmt)]
+
+    async def list_history(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        note_id: UUID,
+    ) -> list[NoteHistoryEntry]:
+        stmt = (
+            select(nh)
+            .where(
+                nh.c.organization_id == organization_id,
+                nh.c.subscription_id == subscription_id,
+                nh.c.note_id == note_id,
+            )
+            .order_by(nh.c.version_number.desc(), nh.c.archived_at.desc())
+        )
+        return [self._history_row_to_entity(row) for row in await self._all(stmt)]
+
+    @staticmethod
+    def _history_row_to_entity(row: RowMapping) -> NoteHistoryEntry:
+        return NoteHistoryEntry(
+            id=row["id"],
+            organization_id=row["organization_id"],
+            subscription_id=row["subscription_id"],
+            note_id=row["note_id"],
+            version_number=int(row["version_number"]),
+            title=str(row["title"]),
+            content=str(row["content"]),
+            edited_by_membership_id=row["edited_by_membership_id"],
+            edited_by_agent_id=row["edited_by_agent_id"],
+            version_updated_at=row["version_updated_at"],
+            archived_at=row["archived_at"],
+        )
 
     async def add(self, note: Note) -> None:
         stmt = (

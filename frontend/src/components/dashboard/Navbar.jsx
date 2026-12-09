@@ -2,17 +2,21 @@
 import { useState } from 'react'
 import { FiBell, FiLogOut, FiMenu, FiUser, FiX } from 'react-icons/fi'
 import { NavLink, useNavigate } from 'react-router-dom'
+import { logoutAdvisor } from '../../api/auth'
 import orbitLogo from '../../assets/orbit-logo.png'
-import { logoutAdvisor } from '../../services/AuthApi'
 import '../../styles/Navbar.css'
 
-function Navbar({ user }) {
+function Navbar({ user, onSignOut }) {
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
 
   async function handleSignOut() {
     try {
-      await logoutAdvisor()
+      if (onSignOut) {
+        await onSignOut()
+      } else {
+        await logoutAdvisor()
+      }
     } finally {
       setMenuOpen(false)
       navigate('/login', { replace: true })
@@ -80,7 +84,7 @@ function Navbar({ user }) {
         <div className="navbar-profile">
           <FiBell className="notification-icon" size={20} />
 
-          <span className="profile-avatar">
+          <span className="profile-avatar" title={user.name || user.email}>
             <FiUser size={18} />
           </span>
 

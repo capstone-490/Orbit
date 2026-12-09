@@ -1,23 +1,23 @@
 // Substantial AI assistance used; verified with frontend tests and production build.
 import { useState } from 'react'
-import { FiArrowRight, FiEye, FiEyeOff, FiLock, FiMail, FiUser } from 'react-icons/fi'
+import { FiArrowRight, FiBriefcase, FiEye, FiEyeOff, FiLock, FiMail, FiUser } from 'react-icons/fi'
 import { Link, useNavigate } from 'react-router-dom'
+import { registerAdvisor } from '../api/auth'
 import orbitLogo from '../assets/orbit-logo.png'
-import { registerAdvisor } from '../services/AuthApi'
+import AnimatedOrbitBackground from '../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
+import { getBrowserTimezone } from '../constants/enums'
 import '../styles/Login.css'
 import '../styles/CreateAccount.css'
 
 function CreateAccount() {
   const navigate = useNavigate()
-
-  const [username, setUsername] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [organizationName, setOrganizationName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
@@ -26,13 +26,9 @@ function CreateAccount() {
     event.preventDefault()
     setError('')
 
-    if (!username.trim()) {
-      setError('Please enter a username.')
-      return
-    }
-
-    if (username.trim().length > 100) {
-      setError('Username must be 100 characters or fewer.')
+    const cleanName = displayName.trim()
+    if (!cleanName || cleanName.length > 120) {
+      setError('Full name must be between 1 and 120 characters.')
       return
     }
 
@@ -50,9 +46,11 @@ function CreateAccount() {
 
     try {
       await registerAdvisor({
-        username: username.trim(),
+        display_name: cleanName,
         email: email.trim().toLowerCase(),
         password,
+        organization_name: organizationName.trim() || undefined,
+        timezone: getBrowserTimezone(),
       })
 
       setSuccess(true)
@@ -71,11 +69,7 @@ function CreateAccount() {
 
   return (
     <main className="login-page">
-      <div className="login-orbit login-orbit-one" />
-      <div className="login-orbit login-orbit-two" />
-      <span className="login-dot login-dot-one" />
-      <span className="login-dot login-dot-two" />
-      <span className="login-dot login-dot-three" />
+      <AnimatedOrbitBackground />
 
       <section className="login-shell" aria-labelledby="registration-title">
         <div className="login-brand">
@@ -95,7 +89,7 @@ function CreateAccount() {
           {success ? (
             <div className="registration-success" role="status">
               <h2>Account created successfully!</h2>
-              <p>Your advisor account is ready. You can now sign in.</p>
+              <p>Your advisor workspace is provisioned. You can now sign in.</p>
 
               <button type="button" className="login-submit" onClick={() => navigate('/login')}>
                 Go to Sign In
@@ -106,19 +100,35 @@ function CreateAccount() {
             <>
               <form onSubmit={handleSubmit}>
                 <div className="login-field">
-                  <label htmlFor="registration-username">Username</label>
+                  <label htmlFor="registration-display-name">Full Name</label>
                   <div className="login-input-wrap">
                     <FiUser aria-hidden="true" />
                     <input
-                      id="registration-username"
-                      name="username"
+                      id="registration-display-name"
+                      name="display_name"
                       type="text"
-                      autoComplete="username"
-                      placeholder="Enter your username"
-                      maxLength={100}
-                      value={username}
-                      onChange={(event) => setUsername(event.target.value)}
+                      autoComplete="name"
+                      placeholder="Jane Doe"
+                      maxLength={120}
+                      value={displayName}
+                      onChange={(event) => setDisplayName(event.target.value)}
                       required
+                    />
+                  </div>
+                </div>
+
+                <div className="login-field">
+                  <label htmlFor="registration-org">Practice / Organization (Optional)</label>
+                  <div className="login-input-wrap">
+                    <FiBriefcase aria-hidden="true" />
+                    <input
+                      id="registration-org"
+                      name="organization_name"
+                      type="text"
+                      placeholder="Maple Leaf Wealth Advisory"
+                      maxLength={150}
+                      value={organizationName}
+                      onChange={(event) => setOrganizationName(event.target.value)}
                     />
                   </div>
                 </div>

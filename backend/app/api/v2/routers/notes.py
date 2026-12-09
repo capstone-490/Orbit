@@ -6,7 +6,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.api.v2.schemas.notes import NoteCreateRequest, NoteResponse, NoteUpdateRequest
+from app.api.v2.schemas.notes import (
+    NoteCreateRequest,
+    NoteHistoryResponse,
+    NoteResponse,
+    NoteUpdateRequest,
+)
 from app.dependencies.authentication import AuthPrincipal, get_current_principal
 from app.dependencies.uow import get_clock, get_note_service
 from app.services.notes import NoteService
@@ -26,6 +31,16 @@ async def list_client_notes(
         principal, client_id=client_id, limit=limit, offset=offset
     )
     return [NoteResponse.model_validate(n) for n in notes]
+
+
+@router.get("/notes/{note_id}/history", response_model=list[NoteHistoryResponse])
+async def list_note_history(
+    note_id: UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    service: NoteService = Depends(get_note_service),
+) -> list[NoteHistoryResponse]:
+    entries = await service.list_note_history(principal, note_id=note_id)
+    return [NoteHistoryResponse.model_validate(entry) for entry in entries]
 
 
 @router.post(
