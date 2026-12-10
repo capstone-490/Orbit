@@ -412,6 +412,10 @@ def upgrade() -> None:
             task_title VARCHAR(255) NOT NULL,
             status VARCHAR(16) NOT NULL DEFAULT 'TO_DO'
                 CHECK (status IN ('TO_DO', 'IN_PROGRESS', 'IN_REVIEW', 'COMPLETED')),
+            category TEXT NOT NULL DEFAULT 'Presentations'
+                CHECK (category IN ('Presentations', 'Follow-ups')),
+            priority TEXT NOT NULL DEFAULT 'Medium'
+                CHECK (priority IN ('Low', 'Medium', 'High')),
             due_date DATE NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
