@@ -333,3 +333,17 @@ Corrections made to AI output:
   - Fixed MyPy errors in `advisor.py` by keeping the database row and the
     returned ids in separate variables.
   - A test meeting failed a database check until it was given an organizer.
+
+### Frontend  port to API v2 & Legacy v1 Decommissioning (PR #255)
+
+AI assisted in designing and executing the single-shot cutover of the React frontend (`frontend/src/`) from the legacy v1 endpoints and dual-version `FlaggedView`/`src/v2/` staging setup to a unified API v2 architecture. Specifically, AI generated the consolidated `src/api/*` client layer (cookie credentials, `204` handling, and FastAPI string/422 error parsing), centralized v2 snake_case enums and validation helpers in `src/constants/enums.js`, and refactored authentication, routing, client profiles, versioned financial snapshots, unified tasks/follow-ups with optimistic locking (`expected_version`), advisor calendar/availability, and token-scoped two-phase public booking.
+
+Wiring the read path for immutable archived note versions across the v2 backend layers (`NoteHistoryEntry` domain entity, `AbstractNoteRepository.list_history` and `NoteService.list_note_history` enforcing tenant context) and connecting `ClientNotes.jsx` to display archived versions in `ClientNoteHistoryDialog`
+
+Verification:
+
+- Updated and executed the full Vitest frontend suite (9 API unit test files and 30 component/page test files, covering happy paths, validation errors, `409` conflicts, `404` empty states, and `AbortController` cancellation).
+- Verified zero lint errors with `pnpm check`, verified production bundling with `pnpm build`, and manually tested end-to-end flows across Auth, Clients, Financial Snapshots, Notes, Tasks, Follow-Ups, Availability, Calendar, and incognito Public Booking with DevTools confirming all traffic hits /api/v2/*
+- Verified backend cleanup with `ruff check`, `mypy`.
+- Verified OpenAPI registration at /docs, tested end-to-end (create note -> edit note to archive version 1 -> fetch history), and covered both the API client and UI history dialog.
+- Verified backend style and types via ruff and mypy
