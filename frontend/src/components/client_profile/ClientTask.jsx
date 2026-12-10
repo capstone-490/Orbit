@@ -52,20 +52,29 @@ function ClientTask({ client, clientId }) {
 
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
+
+    setTasks([])
+    setFollowUps([])
+    setLoading(true)
+    setError('')
+    setActionError('')
 
     async function loadClientTasks() {
       try {
         const advisor = await getCurrentAdvisor()
+        if (!active) return
         if (!Number.isSafeInteger(advisor.id) || advisor.id <= 0) {
           throw new Error('Unable to identify the signed-in advisor.')
         }
 
+        const requestOptions = withAuthCredentials({ signal: controller.signal })
         const [taskResponse, followUpResponse] = await Promise.all([
           fetch(
             `${API_BASE_URL}/advisors/${advisor.id}/tasks?client_id=${clientId}`,
-            withAuthCredentials(),
+            requestOptions,
           ),
-          fetch(`${API_BASE_URL}/follow-ups?client_id=${clientId}`, withAuthCredentials()),
+          fetch(`${API_BASE_URL}/follow-ups?client_id=${clientId}`, requestOptions),
         ])
 
         if (!taskResponse.ok) throw new Error('Unable to load this client’s tasks.')
@@ -97,6 +106,7 @@ function ClientTask({ client, clientId }) {
     void loadClientTasks()
     return () => {
       active = false
+      controller.abort()
     }
   }, [clientId])
 
@@ -133,6 +143,7 @@ function ClientTask({ client, clientId }) {
     return true
   })
   const activeCount = profileItems.filter((item) => !isComplete(item)).length
+  const clientEmail = typeof client.email === 'string' ? client.email.trim() : ''
 
   async function completeItem(item) {
     setActionError('')
@@ -220,8 +231,10 @@ function ClientTask({ client, clientId }) {
 
   if (loading) {
     return (
-      <section className="client-task-section" aria-label="Client tasks">
-        <p role="status">Loading client tasks...</p>
+      <section className="client-task-section" aria-label="Client tasks" aria-busy="true">
+        <p role="status" aria-live="polite">
+          Loading client tasks...
+        </p>
       </section>
     )
   }
@@ -238,28 +251,40 @@ function ClientTask({ client, clientId }) {
 
   return (
     <section className="client-task-section" aria-label="Client tasks">
-      <div className="client-task-toolbar">
+      <header className="client-task-header">
         <div>
-          <span className="client-task-count">{activeCount} Active Tasks</span>
-          <fieldset className="client-task-filters">
-            <legend className="client-task-filter-legend">Filter client tasks</legend>
-            {filters.map((filter) => (
-              <button
-                type="button"
-                key={filter}
-                className={selectedFilter === filter ? 'is-selected' : ''}
-                aria-pressed={selectedFilter === filter}
-                onClick={() => setSelectedFilter(filter)}
-              >
-                {filter}
-              </button>
-            ))}
-          </fieldset>
+          <p className="client-task-eyebrow">Stay on top of the details</p>
+          <h2 id="client-task-title">Tasks &amp; follow-ups</h2>
+          <p className="client-task-description">
+            Keep track of what needs attention for {client.name}.
+          </p>
         </div>
+        <span className="client-task-count" role="status" aria-live="polite">
+          <strong>{activeCount}</strong> active {activeCount === 1 ? 'task' : 'tasks'}
+        </span>
+      </header>
+
+      <div className="client-task-toolbar">
+        <fieldset className="client-task-filters">
+          <legend className="client-task-filter-legend">Filter client tasks</legend>
+          {filters.map((filter) => (
+            <button
+              type="button"
+              key={filter}
+              className={selectedFilter === filter ? 'is-selected' : ''}
+              aria-pressed={selectedFilter === filter}
+              onClick={() => setSelectedFilter(filter)}
+            >
+              {filter}
+            </button>
+          ))}
+        </fieldset>
         <div className="client-task-actions">
-          <a className="client-task-email" href={`mailto:${client.email}`}>
-            Send Email
-          </a>
+          {clientEmail && (
+            <a className="client-task-email" href={`mailto:${clientEmail}`}>
+              Send Email
+            </a>
+          )}
           <button
             type="button"
             className="client-task-add"
@@ -286,6 +311,9 @@ function ClientTask({ client, clientId }) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="client-task-modal-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !isSavingTask) setIsAddTaskOpen(false)
+            }}
           >
             <h2 id="client-task-modal-title">Add Task for {client.name}</h2>
             <form onSubmit={addTask}>
@@ -294,6 +322,7 @@ function ClientTask({ client, clientId }) {
                 <input
                   required
                   maxLength={255}
+                  autoFocus
                   value={taskForm.taskTitle}
                   onChange={(event) =>
                     setTaskForm((current) => ({ ...current, taskTitle: event.target.value }))
@@ -355,7 +384,7 @@ function ClientTask({ client, clientId }) {
       )}
 
       {visibleItems.length ? (
-        <ul className="client-task-list">
+        <ul className="client-task-list" aria-label="Tasks and follow-ups">
           {visibleItems.map((item) => (
             <li className="client-task-card" key={item.id}>
               <div className="client-task-card-heading">
@@ -373,12 +402,17 @@ function ClientTask({ client, clientId }) {
                 >
                   {displayStatus(item.status)}
                 </span>
-                <span>Due {displayDate(item.dueDate)}</span>
+                {item.dueDate ? (
+                  <time dateTime={item.dueDate}>Due {displayDate(item.dueDate)}</time>
+                ) : (
+                  <span>No due date</span>
+                )}
               </div>
               {!isComplete(item) && (
                 <button
                   type="button"
                   className="client-task-complete"
+                  aria-label={`Complete ${item.title}`}
                   onClick={() => void completeItem(item)}
                 >
                   Complete
@@ -388,7 +422,9 @@ function ClientTask({ client, clientId }) {
           ))}
         </ul>
       ) : (
-        <p className="client-task-empty">No tasks in this category.</p>
+        <p className="client-task-empty" role="status">
+          No tasks in this category.
+        </p>
       )}
     </section>
   )

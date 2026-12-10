@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import ClientInfo from '../pages/ClientInfo'
 import { getCurrentAdvisor } from '../services/AuthApi'
 
@@ -48,6 +48,14 @@ const followUp = {
 
 function response(data, ok = true) {
   return { ok, json: vi.fn().mockResolvedValue(data) }
+}
+
+function deferred() {
+  let resolve
+  const promise = new Promise((resolvePromise) => {
+    resolve = resolvePromise
+  })
+  return { promise, resolve }
 }
 
 function mockProfileFetch({
@@ -99,7 +107,7 @@ describe('Client tasks tab', () => {
     expect(screen.getByText('High')).toBeInTheDocument()
     expect(screen.getByText('To do')).toBeInTheDocument()
     expect(screen.getByText(/Dec 1, 2026/)).toBeInTheDocument()
-    expect(screen.getByText('2 Active Tasks')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('2 active tasks')
     expect(screen.getByRole('link', { name: 'Send Email' })).toHaveAttribute(
       'href',
       'mailto:sarah@example.com',
@@ -112,6 +120,80 @@ describe('Client tasks tab', () => {
       '/api/v1/follow-ups?client_id=10',
       expect.objectContaining({ credentials: 'include' }),
     )
+  })
+
+  it.each([null, undefined, ''])('hides Send Email when the client email is %s', async (email) => {
+    mockProfileFetch({
+      clientResponse: response({ ...client, email }),
+      taskResponse: response([]),
+      followUpResponse: response([]),
+    })
+    await renderClientTasks()
+
+    expect(await screen.findByText('No tasks in this category.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Send Email' })).not.toBeInTheDocument()
+  })
+
+  it('clears the previous client tasks and ignores responses after switching clients', async () => {
+    const clientTwo = { ...client, id: 20, name: 'Jordan Doe' }
+    const previousTasks = deferred()
+    const previousFollowUps = deferred()
+    const nextClient = deferred()
+    const nextTasks = deferred()
+    const nextFollowUps = deferred()
+
+    const fetchMock = vi.fn((url) => {
+      if (url === '/api/v1/clients/10') return Promise.resolve(response(client))
+      if (url === '/api/v1/clients/20') return nextClient.promise
+      if (url.includes('/tasks?client_id=10')) return previousTasks.promise
+      if (url.includes('/follow-ups?client_id=10')) return previousFollowUps.promise
+      if (url.includes('/tasks?client_id=20')) return nextTasks.promise
+      if (url.includes('/follow-ups?client_id=20')) return nextFollowUps.promise
+      return Promise.resolve(response([], false))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/clients/10']}>
+        <Link to="/clients/20">Open Jordan’s profile</Link>
+        <Routes>
+          <Route path="/clients/:clientId" element={<ClientInfo />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: 'Sarah Smith' })
+    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
+    await screen.findByText('Loading client tasks...')
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/advisors/2/tasks?client_id=10',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      )
+    })
+    const previousTaskRequest = fetchMock.mock.calls.find(([url]) =>
+      url.includes('/tasks?client_id=10'),
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'Open Jordan’s profile' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading client information')
+    expect(screen.queryByRole('heading', { name: 'Sarah Smith' })).not.toBeInTheDocument()
+    expect(previousTaskRequest[1].signal.aborted).toBe(true)
+    nextClient.resolve(response(clientTwo))
+    expect(await screen.findByRole('heading', { name: 'Jordan Doe' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
+    await screen.findByText('Loading client tasks...')
+
+    expect(screen.queryByText('Prepare portfolio presentation')).not.toBeInTheDocument()
+
+    previousTasks.resolve(response([task]))
+    previousFollowUps.resolve(response([followUp]))
+    await Promise.resolve()
+    expect(screen.queryByText('Prepare portfolio presentation')).not.toBeInTheDocument()
+
+    nextTasks.resolve(response([{ ...task, id: 2, taskTitle: 'Review Jordan’s plan' }]))
+    nextFollowUps.resolve(response([]))
+    expect(await screen.findByText('Review Jordan’s plan')).toBeInTheDocument()
+    expect(screen.queryByText('Prepare portfolio presentation')).not.toBeInTheDocument()
   })
 
   it('filters categories and completes a task', async () => {
@@ -127,7 +209,9 @@ describe('Client tasks tab', () => {
     const presentationTask = screen.getByText('Prepare portfolio presentation')
     expect(presentationTask).toBeInTheDocument()
     fireEvent.click(
-      within(presentationTask.closest('li')).getByRole('button', { name: 'Complete' }),
+      within(presentationTask.closest('li')).getByRole('button', {
+        name: 'Complete Prepare portfolio presentation',
+      }),
     )
 
     await waitFor(() => {
@@ -231,7 +315,7 @@ describe('Client tasks tab', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Medium')).toBeInTheDocument()
     expect(screen.getByText('Waiting')).toBeInTheDocument()
-    expect(screen.getByText('Due No due date')).toBeInTheDocument()
+    expect(screen.getByText('No due date')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }))
     expect(screen.getByText('416-555-0101')).toBeInTheDocument()
@@ -244,7 +328,9 @@ describe('Client tasks tab', () => {
     await screen.findByText('Discuss investment options')
 
     const followUpCard = screen.getByText('Discuss investment options').closest('li')
-    fireEvent.click(within(followUpCard).getByRole('button', { name: 'Complete' }))
+    fireEvent.click(
+      within(followUpCard).getByRole('button', { name: 'Complete Discuss investment options' }),
+    )
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/follow-ups/3/status',
@@ -258,7 +344,7 @@ describe('Client tasks tab', () => {
     await screen.findByText('Prepare portfolio presentation')
     fireEvent.click(
       within(screen.getByText('Prepare portfolio presentation').closest('li')).getByRole('button', {
-        name: 'Complete',
+        name: 'Complete Prepare portfolio presentation',
       }),
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(

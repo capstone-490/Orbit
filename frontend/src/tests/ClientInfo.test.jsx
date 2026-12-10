@@ -209,7 +209,7 @@ describe('Client information page', () => {
 
     expect(await screen.findByText('Review portfolio')).toBeInTheDocument()
     expect(screen.getByText('Discuss next steps')).toBeInTheDocument()
-    expect(screen.getByText('2 Active Tasks')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('2 active tasks')
     expect(screen.getByRole('link', { name: 'Send Email' })).toHaveAttribute(
       'href',
       'mailto:alice@example.com',

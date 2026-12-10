@@ -36,6 +36,11 @@ function ClientInfo() {
   useEffect(() => {
     let active = true
 
+    setLoading(true)
+    setClient(null)
+    setError('')
+    setActiveTab('overview')
+
     const fetchClient = async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/clients/${clientId}`, withAuthCredentials())
@@ -122,7 +127,7 @@ function ClientInfo() {
     }
   }
 
-  if (loading) {
+  if (loading || (client && String(client.id) !== clientId)) {
     return (
       <main className="client-info-page">
         <p role="status">Loading client information...</p>
@@ -225,7 +230,7 @@ function ClientInfo() {
           role="tabpanel"
           aria-labelledby={`client-profile-tab-${activeTab}`}
         >
-          <ActiveTab client={client} clientId={client.id} />
+          <ActiveTab key={clientId} client={client} clientId={client.id} />
         </div>
       </section>
       {editing && (
