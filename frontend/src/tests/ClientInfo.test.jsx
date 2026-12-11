@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { getClientPresentations, updateClientPresentationStatus } from '../api/client_presentations'
 import { getClient, updateClient } from '../api/clients'
 import {
   createFinancialSnapshot,
@@ -19,6 +20,10 @@ import { listProtectionNeeds } from '../api/protectionNeeds'
 import { listTasks } from '../api/tasks'
 import ClientInfo from '../pages/ClientInfo'
 
+vi.mock('../api/client_presentations', () => ({
+  getClientPresentations: vi.fn(),
+  updateClientPresentationStatus: vi.fn(),
+}))
 vi.mock('../api/clients', () => ({
   getClient: vi.fn(),
   updateClient: vi.fn(),
@@ -102,6 +107,11 @@ beforeEach(() => {
   listMeetings.mockResolvedValue([])
   listTasks.mockResolvedValue([])
   listClientNotes.mockResolvedValue([])
+  getClientPresentations.mockResolvedValue([])
+  updateClientPresentationStatus.mockResolvedValue({
+    status: 'completed',
+    completed_at: '2026-12-05T01:00:00+00:00',
+  })
 })
 
 afterEach(() => {
@@ -160,10 +170,15 @@ describe('Client information page', () => {
     )
 
     fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('Documents for this client')
+    expect(
+      await within(screen.getByRole('tabpanel')).findByRole('heading', {
+        name: 'Stage presentations',
+      }),
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Client Tasks & Follow-Ups')
+    expect(await screen.findByText('No tasks assigned to this client yet.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Meetings' }))
     expect(
