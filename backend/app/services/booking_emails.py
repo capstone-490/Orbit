@@ -3,15 +3,56 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
+from email.headerregistry import Address
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.config import settings
 from app.observability.logging_config import get_logger
-from app.services.email import send_email
+from app.services.email import EmailAttachment, send_email
 
 logger = get_logger(__name__)
 DEFAULT_TIME_ZONE = ZoneInfo("America/Toronto")
+
+_REMINDER_TEMPLATES = {
+    "corporate_introduction": (
+        "Corporate Introduction",
+        "Meet your advisor, learn about the services and approach, and discuss your goals.",
+        ("Questions about working together", "Your priorities for the meeting"),
+    ),
+    "investment_education": (
+        "FC1 — Investment Education",
+        "Review investment fundamentals, account types, time horizon, and risk tolerance.",
+        ("Your investment questions", "Account statements, if readily available"),
+    ),
+    "tax_education": (
+        "FC2 — Tax Education",
+        "Discuss tax-efficient saving, registered accounts, and relevant deductions.",
+        (
+            "Your tax-planning questions",
+            "The account types or tax topics you want to discuss",
+        ),
+    ),
+    "insurance_education": (
+        "FC3 — Insurance Education",
+        "Review protection needs and learn about life, disability, and critical-illness coverage.",
+        ("Your coverage questions", "Existing policy summaries, if readily available"),
+    ),
+    "financial_needs_analysis": (
+        "Financial Needs Analysis",
+        "Review cash flow, assets, liabilities, and financial goals.",
+        (
+            "Your short- and long-term goals",
+            "A high-level view of income, expenses, and debts",
+        ),
+    ),
+    "financial_plan": (
+        "Financial Plan",
+        "Walk through your personalized financial plan and discuss next steps.",
+        ("Questions about the plan", "Any updated goals or financial information"),
+    ),
+}
 
 
 def _resolve_tz(tz_name: str | None) -> ZoneInfo:
@@ -57,6 +98,188 @@ def _send(to: str, subject: str, body: str, kind: str) -> None:
         send_email(to, subject, body)
     except Exception:
         logger.exception("Could not send %s email", kind)
+
+
+def _safe_meeting_url(value: str | None) -> str | None:
+    if not value or "\r" in value or "\n" in value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname == "meet.google.com"
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.port in (None, 443)
+        ):
+            return value
+    except ValueError:
+        pass
+    return None
+
+
+def _escape_ical_text(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace("\r", "")
+        .replace("\n", "\\n")
+        .replace(",", "\\,")
+        .replace(";", "\\;")
+    )
+
+
+def _fold_ical_line(line: str) -> str:
+    folded: list[str] = []
+    current = ""
+    for character in line:
+        if len((current + character).encode("utf-8")) > 75:
+            folded.append(current)
+            current = f" {character}"
+        else:
+            current += character
+    folded.append(current)
+    return "\r\n".join(folded)
+
+
+def _build_calendar_invite(
+    *,
+    booking_id: str,
+    recipient_email: str,
+    title: str,
+    description: str,
+    start: datetime,
+    end: datetime,
+    meeting_url: str | None,
+    now: datetime | None = None,
+) -> bytes:
+    if start.utcoffset() is None or end.utcoffset() is None:
+        raise ValueError("Meeting start and end must be timezone-aware.")
+
+    start_utc = start.astimezone(UTC)
+    end_utc = end.astimezone(UTC)
+    stamp = now or datetime.now(UTC)
+    if stamp.utcoffset() is None:
+        raise ValueError("Calendar timestamp must be timezone-aware.")
+    stamp = stamp.astimezone(UTC)
+    attendee = ""
+    try:
+        safe_address = Address(addr_spec=recipient_email).addr_spec
+        attendee = f"ATTENDEE;RSVP=TRUE:mailto:{quote(safe_address, safe='@.-+_')}"
+    except ValueError:
+        pass
+
+    lines = [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//Orbit//Meeting Reminder//EN",
+        "VERSION:2.0",
+        "CALSCALE:GREGORIAN",
+        "METHOD:REQUEST",
+        "BEGIN:VEVENT",
+        f"UID:{booking_id}@orbit",
+        f"DTSTAMP:{stamp.strftime('%Y%m%dT%H%M%SZ')}",
+        f"DTSTART:{start_utc.strftime('%Y%m%dT%H%M%SZ')}",
+        f"DTEND:{end_utc.strftime('%Y%m%dT%H%M%SZ')}",
+        f"SUMMARY:{_escape_ical_text(title)}",
+        f"DESCRIPTION:{_escape_ical_text(description)}",
+        "STATUS:CONFIRMED",
+    ]
+    if attendee:
+        lines.append(attendee)
+    if meeting_url:
+        lines.extend([f"URL:{meeting_url}", f"LOCATION:{meeting_url}"])
+    lines.extend(["END:VEVENT", "END:VCALENDAR", ""])
+    return "\r\n".join(_fold_ical_line(line) for line in lines).encode("utf-8")
+
+
+def _reminder_content(
+    *,
+    recipient_name: str | None,
+    presentation_slug: str,
+    start: datetime,
+    timezone: str | None,
+    meeting_url: str | None,
+) -> tuple[str, str, str, str | None]:
+    template = _REMINDER_TEMPLATES.get(presentation_slug)
+    if template is None:
+        raise ValueError("Unsupported meeting presentation type.")
+
+    title, overview, items_to_bring = template
+    safe_url = _safe_meeting_url(meeting_url)
+    greeting = (
+        f"Hi {recipient_name.strip()},"
+        if recipient_name and recipient_name.strip()
+        else "Hello,"
+    )
+    lines = [
+        greeting,
+        "",
+        f"This is a reminder about your {title} session.",
+        f"When: {_format_start(start, timezone)}",
+        "",
+        "What we'll cover:",
+        overview,
+        "",
+        "What to bring:",
+        *(f"- {item}" for item in items_to_bring),
+    ]
+    if safe_url:
+        lines.extend(["", f"Google Meet: {safe_url}"])
+    else:
+        lines.extend(["", "Your advisor will share the meeting link separately."])
+    lines.extend(
+        [
+            "",
+            "For your privacy, don't email account numbers or sensitive documents.",
+            "A calendar invite is attached.",
+        ]
+    )
+    description = f"What we'll cover: {overview}\nWhat to bring: " + "; ".join(
+        items_to_bring
+    )
+    if safe_url:
+        description += f"\nGoogle Meet: {safe_url}"
+    return f"Reminder: {title}", "\n".join(lines), description, safe_url
+
+
+def send_booking_reminder(
+    *,
+    to: str,
+    recipient_name: str | None,
+    presentation_slug: str,
+    booking_id: str,
+    start: datetime,
+    end: datetime,
+    timezone: str | None,
+    meeting_url: str | None,
+) -> bool:
+    subject, body, description, safe_url = _reminder_content(
+        recipient_name=recipient_name,
+        presentation_slug=presentation_slug,
+        start=start,
+        timezone=timezone,
+        meeting_url=meeting_url,
+    )
+    title = _REMINDER_TEMPLATES[presentation_slug][0]
+    attachment = EmailAttachment(
+        filename="meeting.ics",
+        content=_build_calendar_invite(
+            booking_id=booking_id,
+            recipient_email=to,
+            title=title,
+            description=description,
+            start=start,
+            end=end,
+            meeting_url=safe_url,
+        ),
+        content_type="text/calendar; method=REQUEST; charset=UTF-8",
+    )
+    return send_email(
+        to,
+        subject,
+        body,
+        attachments=(attachment,),
+        fallback_on_provider_error=False,
+    )
 
 
 def send_booking_confirmation(

@@ -1,0 +1,106 @@
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
+
+import pytest
+
+from app.services import booking_emails
+
+START = datetime(2030, 6, 1, 13, 30, tzinfo=UTC)
+MEET_URL = "https://meet.google.com/abc-defg-hij"
+
+
+@pytest.mark.parametrize(
+    ("slug", "presentation"),
+    [
+        ("corporate_introduction", "Corporate Introduction"),
+        ("investment_education", "FC1 — Investment Education"),
+        ("tax_education", "FC2 — Tax Education"),
+        ("insurance_education", "FC3 — Insurance Education"),
+        ("financial_plan", "Financial Plan"),
+    ],
+)
+def test_reminder_uses_presentation_specific_content(
+    monkeypatch, slug: str, presentation: str
+):
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    result = booking_emails.send_booking_reminder(
+        to="client@example.com",
+        recipient_name="Casey Client",
+        presentation_slug=slug,
+        booking_id="booking-123",
+        start=START,
+        end=START + timedelta(minutes=30),
+        timezone="America/Toronto",
+        meeting_url=MEET_URL,
+    )
+
+    subject, body = send.call_args.args[1:]
+    attachment = send.call_args.kwargs["attachments"][0]
+    invite = attachment.content.decode("utf-8")
+    assert result is True
+    assert presentation in subject
+    assert presentation in body
+    assert "What we'll cover:" in body
+    assert "What to bring:" in body
+    assert MEET_URL in body
+    assert attachment.filename == "meeting.ics"
+    assert "METHOD:REQUEST" in invite
+    assert "DTSTART:20300601T133000Z" in invite
+    assert "UID:booking-123@orbit" in invite
+    assert MEET_URL in invite
+    assert "ATTENDEE;RSVP=TRUE:mailto:client@example.com" in invite
+    assert "don't email account numbers" in body
+    assert send.call_args.kwargs["fallback_on_provider_error"] is False
+
+
+def test_reminder_formats_start_in_client_timezone_across_daylight_saving():
+    dst_start = datetime(2030, 3, 10, 7, 30, tzinfo=UTC)
+
+    formatted = booking_emails._format_start(dst_start, "America/Toronto")
+
+    assert "03:30 AM EDT" in formatted
+
+
+def test_reminder_rejects_untrusted_meeting_url(monkeypatch):
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.send_booking_reminder(
+        to="client@example.com",
+        recipient_name="Casey Client",
+        presentation_slug="tax_education",
+        booking_id="booking-123",
+        start=START,
+        end=START + timedelta(minutes=30),
+        timezone="UTC",
+        meeting_url="https://meet.google.com.evil.example/secret",
+    )
+
+    body = send.call_args.args[2]
+    invite = send.call_args.kwargs["attachments"][0].content.decode("utf-8")
+    assert "meet.google.com.evil.example" not in body
+    assert "meet.google.com.evil.example" not in invite
+    assert "share the meeting link separately" in body
+
+
+def test_reminder_failure_does_not_log_client_details(monkeypatch, caplog):
+    send = MagicMock(return_value=False)
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    sent = booking_emails.send_booking_reminder(
+        to="client@example.com",
+        recipient_name="Casey Client",
+        presentation_slug="tax_education",
+        booking_id="booking-123",
+        start=START,
+        end=START + timedelta(minutes=30),
+        timezone="UTC",
+        meeting_url="https://meet.google.com/private-meeting",
+    )
+
+    assert sent is False
+    assert "client@example.com" not in caplog.text
+    assert "Casey Client" not in caplog.text
+    assert "private-meeting" not in caplog.text

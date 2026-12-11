@@ -178,6 +178,24 @@ docker compose -f compose.yml -f compose.dev.yml down --remove-orphans
 docker compose -f compose.yml -f compose.dev.yml -f compose.monitoring.yml down --remove-orphans
 ```
 
+
+### Meeting reminders
+
+The production Compose stack runs the meeting reminder worker automatically. It
+checks every minute for confirmed bookings starting within the next 24 hours,
+sends a presentation-specific email with a Google Meet link (when available) and
+an `.ics` invite, and records a unique booking/start-time claim to prevent
+duplicate sends. Delivery failures are recorded without retrying automatically,
+so a failed or stale claim requires operational review.
+
+The worker is opt-in in local development to avoid sending real emails from
+seeded data. Enable it only when the configured email provider and test
+recipients are appropriate:
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile reminders up -d --build meeting-reminder-worker
+```
+
 ### Ephemeral Containerized Testing
 
 ```bash
