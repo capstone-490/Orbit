@@ -3,7 +3,7 @@
 """Store presentation completion timestamps.
 
 Revision ID: 8c72a4d19e36
-Revises: 4d91a6b27c03
+Revises: 71e8c35a9d42
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "8c72a4d19e36"
-down_revision: str | Sequence[str] | None = "4d91a6b27c03"
+down_revision: str | Sequence[str] | None = "71e8c35a9d42"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
