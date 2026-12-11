@@ -154,7 +154,9 @@ export default function ClientTasks({ client, clientId }) {
     <section aria-labelledby="client-tasks-heading">
       <header className="client-tasks-header">
         <h2 id="client-tasks-heading">Client Tasks &amp; Follow-Ups</h2>
-        <p role="status">{activeCount} active {activeCount === 1 ? 'task' : 'tasks'}</p>
+        <p role="status">
+          {activeCount} active {activeCount === 1 ? 'task' : 'tasks'}
+        </p>
         {clientEmail && (
           <a className="client-tasks-email" href={`mailto:${clientEmail}`}>
             Send Email
