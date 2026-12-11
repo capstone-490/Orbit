@@ -97,5 +97,4 @@ describe('ClientTasks', () => {
     await screen.findByText('Review portfolio')
     expect(screen.queryByRole('link', { name: 'Send Email' })).not.toBeInTheDocument()
   })
-
 })

@@ -4,11 +4,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { getClientPresentations, updateClientPresentationStatus } from '../api/client_presentations'
 import ClientDocuments from '../components/client_profile/ClientDocuments'
-import {
-  getClientPresentations,
-  updateClientPresentationStatus,
-} from '../api/client_presentations'
 
 vi.mock('../api/client_presentations', () => ({
   getClientPresentations: vi.fn(),
@@ -64,9 +61,7 @@ describe('ClientDocuments', () => {
     render(<ClientDocuments clientId="c213c3d4-8c77-4cc1-8c7c-8d85c8c0f1df" />)
 
     expect(await screen.findByText('FC2 Tax')).toBeInTheDocument()
-    expect(getClientPresentations).toHaveBeenCalledWith(
-      'c213c3d4-8c77-4cc1-8c7c-8d85c8c0f1df',
-    )
+    expect(getClientPresentations).toHaveBeenCalledWith('c213c3d4-8c77-4cc1-8c7c-8d85c8c0f1df')
     expect(screen.getByRole('status')).toHaveTextContent(/0\s+of\s+4 completed\s+·\s+4 remaining/)
     expect(screen.getByLabelText('Status for FC2 Tax')).toHaveValue('in_progress')
     expect(screen.getAllByText('Deck link not configured')).toHaveLength(4)
