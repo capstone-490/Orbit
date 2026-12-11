@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Column,
     Computed,
@@ -199,6 +200,29 @@ clients_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("deleted_at", DateTime(timezone=True)),
+)
+
+client_presentation_catalog_table = Table(
+    "client_presentation_catalog",
+    metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("slug", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("stage", Text, nullable=False),
+    Column("deck_url", Text),
+    Column("sort_order", SmallInteger, nullable=False),
+)
+
+client_presentation_status_table = Table(
+    "client_presentation_status",
+    metadata,
+    Column("organization_id", UUID(as_uuid=True), primary_key=True),
+    Column("subscription_id", UUID(as_uuid=True), primary_key=True),
+    Column("client_id", UUID(as_uuid=True), primary_key=True),
+    Column("presentation_id", BigInteger, primary_key=True),
+    Column("status", Text, nullable=False),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
 )
 
 client_financial_summaries_table = Table(

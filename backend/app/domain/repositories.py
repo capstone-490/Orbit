@@ -26,6 +26,7 @@ from app.domain.entities import (
     ClientFinancialSummary,
     ClientGoal,
     ClientIncome,
+    ClientPresentation,
     ClientProtectionNeed,
     ExternalCalendarConnection,
     GoalTypeOption,
@@ -556,6 +557,28 @@ class AbstractNoteRepository(ABC):
         version_updated_at: datetime,
     ) -> None:
         """Appends an immutable version snapshot to note_history."""
+        raise NotImplementedError
+
+
+class AbstractClientPresentationRepository(ABC):
+    @abstractmethod
+    async def list_for_client(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+    ) -> list[ClientPresentation]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def set_status(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        client_id: UUID,
+        presentation_slug: str,
+        status: str,
+    ) -> ClientPresentation | None:
         raise NotImplementedError
 
 
