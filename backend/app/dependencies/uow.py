@@ -11,6 +11,7 @@ from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.advisors import AdvisorService
 from app.services.auth import AuthService
 from app.services.availability import AdvisorAvailabilityService
+from app.services.client_presentations import ClientPresentationService
 from app.services.clients import ClientService
 from app.services.financial_snapshots import FinancialSnapshotService
 from app.services.goals import GoalService
@@ -54,6 +55,13 @@ def get_client_service(
     authorizer: AbstractAuthorizer = Depends(get_authorizer),
 ) -> ClientService:
     return ClientService(uow, authorizer)
+
+
+def get_client_presentation_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> ClientPresentationService:
+    return ClientPresentationService(uow, authorizer)
 
 
 def get_public_booking_service(
