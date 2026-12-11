@@ -4,14 +4,23 @@ import {
   awareIsoToDateInput,
   dateInputToAwareIso,
   FOLLOW_UP_STATUSES,
+  isTerminalTaskStatus,
   ONBOARDING_STAGES,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABEL,
   TASK_STATUSES,
 } from '../../constants/enums'
 
+const TASK_FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'presentations', label: 'Presentations' },
+  { value: 'follow_ups', label: 'Follow-ups' },
+  { value: 'completed', label: 'Completed' },
+]
+
 export default function ClientTasks({ client, clientId }) {
   const [tasks, setTasks] = useState([])
+  const [selectedFilter, setSelectedFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyIds, setBusyIds] = useState(() => new Set())
@@ -131,9 +140,42 @@ export default function ClientTasks({ client, clientId }) {
     }
   }
 
+  const activeCount = tasks.filter((task) => !isTerminalTaskStatus(task.task_status)).length
+  const visibleTasks = tasks.filter((task) => {
+    if (selectedFilter === 'presentations') return task.category === 'presentations'
+    if (selectedFilter === 'follow_ups')
+      return task.task_type === 'follow_up' || task.category === 'follow_ups'
+    if (selectedFilter === 'completed') return task.task_status === 'completed'
+    return true
+  })
+  const clientEmail = typeof client.email === 'string' ? client.email.trim() : ''
+
   return (
     <section aria-labelledby="client-tasks-heading">
-      <h2 id="client-tasks-heading">Client Tasks &amp; Follow-Ups</h2>
+      <header className="client-tasks-header">
+        <h2 id="client-tasks-heading">Client Tasks &amp; Follow-Ups</h2>
+        <p role="status">{activeCount} active {activeCount === 1 ? 'task' : 'tasks'}</p>
+        {clientEmail && (
+          <a className="client-tasks-email" href={`mailto:${clientEmail}`}>
+            Send Email
+          </a>
+        )}
+      </header>
+
+      <fieldset className="client-task-filters">
+        <legend>Filter client tasks</legend>
+        {TASK_FILTERS.map(({ value, label }) => (
+          <button
+            type="button"
+            className="client-task-filter"
+            aria-pressed={selectedFilter === value}
+            key={value}
+            onClick={() => setSelectedFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
 
       <form className="client-inline-form" onSubmit={(e) => void handleCreate(e)}>
         <div className="client-form-grid">
@@ -214,9 +256,11 @@ export default function ClientTasks({ client, clientId }) {
         <p role="status">Loading tasks...</p>
       ) : tasks.length === 0 ? (
         <p className="client-profile-empty">No tasks assigned to this client yet.</p>
+      ) : visibleTasks.length === 0 ? (
+        <p className="client-profile-empty">No tasks in this category.</p>
       ) : (
         <ul className="client-sublist">
-          {tasks.map((task) => {
+          {visibleTasks.map((task) => {
             const statusOptions =
               task.task_type === 'follow_up' ? FOLLOW_UP_STATUSES : TASK_STATUSES
             const dueLabel = awareIsoToDateInput(task.due_at) || 'No due date'

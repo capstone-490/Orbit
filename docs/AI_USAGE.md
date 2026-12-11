@@ -320,6 +320,7 @@ Corrections made to AI output:
 - AI assistance: substantial assistance (Claude) was used to design the
   storage approach and to write the routes, the service change, the advisor
   dependency and the tests.
+
 - Verification evidence:
   - All 815 backend tests passed against a PostgreSQL test database, at 93.97%
     coverage. Ruff lint, Ruff format and MyPy passed.
@@ -347,3 +348,37 @@ Verification:
 - Verified backend cleanup with `ruff check`, `mypy`.
 - Verified OpenAPI registration at /docs, tested end-to-end (create note -> edit note to archive version 1 -> fetch history), and covered both the API client and UI history dialog.
 - Verified backend style and types via ruff and mypy
+
+## Client Stage Presentations
+
+- Feature: presents a shared catalog of four standard stage presentations in a
+  client's Documents tab, tracks each client's status and completion date, and
+  restricts status access to the owning advisor.
+- Source files: `backend/app/api/v2/routers/client_presentations.py`,
+  `backend/app/services/client_presentations.py`,
+  `backend/app/infrastructure/repositories/client_presentation.py`,
+  `backend/app/api/v2/router.py`,
+  `backend/migrations/versions/71e8c35a9d42_client_presentations.py`,
+  `frontend/src/components/client_profile/ClientDocuments.jsx`,
+  `frontend/src/api/client_presentations.js`, and
+  `frontend/src/styles/Clients.css`.
+- Test files: `backend/tests/test_client_presentations.py`,
+  `backend/tests/test_client_presentations_migration.py`,
+  `frontend/src/tests/ClientDocuments.test.jsx`.
+- AI assistance: substantial assistance was used for the API, migration,
+  frontend, and tests.
+- Corrections and limitations:
+  - Completion timestamps use `TIMESTAMPTZ` and are formatted using the
+    browser's local date format.
+  - Reads and updates are limited to the owning advisor's clients.
+  - No canonical deck links were present in the repository; the catalog leaves
+    them unset until the shared deck URLs are supplied.
+
+## Client Profile Tasks
+
+- Feature: filters client tasks by presentation and follow-up categories,
+  summarizes active tasks, and provides an email link when available.
+- Source files: `frontend/src/components/client_profile/ClientTasks.jsx` and
+  `frontend/src/styles/Clients.css`.
+- Test file: `frontend/src/tests/ClientTasks.test.jsx`.
+- AI assistance: substantial assistance was used for the UI changes and tests.

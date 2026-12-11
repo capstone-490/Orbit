@@ -4,6 +4,7 @@ from app.api.v2.routers import (
     advisors,
     auth,
     availability,
+    client_presentations,
     clients,
     feature_flags,
     financials,
@@ -20,6 +21,7 @@ router = APIRouter()
 router.include_router(advisors.router)
 router.include_router(availability.router)
 router.include_router(auth.router)
+router.include_router(client_presentations.router)
 router.include_router(clients.router)
 router.include_router(feature_flags.router)
 router.include_router(goals.router)
