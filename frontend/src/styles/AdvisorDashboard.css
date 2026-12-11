@@ -1,0 +1,48 @@
+.advisor-dashboard {
+  width: 100%;
+  padding: 24px 32px;
+  box-sizing: border-box;
+}
+
+.advisor-dashboard .dashboard-summary {
+  margin-bottom: 20px;
+}
+
+.dashboard-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 20px;
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.dashboard-card {
+  min-width: 0;
+  padding: 20px;
+  background-color: #ffffff;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .advisor-dashboard {
+    padding: 20px 24px;
+  }
+}
+
+@media (max-width: 760px) {
+  .advisor-dashboard {
+    padding: 16px;
+  }
+
+  .dashboard-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .dashboard-card {
+    padding: 16px;
+  }
+}

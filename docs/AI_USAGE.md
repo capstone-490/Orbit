@@ -1,0 +1,335 @@
+# AI Usage
+
+## Overview
+
+This document specifies how AI tools, assistants, and generative models are utilized within this repository.
+
+## AI Tools
+
+- ChatGPT
+- GitHub Copilot
+- Claude
+
+## AI-assisted features
+<!-- identify the feature or task and references the relevant source file, commit, or pull request -->
+
+- `feat:ci` : file:.github/workflows/release-version.yml
+
+## Advisor Login Interface
+
+- Feature: responsive Advisor Login UI with email/password fields, loading and
+  error states, workspace-tab toggle, API client integration, and successful
+  navigation to the advisor dashboard.
+- Source files: `frontend/src/pages/Login.jsx`,
+  `frontend/src/services/AuthApi.js`, `frontend/src/styles/Login.css`,
+  `frontend/src/App.jsx`, and related navigation and component tests.
+- AI assistance: substantial assistance was used to implement and refine the
+  frontend feature.
+- Verification evidence:
+  - `npm run test`: 26 tests passed across 6 test files.
+  - Login-focused tests: 5 tests passed, including form input, loading,
+    rejected credentials, successful navigation, and the workspace-tab toggle.
+  - `npm exec eslint -- src/pages/Login.jsx src/services/AuthApi.js
+    src/tests/Login.test.jsx src/App.jsx`: passed.
+  - `npm run build`: production build completed successfully.
+- Corrections made to AI output:
+  - The initial dashboard route was `/`; it was changed so `/` opens the Login
+    page and `/dashboard` opens the advisor workspace.
+  - The login redirect and Dashboard navbar link were updated to use
+    `/dashboard`.
+  - The Advisor Workspace and Book A Meeting labels were changed from static
+    text to an accessible local toggle that does not navigate to the separate
+    booking workflow.
+  - The workspace toggle was updated to use supported `tablist` and `tab` ARIA
+    roles, and its test was updated to query the tabs by their accessible role.
+  - The navigation test was updated to reflect the new dashboard route.
+
+## Advisor Authentication
+
+- Feature: advisor credential validation, signed expiring sessions in an
+  HttpOnly cookie, session introspection and logout, protected advisor routes,
+  and advisor-scoped client and meeting access.
+- Source files: `backend/app/auth.py`, `backend/app/main.py`,
+  `backend/app/routers/sessions.py`, `backend/app/routers/clients.py`,
+  `backend/app/routers/meetings.py`,
+  `frontend/src/components/dashboard/AdvisorLayout.jsx`,
+  `frontend/src/components/dashboard/Navbar.jsx`,
+  `frontend/src/pages/Login.jsx`, `frontend/src/pages/Clients.jsx`, and
+  `frontend/src/services/AuthApi.js`.
+- Test files: `backend/tests/test_auth.py`, `backend/test/test_clients.py`,
+  `backend/test/test_meetings.py`, `frontend/src/tests/App.test.jsx`,
+  `frontend/src/tests/Clients.test.jsx`, and
+  `frontend/src/tests/Login.test.jsx`.
+- AI assistance: substantial assistance was used to implement and verify the
+  backend and frontend authentication flow.
+- Verification evidence:
+  - Focused backend auth, client, and meeting tests: 26 passed.
+  - Frontend test suite: 37 passed.
+  - Vite production build completed successfully.
+  - Live database/API smoke test passed for login, session introspection, and a
+    protected client request using a temporary advisor record that was deleted
+    after the test.
+- Corrections made to AI output:
+  - Browser token storage was replaced with an HttpOnly session cookie.
+  - The route-guard test was made asynchronous to await session validation.
+  - Direct dependency verification passes explicit header/cookie values rather
+    than relying on FastAPI parameter defaults.
+
+## Structured JSON Logging with PII Redaction
+
+- Feature: structured JSON logging for the backend, with automatic PII
+  redaction, a UUID `x-request-id` per request, request logging (method, path,
+  status code, duration), and safe 500 error handling.
+- Source files: `backend/app/logging_config.py`,
+  `backend/app/middleware/request_logging.py`, `backend/app/debug/router.py`,
+  `backend/test/observability/test_structured_logging.py`, and
+  `backend/demo/demo_logging.py`.
+- AI assistance: substantial assistance was used to implement the logger,
+  middleware, tests and demo, integrated with the existing
+  `security/redactor.py`.
+- Verification evidence:
+  - `python -m pytest test/ -v`: 85 tests passed (26 new, 59 existing).
+  - Mutation check: disabling redaction makes 11 logging tests fail, showing
+    the tests detect PII leaks.
+  - Live run with Uvicorn and curl: a request with a fake email and SIN
+    returned a 500 with an `x-request-id`, and the matching log lines showed
+    `[REDACTED]` with no PII in stdout or stderr.
+- Corrections made to AI output:
+  - The logging middleware was first added after CORS, which made 500
+    responses lose their CORS headers; it was moved before CORS so the
+    frontend can read the error and request id.
+  - Error stack traces were too long to read (about 25 library frames); they
+    were shortened to our own code with a `location` field, and
+    `LOG_FULL_STACK` was added to show the full stack when needed.
+  - The test filter was adjusted so log lines from the test client (httpx,
+    asyncio) did not cause false failures.
+
+## Priority Actions: Urgent Follow-Ups and AI Suggestions
+
+- Feature: ranked urgent follow-ups in the dashboard's Priority Tasks card, and
+  an AI Copilot card with optional next-step suggestions (Approve, Dismiss,
+  Refresh) that falls back cleanly when AI is off or unavailable.
+- Source files: `backend/app/services/priority_actions.py`,
+  `backend/app/services/ai_suggestions.py`,
+  `backend/app/api/v1/routers/priority_actions.py`,
+  `frontend/src/hooks/usePriorityActions.js`,
+  `frontend/src/components/dashboard/DashboardPriorityActions.jsx`,
+  `frontend/src/components/dashboard/DashboardAiCopilot.jsx`, and
+  `docs/priority-actions.md`.
+- Test files: `backend/tests/test_priority_actions.py` and
+  `frontend/src/tests/DashboardPriorityActions.test.jsx`.
+- AI assistance: substantial assistance (Claude) was used for the backend,
+  frontend and tests.
+- Verification evidence:
+  - Backend priority actions tests: 26 passed. Frontend: 45 passed.
+  - Manual test with the local database and a local Ollama model, including
+    both AI fallback states. Client names and contact details are never sent
+    to the AI.
+- Corrections made to AI output:
+  - Moved the section into the Priority Tasks card to match the Figma design.
+  - Added session caching so suggestions aren't regenerated on every visit.
+  - Fixed the test file extension (`.js` to `.jsx`) and mocked the new hook in
+    `AdvisorDashboard.test.jsx` so its fetch-count test still passes.
+
+
+## Client meeting rescheduling
+
+- Feature: stores the Google Calendar event ID and a hashed one-time manage
+  token on v1 meetings, updates calendar invites when meetings move, and lets
+  clients view and reschedule through a public token link. Booking confirmations
+  include the meeting time, Meet URL, and client manage link when an email
+  provider is configured.
+- Source files: the v1 meetings and Google Meet routers, request logging, the
+  Alembic migration, `BookingApi.js`, `ManageBooking.jsx`, the booking
+  confirmation modal, related date/time booking components, shared booking
+  email service, advisor meeting notices, and local CORS configuration.
+- Test files: request logging, v1 meeting and Google integration tests, the
+  real-database reschedule integration tests, and frontend Booking API/manage
+  page tests.
+- AI assistance: substantial assistance was used for backend, frontend, and
+  test changes.
+- Verification: backend Ruff lint (excluding the Windows-mounted-file EXE002
+  warning), Ruff format, and MyPy passed; all 585 backend tests passed against
+  the compose.test PostgreSQL database. Frontend Biome checks on changed files,
+  ESLint, production build, and all 370 Vitest tests passed. The repository-wide
+  `pnpm check` still reports pre-existing formatting errors in unrelated files.
+- Booking confirmations go to the client and advisor. Client reschedules email
+  both the client and advisor after the database transaction commits. Notices
+  include the client, meeting time, and current Meet link when available; client
+  notices also include the manage link.
+  When no email provider is configured, the service logs a warning without
+  logging the email body or secret manage token. If Resend fails, configured
+  SMTP is tried as a fallback.
+- The shared email service is covered by mock-based tests; delivery to an
+  actual inbox depends on valid local SMTP or Resend configuration. The local
+  CORS change was checked with a browser-origin preflight and advisor API call;
+  both returned success. The focused backend suite passed (117 tests), Ruff
+  lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
+  passed.
+
+## AI Gateway (Ollama with OpenAI-compatible fallback)
+
+- Feature: one AI gateway that every model call goes through. It masks the
+  payload before sending, blocks requests that still contain an email, phone
+  number or SIN, tries Ollama first and an OpenAI-compatible API second,
+  retries transient errors, supports a JSON mode for structured replies, and
+  fails with a clean error and PII-free logs. Dashboard AI suggestions now go
+  through the gateway.
+- Source files: `backend/app/services/ai_gateway.py` (new),
+  `backend/app/services/ai_suggestions.py`,
+  `backend/app/api/v1/routers/priority_actions.py`,
+  `backend/app/core/security/anonymizer.py` (placeholder check), `.env.example`,
+  `compose.yml`, `backend/README.md`, `docs/priority-actions.md`.
+- Test files: `backend/tests/test_ai_gateway.py` (new),
+  `backend/tests/ai_fakes.py` (new), `backend/tests/test_ai_suggestions.py`,
+  `backend/tests/test_priority_actions.py`,
+  `backend/tests/security/test_anonymizer.py`.
+- AI assistance: substantial assistance (Claude) was used for the gateway,
+  the AI suggestions refactor, the placeholder check fix, the tests and the
+  docs. All code was reviewed and verified as below.
+- Verification evidence:
+  - Full backend suite (`make test-be`): 759 passed. Ruff check and ruff
+    format pass.
+  - A test scans `backend/app` and fails if any module other than the gateway
+    calls a model endpoint or imports a model SDK.
+  - Live end-to-end test with Ollama (llama3.2): the captured outgoing request
+    contained only placeholders; dashboard suggestions showed real client
+    details restored; fallback to the OpenAI-compatible provider, timeout
+    handling and "both providers down" were confirmed in the logs and UI; a
+    log search for client details returned nothing.
+- Corrections made to AI output:
+  - A fallback test scripted only one Ollama failure, so the retry succeeded
+    and the fallback was never reached; the script now fails twice.
+  - A log test read `caplog.text`, which omits structured fields; it now
+    checks the log records directly.
+  - Live testing showed llama3.2 often replied in the wrong JSON shape, so
+    suggestions showed "unavailable"; added a JSON mode to the gateway and a
+    more forgiving reply parser.
+  - Live testing showed the model invented a `[DATE_…]` placeholder that was
+    shown to the advisor; the unknown-placeholder check now catches any
+    placeholder-shaped token, not only known kinds.
+
+## Automated AI Privacy Regression Tests
+
+- Feature: automated privacy regression testing that intercepts outgoing AI HTTP requests and independently checks them for known synthetic client PII. Covers primary and fallback providers, retries, provider failures, missing masking, deliberate masking bypasses, and database-backed synthetic clients.
+- Source files:
+  - `backend/app/core/security/anonymizer.py`
+  - `backend/app/services/ai_gateway.py`
+  - `backend/app/services/ai_suggestions.py`
+  - `backend/app/api/v1/routers/priority_actions.py`
+- Test files:
+  - `backend/tests/fixtures/ai_privacy.py`
+  - `backend/tests/security/privacy_assertions.py`
+  - `backend/tests/security/test_privacy_assertions.py`
+  - `backend/tests/security/test_ai_privacy.py`
+  - `backend/tests/integration/test_ai_privacy_db.py`
+- AI assistance: substantial assistance (ChatGPT) was used to design and implement the HTTP interception fixture, privacy assertions, regression tests, and database integration test.
+- Verification evidence:
+  - Initial focused regression suite: 32 passed.
+  - Database-backed privacy regression: 1 passed.
+  - Full backend suite using the isolated Compose test environment: 924 passed, 4 failed.
+  - Mutation testing confirmed that bypassing masking causes the privacy regression test to fail with the leaked field name. Restoring masking makes the test pass again.
+  - Existing CI automatically discovers the regression tests for pull requests targeting main.
+- Corrections made to AI output:
+  - Replaced the original demo client fixtures with the repository's existing deterministic synthetic clients.
+  - Converted synthetic client UUIDs to strings to support JSON serialization.
+  - Adapted the HTTP interception fixture to support both Ollama and OpenAI-compatible provider responses.
+  - Added independent regression tests for privacy gaps discovered during gateway integration.
+- Known limitations:
+  - HTTP interception covers the standard HTTPX transports exercised by the tests. It does not independently guarantee coverage of every possible future AI integration.
+  - The privacy scanner detects known synthetic client details and supported formatting variations; it does not guarantee detection of arbitrary or previously unknown personal information.
+  - The legacy client table does not store dates of birth, so date-of-birth masking is verified through synthetic gateway inputs rather than the legacy priority actions database path.
+  - Known-client PII validation of system prompts depends on the supplied masker implementing the detection method. The existing regex-based gateway safeguards remain in place.
+  - Updated remote CI verification is pending.
+## Client Protection Needs and Actionable Issues
+
+-Feature: allows advisors to manage client protection needs and identify potential financial risks through automatic rule-based flags for insufficient emergency savings, high-interest debt, and monthly cash flow. This helps advisors better understand their clients' financial situations, identify areas that require attention, and prioritize follow-up actions
+- Source files: `backend/app/api/v1/routers/protection_needs.py`, `backend/app/api/v1/routers/actionable_issues.py`, `ProtectionCard.jsx`, `ProtectionForm.jsx`, `ActionableIssuesCard.jsx`, `ClientOverview.jsx`, related API services, CSS files, and Alembic migration.
+- Test files: `test_protection_needs.py`, `test_actionable_issues.py`, `test_migration_graph.py`, `ProtectionApi.test.js`, `ProtectionCard.test.jsx`, `ProtectionForm.test.jsx`, `ActionableIssuesApi.test.js`, `ActionableIssuesCard.test.jsx`, and `ClientInfo.test.jsx`.
+AI assistance: ChatGPT was used to help with implementation, code suggestions, debugging, UI styling, and writing tests. The suggested code was manually reviewed and adapted to follow the existing project structure and feature requirements.I also verified how the backend logic, database, and frontend components work together
+
+Verification evidence:
+  - Backend protection needs and actionable issues tests: 33 passed.
+  - Migration graph tests: 2 passed.
+  - Frontend protection needs and actionable issues tests: 37 passed.
+  - Backend Ruff checks passed, excluding the Windows-specific EXE002 warning.
+  - The database migration was successfully applied and verified.
+  - The features were manually tested through the client overview page.
+
+Corrections made to AI output:
+- Reviewed the existing database schema and adapted the migration and API endpoints to follow the project's architecture and advisor access restrictions
+- Refined the financial rules to prevent incorrect flags when financial information is missing
+- Changed the emergency fund calculation to use actual savings and monthly expenses from the financial snapshot
+- Identified and fixed test failures caused by integrating the new API services into the existing client overview page
+- Adjusted the protection needs form and cards to match the original UI mockup and existing components
+
+## Conflict Dataset (Part 1)
+
+- Feature: a labelled dataset of 30 synthetic cases for testing the
+  reconciliation engine. Each case pairs a stored record or an agent proposal
+  with a second agent proposal. It is labelled stale, duplicate, conflict or
+  no_conflict and has the expected action and an explanation. The dataset is
+  built from the synthetic data generator using a fixed seed, so rebuilding it
+  always gives the same file .
+- Source files: `backend/scripts/conflict_dataset/build.py`, `common.py`,
+  `stale.py`, `duplicate.py`, `conflict.py`, `no_conflict.py`,
+  `backend/tests/fixtures/conflict_dataset/v1.json`, and
+  `docs/conflict-dataset/LABELS.md`.
+- Test files: `backend/tests/unit/test_conflict_dataset.py`.
+- AI assistance: substantial assistance was used for the builder
+  script, the tests, and the label definitions. All code was reviewed and verified as below.
+- Verification evidence:
+  - `python -m scripts.conflict_dataset.build --check`: the saved
+    `v1.json` matches a fresh build before and after the split, so moving the
+    code did not change the dataset.
+  - `pytest tests/unit/test_conflict_dataset.py`: 9 passed.
+  - Ruff check and ruff format pass on `scripts/conflict_dataset`.
+- Corrections made to AI output:
+  - I changed the dataset from data imports to match Orbit: agents propose changes, and the reconciliation engine checks those proposals before the advisor approves them, using the four labels agreed
+    with the team.
+
+
+## Advisor availability API
+
+- Feature: v2 routes under `/api/v2/availability` that let advisors set when
+  they can be booked. There are no new tables: everything is stored in the
+  existing `availability_rules` and `availability_overrides` tables.
+  - A default weekly scheme (for example weekdays 9:00–12:00 and 12:30–17:00)
+    with no start or end date: `GET` and `PUT /default`.
+  - Different hours for a whole month or week: `PUT` and `DELETE
+    /months/{YYYY-MM}` and `/weeks/{date}`.
+  - Different hours for a single day: `PUT` and `DELETE /days/{date}`.
+  - A ready-made vacation preset that can be applied to a day, week or month.
+  - One-off breaks within a day: `POST` and `DELETE /days/{date}/breaks`.
+  - `GET /availability?start&end` returns the advisor's hours for up to 93
+    days as a list of groups such as
+    `{type: "normal", availability: [[9, 12], [12.5, 17]], dates: [...]}`.
+    Dates with the same hours are grouped together, and each group's type is
+    `default`, `normal` (custom hours) or `vacation`.
+  - Precedence: a day's own settings win over a week, a week wins over a
+    month, and a month wins over the default.
+  - Time already taken by booked meetings is removed from the returned hours.
+  - Changes to dates in the past are rejected with a 422.
+- Source files: `backend/app/api/v2/routers/availability.py` (new),
+  `backend/app/services/availability.py` (new `rules_for_date`, which picks
+  the scheme that applies to a date), `backend/app/api/v2/router.py` (adds the
+  router), and `backend/app/dependencies/advisor.py` (new
+  `get_current_membership`, which links a v1 advisor login to a v2
+  organization and membership, creating them on first use).
+- Test files: `backend/tests/integration/test_availability_api.py` (new).
+- AI assistance: substantial assistance (Claude) was used to design the
+  storage approach and to write the routes, the service change, the advisor
+  dependency and the tests.
+- Verification evidence:
+  - All 815 backend tests passed against a PostgreSQL test database, at 93.97%
+    coverage. Ruff lint, Ruff format and MyPy passed.
+  - Checked manually in the local dev stack by setting default hours, a
+    vacation day and custom hours for a day, then reading them back.
+- Corrections made to AI output:
+  - The first version only worked with v2 logins, so the v1 advisor login
+    returned an error. `get_current_membership` was added to fix this.
+  - Replaced a `zip` over neighbouring items with `itertools.pairwise`
+    (Ruff RUF007).
+  - Fixed MyPy errors in `advisor.py` by keeping the database row and the
+    returned ids in separate variables.
+  - A test meeting failed a database check until it was given an organizer.

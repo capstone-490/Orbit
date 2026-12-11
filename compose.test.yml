@@ -1,0 +1,184 @@
+
+# never pass -f compose.yml together with -f compose.test.yml
+# usage: docker compose -f compose.test.yml up --build
+name: orbit-test
+
+x-test-env: &test-env
+  ENVIRONMENT: test
+  DEBUG: "true"
+  ENABLE_DEBUG_ROUTES: ${ENABLE_DEBUG_ROUTES:-false}
+  METRICS_ENABLED: ${METRICS_ENABLED:-1}
+  LOG_LEVEL: INFO
+  COOKIE_SECURE: "false"
+
+  DB_NAME: test_db
+  DB_USER: orbit_test
+  DB_PASSWORD: ${DB_PASSWORD:-test_password}
+  DB_HOST: db
+  DB_PORT: "5432"
+
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-test_admin_password}
+
+  SECRET_KEY: test-only-secret-key
+  ORBIT_ANONYMIZATION_SECRET: test-only-orbit-anonymization-secret-2026
+  ORBIT_AUTH_SECRET: test-only-orbit-auth-super-secret-2026
+
+  VITE_API_URL: http://127.0.0.1:8001/api/v1
+  BACKEND_URL: http://127.0.0.1:8001
+  FRONTEND_URL: http://127.0.0.1:5173
+
+  GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY:-bG9jYWwtYW5kLWNpLW9ubHktZ29vZ2xlLWtleS0zMmI=}
+  GOOGLE_CLIENT_SECRETS_FILE: credentials.json
+
+  DB_POOL_SIZE: "10"
+  DB_MAX_OVERFLOW: "20"
+
+x-backend-dev-build: &backend-dev-build
+  context: ./backend
+  dockerfile: Dockerfile
+  target: dev
+
+x-backend-bind: &backend-bind
+  type: bind
+  source: ./backend
+  target: /app
+  bind:
+    selinux: z
+
+services:
+  db:
+    image: postgres:19.0-alpine3.24
+    environment:
+      POSTGRES_DB: test_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-test_admin_password}
+      POSTGRES_INITDB_ARGS: "--nosync"
+    # Run Postgres entirely in RAM for faster migrations/tests and zero leftover state
+    tmpfs:
+      - /var/lib/postgresql:rw,size=1g
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+      - -c
+      - io_method=worker
+      - -c
+      - effective_io_concurrency=0
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=64MB
+      - -c
+      - maintenance_work_mem=128MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d test_db"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+    ports:
+      - "127.0.0.1:55432:5432"
+    networks:
+      - backend_net
+
+  migration:
+    build: *backend-dev-build
+    environment:
+      <<: *test-env
+    volumes:
+      - *backend-bind
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        alembic -c /app/alembic.ini upgrade head
+        python -m scripts.provision_db_credentials
+        python -m scripts.load_feature_flags
+        python -m scripts.seed_db
+
+        if [ "${SEED_SYNTHETIC:-false}" = "true" ]; then
+          python -m scripts.seed_db --synthetic
+        fi
+
+        python -m scripts.seed_db_v2
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - backend_net
+
+  backend-test:
+    build: *backend-dev-build
+    environment:
+      <<: *test-env
+    volumes:
+      - *backend-bind
+    command: ["pytest", "-v", "--tb=short"]
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - backend_net
+
+  # Live FastAPI HTTP server for frontend/E2E integration tests
+  backend:
+    build: *backend-dev-build
+    environment:
+      <<: *test-env
+    volumes:
+      - *backend-bind
+    command: ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "127.0.0.1:${TEST_BACKEND_PORT:-8001}:8001"
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 10s
+    networks:
+      - backend_net
+
+  # Runs frontend tests (isolated or against http://backend:8001)
+  frontend-test:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: dev
+    working_dir: /workspace
+    environment:
+      CI: "true"
+      VITE_API_URL: ${VITE_API_URL:-http://backend:8001/api/v1}
+    volumes:
+      - type: bind
+        source: ./frontend
+        target: /workspace
+        bind:
+          selinux: z
+      - frontend_test_node_modules:/workspace/node_modules
+    command: ["pnpm", "vitest", "run"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - backend_net
+
+networks:
+  backend_net:
+    driver: bridge
+
+volumes:
+  frontend_test_node_modules:

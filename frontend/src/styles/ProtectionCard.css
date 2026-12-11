@@ -1,0 +1,396 @@
+.protection-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+  margin-top: 24px;
+  min-width: 0;
+}
+
+.protection-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.protection-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #1e293b;
+}
+
+.protection-title h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.protection-title svg {
+  font-size: 20px;
+  color: #4355dc;
+  flex-shrink: 0;
+}
+
+.protection-add-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.protection-add-button:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.protection-add-button svg {
+  font-size: 14px;
+}
+
+.protection-add-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.protection-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 16px;
+  gap: 8px;
+}
+
+.protection-empty-icon {
+  font-size: 32px;
+  color: #94a3b8;
+  margin-bottom: 4px;
+}
+
+.protection-empty-state h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.protection-empty-state p {
+  margin: 0;
+  max-width: 300px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.protection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.protection-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.protection-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.protection-item-header h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.protection-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.protection-edit-button,
+.protection-delete-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: #64748b;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.protection-edit-button:hover {
+  background: #e0e7ff;
+  color: #4355dc;
+}
+
+.protection-delete-button:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.protection-item-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.protection-amount {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #1e293b;
+  overflow-wrap: anywhere;
+}
+
+.protection-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.protection-status svg {
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.protection-status.secured {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.protection-status.not-secured {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.protection-loading {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.protection-error {
+  margin-top: 12px;
+  padding: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #b91c1c;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.protection-delete-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.protection-delete-modal {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 400px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+}
+
+.protection-delete-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.protection-delete-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.protection-delete-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.protection-delete-modal p {
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.protection-delete-modal strong {
+  color: #334155;
+}
+
+.protection-delete-modal .protection-error {
+  color: #b91c1c;
+}
+
+.protection-delete-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.protection-cancel-button,
+.protection-confirm-delete {
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.protection-cancel-button {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+}
+
+.protection-cancel-button:hover {
+  background: #f8fafc;
+}
+
+.protection-confirm-delete {
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  color: #ffffff;
+}
+
+.protection-confirm-delete:hover {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.protection-delete-modal button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.protection-card button:focus-visible {
+  outline: 2px solid #4355dc;
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .protection-card {
+    padding: 14px;
+  }
+
+  .protection-header {
+    gap: 10px;
+  }
+
+  .protection-title h3 {
+    font-size: 16px;
+  }
+
+  .protection-add-button {
+    width: 100%;
+  }
+
+  .protection-empty-state {
+    padding: 24px 10px;
+  }
+
+  .protection-item {
+    padding: 8px 10px;
+  }
+
+  .protection-item-header h4 {
+    font-size: 13px;
+  }
+
+  .protection-amount {
+    font-size: 15px;
+  }
+
+  .protection-item-details {
+    gap: 6px;
+  }
+
+  .protection-delete-overlay {
+    padding: 12px;
+  }
+
+  .protection-delete-modal {
+    padding: 16px;
+  }
+
+  .protection-delete-footer {
+    flex-direction: column-reverse;
+  }
+
+  .protection-delete-footer button {
+    width: 100%;
+  }
+}
