@@ -1,0 +1,322 @@
+"""Send one-time reminders for confirmed meetings starting within 24 hours."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import os
+import signal
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import and_, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import RowMapping
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.config import settings
+from app.domain.enums import BookingStatus
+from app.infrastructure import tables
+from app.infrastructure.database import build_async_engine, build_session_factory
+from app.observability.logging_config import configure_logging, get_logger
+from app.services.booking_emails import send_booking_reminder
+
+logger = get_logger("app.meeting_reminder_worker")
+
+DEFAULT_POLL_INTERVAL_SECONDS = 60.0
+ERROR_BACKOFF_SECONDS = 30.0
+MAX_BATCH_SIZE = 100
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderCandidate:
+    booking_id: UUID
+    scheduled_at: datetime
+    ends_at: datetime
+    recipient_email: str
+    recipient_name: str | None
+    prospect_timezone: str
+    presentation_slug: str
+    meeting_url: str | None
+
+
+async def _set_system_context(session: AsyncSession) -> None:
+    await session.execute(
+        text("""
+            SELECT
+                set_config('app.current_org_id', '', true),
+                set_config('app.bypass_rls', 'on', true),
+                set_config('app.actor_type', 'system', true),
+                set_config('app.actor_id', 'booking_reminder_worker', true)
+        """)
+    )
+
+
+def _due_bookings_query(now: datetime, window_end: datetime):
+    bookings = tables.bookings_table
+    reminders = tables.booking_reminders_table
+    clients = tables.clients_table
+    meetings = tables.meetings_table
+    meeting_types = tables.meeting_types_table
+    prospects = tables.public_prospects_table
+    start_at = func.lower(bookings.c.slot_range)
+    recipient_email = func.coalesce(prospects.c.email, clients.c.email)
+    reminder_exists = (
+        select(1)
+        .select_from(reminders)
+        .where(
+            reminders.c.booking_id == bookings.c.id,
+            reminders.c.scheduled_at == start_at,
+        )
+        .exists()
+    )
+    booking_joins = (
+        bookings.join(
+            meeting_types,
+            and_(
+                meeting_types.c.organization_id == bookings.c.organization_id,
+                meeting_types.c.subscription_id == bookings.c.subscription_id,
+                meeting_types.c.id == bookings.c.meeting_type_id,
+            ),
+        )
+        .outerjoin(
+            prospects,
+            and_(
+                prospects.c.organization_id == bookings.c.organization_id,
+                prospects.c.subscription_id == bookings.c.subscription_id,
+                prospects.c.id == bookings.c.prospect_id,
+            ),
+        )
+        .outerjoin(
+            clients,
+            and_(
+                clients.c.organization_id == bookings.c.organization_id,
+                clients.c.subscription_id == bookings.c.subscription_id,
+                clients.c.id == bookings.c.client_id,
+            ),
+        )
+        .outerjoin(
+            meetings,
+            and_(
+                meetings.c.organization_id == bookings.c.organization_id,
+                meetings.c.subscription_id == bookings.c.subscription_id,
+                meetings.c.id == bookings.c.internal_meeting_id,
+            ),
+        )
+    )
+    return (
+        select(
+            bookings.c.id.label("booking_id"),
+            bookings.c.organization_id,
+            bookings.c.subscription_id,
+            start_at.label("scheduled_at"),
+            func.upper(bookings.c.slot_range).label("ends_at"),
+            recipient_email.label("recipient_email"),
+            func.coalesce(prospects.c.full_name, clients.c.display_name).label(
+                "recipient_name"
+            ),
+            bookings.c.prospect_timezone,
+            meeting_types.c.slug.label("presentation_slug"),
+            meetings.c.meeting_url,
+        )
+        .select_from(booking_joins)
+        .where(
+            bookings.c.status == BookingStatus.CONFIRMED.value,
+            start_at > now,
+            start_at <= window_end,
+            recipient_email.is_not(None),
+            ~reminder_exists,
+        )
+        .order_by(start_at)
+        .limit(MAX_BATCH_SIZE)
+        .with_for_update(of=bookings, skip_locked=True)
+    )
+
+
+def _candidate_from_row(row: RowMapping) -> ReminderCandidate:
+    return ReminderCandidate(
+        booking_id=row["booking_id"],
+        scheduled_at=row["scheduled_at"],
+        ends_at=row["ends_at"],
+        recipient_email=row["recipient_email"],
+        recipient_name=row["recipient_name"],
+        prospect_timezone=row["prospect_timezone"],
+        presentation_slug=row["presentation_slug"],
+        meeting_url=row["meeting_url"],
+    )
+
+
+async def _claim_upcoming_reminders(
+    session: AsyncSession, now: datetime
+) -> list[ReminderCandidate]:
+    reminders = tables.booking_reminders_table
+    await _set_system_context(session)
+    window_end = now + timedelta(hours=24)
+    result = await session.execute(_due_bookings_query(now, window_end))
+    rows = result.mappings().all()
+    if not rows:
+        return []
+
+    claim_stmt = (
+        pg_insert(reminders)
+        .values(
+            [
+                {
+                    "organization_id": row["organization_id"],
+                    "subscription_id": row["subscription_id"],
+                    "booking_id": row["booking_id"],
+                    "scheduled_at": row["scheduled_at"],
+                    "status": "claimed",
+                    "claimed_at": now,
+                }
+                for row in rows
+            ]
+        )
+        .on_conflict_do_nothing(
+            index_elements=[reminders.c.booking_id, reminders.c.scheduled_at]
+        )
+        .returning(reminders.c.booking_id, reminders.c.scheduled_at)
+    )
+    claimed_result = await session.execute(claim_stmt)
+    claimed_keys = {
+        (row["booking_id"], row["scheduled_at"])
+        for row in claimed_result.mappings().all()
+    }
+    return [
+        _candidate_from_row(row)
+        for row in rows
+        if (row["booking_id"], row["scheduled_at"]) in claimed_keys
+    ]
+
+
+async def _record_delivery(
+    factory: async_sessionmaker[AsyncSession],
+    reminder: ReminderCandidate,
+    status: Literal["sent", "failed"],
+) -> None:
+    reminders = tables.booking_reminders_table
+    async with factory.begin() as session:
+        await _set_system_context(session)
+        await session.execute(
+            update(reminders)
+            .where(
+                reminders.c.booking_id == reminder.booking_id,
+                reminders.c.scheduled_at == reminder.scheduled_at,
+                reminders.c.status == "claimed",
+            )
+            .values(
+                status=status,
+                sent_at=func.now() if status == "sent" else None,
+            )
+        )
+
+
+async def process_upcoming_reminders(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    now: datetime | None = None,
+) -> int:
+    current_time = now or datetime.now(UTC)
+    if current_time.tzinfo is None or current_time.utcoffset() is None:
+        raise ValueError("Reminder scan time must be timezone-aware.")
+    current_time = current_time.astimezone(UTC)
+
+    async with factory.begin() as session:
+        reminders_to_send = await _claim_upcoming_reminders(session, current_time)
+
+    sent_count = 0
+    for reminder in reminders_to_send:
+        try:
+            sent = await asyncio.to_thread(
+                send_booking_reminder,
+                to=reminder.recipient_email,
+                recipient_name=reminder.recipient_name,
+                presentation_slug=reminder.presentation_slug,
+                booking_id=str(reminder.booking_id),
+                start=reminder.scheduled_at,
+                end=reminder.ends_at,
+                timezone=reminder.prospect_timezone,
+                meeting_url=reminder.meeting_url,
+            )
+        except (UnicodeError, ValueError) as exc:
+            logger.error("Booking reminder attempt failed (%s).", type(exc).__name__)
+            sent = False
+
+        await _record_delivery(factory, reminder, "sent" if sent else "failed")
+        sent_count += int(sent)
+    return sent_count
+
+
+async def _sleep_or_stop(stop_event: asyncio.Event, seconds: float) -> None:
+    try:
+        await asyncio.wait_for(stop_event.wait(), timeout=seconds)
+    except TimeoutError:
+        pass
+
+
+async def run_worker(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    stop_event: asyncio.Event | None = None,
+    poll_interval: float | None = None,
+) -> None:
+    interval = (
+        poll_interval
+        if poll_interval is not None
+        else float(
+            os.getenv(
+                "MEETING_REMINDER_INTERVAL_SECONDS",
+                DEFAULT_POLL_INTERVAL_SECONDS,
+            )
+        )
+    )
+    if not math.isfinite(interval) or interval <= 0:
+        raise ValueError("Meeting reminder poll interval must be positive.")
+
+    stop = stop_event or asyncio.Event()
+    logger.info("Starting meeting reminder worker (interval=%.1fs)", interval)
+    first_success = False
+    while not stop.is_set():
+        try:
+            sent_count = await process_upcoming_reminders(factory)
+            if not first_success:
+                logger.info("Meeting reminder worker completed its first scan")
+                first_success = True
+            if sent_count:
+                logger.info("Sent %d scheduled meeting reminder(s)", sent_count)
+        except (SQLAlchemyError, OSError, TimeoutError, ValueError) as exc:
+            logger.error(
+                "Meeting reminder scan failed (%s); retrying.",
+                type(exc).__name__,
+            )
+            await _sleep_or_stop(stop, ERROR_BACKOFF_SECONDS)
+            continue
+
+        await _sleep_or_stop(stop, interval)
+    logger.info("Meeting reminder worker stopped cleanly")
+
+
+async def main() -> None:
+    configure_logging()
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            pass
+
+    engine = build_async_engine(
+        settings.sqlalchemy_database_uri, pool_size=1, max_overflow=0
+    )
+    try:
+        await run_worker(build_session_factory(engine), stop_event=stop_event)
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
