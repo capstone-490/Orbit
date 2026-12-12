@@ -1,4 +1,4 @@
-// Substantial AI assistance used; verified with frontend tests and production build.
+// Below 50% AI-generated
 import { DayPicker } from '@daypicker/react'
 import '@daypicker/react/style.css'
 import { useEffect, useMemo, useRef, useState } from 'react'

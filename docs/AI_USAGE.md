@@ -167,6 +167,34 @@ This document specifies how AI tools, assistants, and generative models are util
   lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
   passed.
 
+## Public booking reschedule/cancel confirmations and UI redesign
+
+- Feature: after a client successfully reschedules or cancels a booking, an
+  accessible confirmation dialog states the outcome and shows the session type
+  and appointment details. The public Reschedule / Cancel page was also
+  redesigned with improved layout, spacing, hierarchy, responsive behavior,
+  and a distinct but restrained destructive cancel action.
+- Source files: `frontend/src/pages/BookMeeting.jsx` and
+  `frontend/src/styles/BookMeeting.css`.
+- Test files: `frontend/src/tests/booking_test/BookMeeting.test.jsx`.
+- AI assistance: below 50% AI-generated. AI was used to assist with the
+  confirmation dialogs, visual redesign, and related tests; the changes were
+  reviewed against existing booking behavior and accessibility needs.
+- Verification evidence:
+  - Booking UI tests verify both successful cancellation and rescheduling
+    dialogs, including session type, date/time, duration, meeting mode, and
+    dismissal.
+  - Frontend lint and production build passed; the redesigned page was checked
+    at desktop and 390px viewport widths.
+- Corrections and review refinements:
+  - Kept the existing booking API calls, token handling, routing, and
+    reschedule/cancellation workflows intact; confirmations appear only after a
+    successful response.
+  - Used a labeled native dialog with a clear completion action and appointment
+    details rather than relying on a generic success message.
+  - Kept cancellation visually identifiable as destructive without making the
+    rest of the page aggressive.
+
 ## Client meeting reminder emails
 
 - Feature: sends a reminder for confirmed meetings starting within 24 hours.
