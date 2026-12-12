@@ -733,19 +733,21 @@ async def _create_reminder_booking(
             .where(meetings_table.c.id == meeting_id)
             .values(meeting_url="https://meet.google.com/abc-defg-hij")
         )
-        booking = await uow.bookings.get_by_id(
+        booking_to_confirm = await uow.bookings.get_by_id(
             org_id, sub_id, booking.id, for_update=True
         )
-        assert booking is not None
-        booking.confirm(
+        assert booking_to_confirm is not None
+        booking_to_confirm.confirm(
             prospect_id=prospect_id,
             internal_meeting_id=meeting_id,
             cancel_token_hash=f"cancel-{uuid7()}",
             now=now + timedelta(seconds=30),
         )
         if cancelled:
-            booking.cancel(reason="Test cancellation", now=now + timedelta(minutes=1))
-        await uow.bookings.save(booking)
+            booking_to_confirm.cancel(
+                reason="Test cancellation", now=now + timedelta(minutes=1)
+            )
+        await uow.bookings.save(booking_to_confirm)
         await uow.commit()
     return booking.id
 

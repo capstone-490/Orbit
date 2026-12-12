@@ -226,9 +226,7 @@ describe('BookMeeting (v2)', () => {
   })
 
   it('cancels an existing booking in self-service manage mode', async () => {
-    renderBookMeeting(
-      `/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`,
-    )
+    renderBookMeeting(`/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`)
 
     expect(screen.getByRole('heading', { name: /manage your appointment/i })).toBeInTheDocument()
     await screen.findByRole('heading', { name: 'Book with Alex Advisor' })

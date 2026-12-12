@@ -722,9 +722,7 @@ export default function BookMeeting() {
     MEETING_MODE_LABELS[meetingType?.meeting_mode] || meetingType?.meeting_mode || 'Consultation'
 
   return (
-    <div
-      className={`book-meeting-page${mode === 'manage' ? ' book-meeting-manage-page' : ''}`}
-    >
+    <div className={`book-meeting-page${mode === 'manage' ? ' book-meeting-manage-page' : ''}`}>
       <AnimatedOrbitBackground />
 
       <div className="booking-header">
@@ -1436,10 +1434,7 @@ export default function BookMeeting() {
                           : 'New date and time'}
                       </dt>
                       <dd>
-                        {formatSlotDateTime(
-                          manageResult.booking.start_at,
-                          manageResult.timezone,
-                        )}
+                        {formatSlotDateTime(manageResult.booking.start_at, manageResult.timezone)}
                       </dd>
                     </div>
                     <div>
@@ -1467,7 +1462,6 @@ export default function BookMeeting() {
                 </div>
               </dialog>
             )}
-
           </div>
         )}
       </div>
