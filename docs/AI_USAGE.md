@@ -208,6 +208,7 @@ This document specifies how AI tools, assistants, and generative models are util
   `backend/app/infrastructure/tables.py`, and
   `backend/migrations/versions/c91f8e2a4d73_add_booking_reminder_tracking.py`.
 - Test files: `backend/tests/test_booking_reminders.py`,
+  `backend/tests/test_meeting_reminder_worker.py`,
   `backend/tests/test_email.py`, and the reminder-worker integration test in
   `backend/tests/integration/test_repositories.py`.
 - AI assistance: below 50% AI-generated. AI assistance was used to implement
@@ -218,6 +219,10 @@ This document specifies how AI tools, assistants, and generative models are util
     that cancelled and out-of-window meetings are skipped and that running the
     worker again does not send a duplicate.
   - The full backend test suite passed (1,069 tests).
+  - The focused reminder-worker unit tests passed (12 tests), covering failed
+    delivery recording, database retry/backoff, invalid scan times and polling
+    intervals, duplicate claims, and engine cleanup. The focused run measured
+    89.51% coverage for the worker module.
   - Unit tests cover all five presentation templates, Meet link and `.ics`
     contents, daylight-saving/time-zone formatting, rejection of untrusted
     meeting URLs, and logs that omit client details.
