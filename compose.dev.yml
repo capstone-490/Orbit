@@ -57,6 +57,17 @@ services:
     volumes:
       - *backend-bind
 
+  meeting-reminder-worker:
+    profiles:
+      - reminders
+    build:
+      target: dev
+    environment:
+      ENVIRONMENT: dev
+      DEBUG: "true"
+    volumes:
+      - *backend-bind
+
   frontend:
     build:
       context: ./frontend

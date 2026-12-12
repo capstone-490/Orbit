@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.services import email as email_service
+from app.services.email import EmailAttachment
 
 
 @pytest.fixture
@@ -107,6 +108,73 @@ def test_send_email_uses_smtp_without_authentication(email_settings, monkeypatch
     smtp_context.starttls.assert_called_once()
     smtp_context.login.assert_not_called()
     smtp_context.send_message.assert_called_once()
+
+
+def test_send_email_includes_calendar_attachment_over_smtp(email_settings, monkeypatch):
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
+    smtp = MagicMock()
+    smtp_context = MagicMock()
+    smtp.__enter__.return_value = smtp_context
+    monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp))
+
+    sent = email_service.send_email(
+        "user@example.com",
+        "Meeting reminder",
+        "Reminder body",
+        attachments=(
+            EmailAttachment(
+                filename="meeting.ics",
+                content=b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+                content_type="text/calendar; method=REQUEST; charset=UTF-8",
+            ),
+        ),
+    )
+
+    message = smtp_context.send_message.call_args.args[0]
+    attachment = next(part for part in message.walk() if part.get_filename())
+    assert sent is True
+    assert attachment.get_filename() == "meeting.ics"
+    assert attachment.get_content_type() == "text/calendar"
+    assert attachment.get_content().strip() == "BEGIN:VCALENDAR\r\nEND:VCALENDAR"
+
+
+def test_send_email_encodes_attachments_for_resend(email_settings, monkeypatch):
+    monkeypatch.setattr(email_service.settings, "RESEND_API_KEY", "test-key")
+    send = MagicMock()
+    monkeypatch.setattr(email_service.resend.Emails, "send", send)
+
+    sent = email_service.send_email(
+        "user@example.com",
+        "Meeting reminder",
+        "Reminder body",
+        attachments=(
+            EmailAttachment(
+                filename="meeting.ics",
+                content=b"calendar contents",
+                content_type="text/calendar",
+            ),
+        ),
+    )
+
+    assert sent is True
+    attachment = send.call_args.args[0]["attachments"][0]
+    assert attachment["filename"] == "meeting.ics"
+    assert attachment["content"] == "Y2FsZW5kYXIgY29udGVudHM="
+    assert attachment["content_type"] == "text/calendar"
+
+
+def test_send_email_rejects_header_injection(email_settings, monkeypatch, caplog):
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
+    smtp = MagicMock()
+    monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp))
+
+    sent = email_service.send_email(
+        "user@example.com\r\nBcc: other@example.com", "Subject", "Body"
+    )
+
+    assert sent is False
+    smtp.assert_not_called()
+    assert "other@example.com" not in caplog.text
 
 
 def test_send_email_handles_smtp_failure(email_settings, monkeypatch, caplog):

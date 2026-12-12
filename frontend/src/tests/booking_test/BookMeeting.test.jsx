@@ -1,6 +1,6 @@
-// Substantial AI assistance used; verified with frontend tests and production build.
+// Below 50% AI-generated
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
@@ -50,6 +50,8 @@ const AVAILABILITY = {
   ],
 }
 
+let dialogMethodDescriptors = {}
+
 function renderBookMeeting(initialUrl = `/book-meeting/${PUBLIC_TOKEN}`) {
   return render(
     <MemoryRouter initialEntries={[initialUrl]}>
@@ -73,6 +75,26 @@ function clickCalendarDay(dateKey) {
 }
 
 beforeEach(() => {
+  dialogMethodDescriptors = {}
+  for (const method of ['showModal', 'close']) {
+    dialogMethodDescriptors[method] = Object.getOwnPropertyDescriptor(
+      HTMLDialogElement.prototype,
+      method,
+    )
+  }
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value() {
+      this.setAttribute('open', '')
+    },
+  })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value() {
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    },
+  })
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 10, 10, 12, 0, 0))
   vi.clearAllMocks()
@@ -111,6 +133,14 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  for (const method of ['showModal', 'close']) {
+    const descriptor = dialogMethodDescriptors[method]
+    if (descriptor) {
+      Object.defineProperty(HTMLDialogElement.prototype, method, descriptor)
+    } else {
+      delete HTMLDialogElement.prototype[method]
+    }
+  }
 })
 
 describe('BookMeeting (v2)', () => {
@@ -196,9 +226,11 @@ describe('BookMeeting (v2)', () => {
   })
 
   it('cancels an existing booking in self-service manage mode', async () => {
-    renderBookMeeting(`/book-meeting?action=manage#cancel_token=${CANCEL_TOKEN}`)
+    renderBookMeeting(`/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`)
 
-    expect(screen.getByRole('heading', { name: 'Manage Your Appointment' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /manage your appointment/i })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Book with Alex Advisor' })
+    fireEvent.click(screen.getByRole('button', { name: /cancel booking/i }))
     expect(screen.getByLabelText(/Cancellation Token/i)).toHaveValue(CANCEL_TOKEN)
 
     fireEvent.change(screen.getByLabelText(/Reason for cancellation/i), {
@@ -212,9 +244,18 @@ describe('BookMeeting (v2)', () => {
         reason: 'Schedule changed',
       })
     })
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      /your appointment has been cancelled/i,
-    )
+    const confirmation = await screen.findByRole('dialog', {
+      name: /your meeting has been cancelled/i,
+    })
+    expect(confirmation).toHaveTextContent('Corporate Introduction')
+    expect(confirmation).toHaveTextContent('Thu, Nov 19, 2026')
+    expect(confirmation).toHaveTextContent('30 minutes')
+    expect(confirmation).toHaveTextContent('Video consultation')
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Done' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 
   it('reschedules an existing booking when a public booking token is present', async () => {
@@ -236,7 +277,17 @@ describe('BookMeeting (v2)', () => {
         end_at: SLOT.end_at,
       })
     })
-    const confirmation = await screen.findByText(/appointment rescheduled to/i)
-    expect(confirmation.closest('[role="status"]')).toBeInTheDocument()
+    const confirmation = await screen.findByRole('dialog', {
+      name: /your meeting has been rescheduled/i,
+    })
+    expect(confirmation).toHaveTextContent('Corporate Introduction')
+    expect(confirmation).toHaveTextContent('Thu, Nov 19, 2026')
+    expect(confirmation).toHaveTextContent('30 minutes')
+    expect(confirmation).toHaveTextContent('Video consultation')
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Done' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 })

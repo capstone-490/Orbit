@@ -1,11 +1,15 @@
+# Below 50% AI-generated
 from __future__ import annotations
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Computed,
     Date,
     DateTime,
+    ForeignKeyConstraint,
+    Index,
     Integer,
     MetaData,
     Numeric,
@@ -14,6 +18,7 @@ from sqlalchemy import (
     Table,
     Text,
     Time,
+    func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB, TSTZRANGE, UUID
 
@@ -601,6 +606,33 @@ bookings_table = Table(
     Column("version", Integer, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+Index(
+    "idx_bookings_confirmed_start",
+    func.lower(bookings_table.c.slot_range),
+    postgresql_where=bookings_table.c.status == "CONFIRMED",
+)
+
+booking_reminders_table = Table(
+    "booking_reminders",
+    metadata,
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("booking_id", UUID(as_uuid=True), primary_key=True),
+    Column("scheduled_at", DateTime(timezone=True), primary_key=True),
+    Column("status", Text, nullable=False, server_default="claimed"),
+    Column("claimed_at", DateTime(timezone=True), nullable=False),
+    Column("sent_at", DateTime(timezone=True)),
+    CheckConstraint(
+        "status IN ('claimed', 'sent', 'failed')",
+        name="ck_booking_reminders_status",
+    ),
+    ForeignKeyConstraint(
+        ["organization_id", "subscription_id", "booking_id"],
+        ["bookings.organization_id", "bookings.subscription_id", "bookings.id"],
+        ondelete="CASCADE",
+    ),
 )
 
 groups_table = Table(

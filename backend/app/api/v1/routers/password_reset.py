@@ -85,7 +85,11 @@ def forgot_password(payload: ForgotPasswordRequest):
 
     # Send the email only after the database transaction has completed.
     if email_details is not None:
-        send_email(**email_details)
+        send_email(
+            to=email_details["to"],
+            subject=email_details["subject"],
+            body=email_details["body"],
+        )
 
     return {"message": GENERIC_FORGOT_MESSAGE}
 
