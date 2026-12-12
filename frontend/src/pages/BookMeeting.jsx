@@ -393,8 +393,8 @@ export default function BookMeeting() {
   const [manageSubmitting, setManageSubmitting] = useState(false)
   const [manageError, setManageError] = useState('')
   const [manageResult, setManageResult] = useState(null)
-  const rescheduleConfirmationRef = useRef(null)
-  const rescheduleConfirmationDoneRef = useRef(null)
+  const manageConfirmationRef = useRef(null)
+  const manageConfirmationDoneRef = useRef(null)
 
   useEffect(() => {
     const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''))
@@ -462,10 +462,10 @@ export default function BookMeeting() {
     availabilityState.requestKey === currentAvailabilityKey ? availabilityState.error : ''
 
   useEffect(() => {
-    const dialog = rescheduleConfirmationRef.current
-    if (manageResult?.type === 'rescheduled' && dialog && !dialog.open) {
+    const dialog = manageConfirmationRef.current
+    if (manageResult && dialog && !dialog.open) {
       dialog.showModal()
-      rescheduleConfirmationDoneRef.current?.focus()
+      manageConfirmationDoneRef.current?.focus()
     }
   }, [manageResult])
 
@@ -633,10 +633,12 @@ export default function BookMeeting() {
       setManageResult({
         type: 'rescheduled',
         booking: updated,
-        advisorName,
-        meetingType: meetingTitle,
-        meetingMode: meetingModeLabel,
-        durationMinutes: meetingDuration,
+        advisorName: availability?.advisor_display_name ?? null,
+        meetingType: availability?.meeting_type?.title ?? null,
+        meetingMode: availability?.meeting_type ? meetingModeLabel : null,
+        durationMinutes: Math.round(
+          (Date.parse(updated.end_at) - Date.parse(updated.start_at)) / 60_000,
+        ),
         timezone: viewerTimezone,
       })
       setRescheduleDate(undefined)
@@ -674,7 +676,17 @@ export default function BookMeeting() {
         cancel_token: token,
         reason: cancelReason.trim() || null,
       })
-      setManageResult({ type: 'cancelled', booking: cancelled })
+      setManageResult({
+        type: 'cancelled',
+        booking: cancelled,
+        advisorName: availability?.advisor_display_name ?? null,
+        meetingType: availability?.meeting_type?.title ?? null,
+        meetingMode: availability?.meeting_type ? meetingModeLabel : null,
+        durationMinutes: Math.round(
+          (Date.parse(cancelled.end_at) - Date.parse(cancelled.start_at)) / 60_000,
+        ),
+        timezone: viewerTimezone,
+      })
       setCancelReason('')
       if (publicToken) refreshAvailability()
     } catch (err) {
@@ -1182,31 +1194,52 @@ export default function BookMeeting() {
               </div>
             </div>
 
-            {manageResult?.type === 'rescheduled' && (
+            {manageResult && (
               <dialog
-                ref={rescheduleConfirmationRef}
-                className="reschedule-confirmation"
-                aria-labelledby="reschedule-confirmation-title"
-                aria-describedby="reschedule-confirmation-description"
+                ref={manageConfirmationRef}
+                className="appointment-confirmation"
+                aria-labelledby="manage-confirmation-title"
+                aria-describedby="appointment-confirmation-description"
                 onClose={() => setManageResult(null)}
               >
-                <div className="reschedule-confirmation-content">
-                  <div className="reschedule-confirmation-icon" aria-hidden="true">
-                    <FiCheck />
+                <div className="appointment-confirmation-content">
+                  <div
+                    className={`appointment-confirmation-icon${manageResult.type === 'cancelled' ? ' appointment-confirmation-icon-cancelled' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {manageResult.type === 'cancelled' ? <FiXCircle /> : <FiCheck />}
                   </div>
-                  <p className="reschedule-confirmation-eyebrow">Appointment updated</p>
-                  <h2 id="reschedule-confirmation-title">Your meeting has been rescheduled</h2>
-                  <p id="reschedule-confirmation-description">
-                    Your new appointment with {manageResult.advisorName} is confirmed.
+                  <p
+                    className={`appointment-confirmation-eyebrow${manageResult.type === 'cancelled' ? ' appointment-confirmation-eyebrow-cancelled' : ''}`}
+                  >
+                    {manageResult.type === 'cancelled'
+                      ? 'Appointment cancelled'
+                      : 'Appointment updated'}
+                  </p>
+                  <h2 id="manage-confirmation-title">
+                    {manageResult.type === 'cancelled'
+                      ? 'Your meeting has been cancelled'
+                      : 'Your meeting has been rescheduled'}
+                  </h2>
+                  <p id="appointment-confirmation-description">
+                    {manageResult.type === 'cancelled'
+                      ? manageResult.meetingType && manageResult.advisorName
+                        ? `Your ${manageResult.meetingType} appointment with ${manageResult.advisorName} has been cancelled.`
+                        : 'Your appointment has been cancelled.'
+                      : `Your new ${manageResult.meetingType || 'appointment'} with ${manageResult.advisorName || 'your advisor'} is confirmed.`}
                   </p>
 
-                  <dl className="reschedule-confirmation-details">
+                  <dl className="appointment-confirmation-details">
                     <div>
                       <dt>Session type</dt>
-                      <dd>{manageResult.meetingType}</dd>
+                      <dd>{manageResult.meetingType || 'See your booking confirmation'}</dd>
                     </div>
                     <div>
-                      <dt>New date and time</dt>
+                      <dt>
+                        {manageResult.type === 'cancelled'
+                          ? 'Cancelled appointment'
+                          : 'New date and time'}
+                      </dt>
                       <dd>
                         {formatSlotDateTime(
                           manageResult.booking.start_at,
@@ -1220,7 +1253,7 @@ export default function BookMeeting() {
                     </div>
                     <div>
                       <dt>Meeting format</dt>
-                      <dd>{manageResult.meetingMode}</dd>
+                      <dd>{manageResult.meetingMode || 'Not available'}</dd>
                     </div>
                     <div>
                       <dt>Time zone</dt>
@@ -1229,28 +1262,15 @@ export default function BookMeeting() {
                   </dl>
 
                   <button
-                    ref={rescheduleConfirmationDoneRef}
+                    ref={manageConfirmationDoneRef}
                     type="button"
-                    className="reschedule-confirmation-done"
-                    onClick={() => rescheduleConfirmationRef.current?.close()}
+                    className="appointment-confirmation-done"
+                    onClick={() => manageConfirmationRef.current?.close()}
                   >
                     Done
                   </button>
                 </div>
               </dialog>
-            )}
-
-            {manageResult?.type === 'cancelled' && (
-              <div className="booking-notice" role="status">
-                <FiXCircle aria-hidden="true" />
-                <span>
-                  Your appointment has been cancelled
-                  {manageResult.booking.cancelled_at
-                    ? ` (${formatSlotDateTime(manageResult.booking.cancelled_at, viewerTimezone)})`
-                    : ''}
-                  .
-                </span>
-              </div>
             )}
 
             {manageTab === 'reschedule' && publicToken && (
