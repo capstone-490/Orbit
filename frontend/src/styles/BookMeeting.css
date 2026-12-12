@@ -706,6 +706,135 @@
   cursor: not-allowed;
 }
 
+.reschedule-confirmation {
+  width: min(520px, calc(100vw - 32px));
+  max-width: 520px;
+  max-height: min(90vh, 760px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid #dce3f3;
+  border-radius: 20px;
+  color: #172033;
+  background: #ffffff;
+  box-shadow: 0 24px 70px rgba(20, 35, 75, 0.24);
+}
+
+.reschedule-confirmation::backdrop {
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.reschedule-confirmation-content {
+  padding: 32px;
+}
+
+.reschedule-confirmation-icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 16px;
+  place-items: center;
+  border: 1px solid #a7f3d0;
+  border-radius: 50%;
+  color: #047857;
+  background: #ecfdf5;
+}
+
+.reschedule-confirmation-icon svg {
+  width: 25px;
+  height: 25px;
+  stroke-width: 2.5;
+}
+
+.reschedule-confirmation-eyebrow {
+  margin: 0 0 8px;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.reschedule-confirmation h2 {
+  margin: 0;
+  color: #172033;
+  font-size: clamp(20px, 4vw, 25px);
+  line-height: 1.25;
+  text-align: center;
+}
+
+#reschedule-confirmation-description {
+  margin: 10px 0 24px;
+  color: #536078;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.reschedule-confirmation-details {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 4px 18px;
+  border: 1px solid #e1e8f4;
+  border-radius: 14px;
+  background: #f8faff;
+}
+
+.reschedule-confirmation-details > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.2fr);
+  gap: 16px;
+  padding: 13px 0;
+  border-bottom: 1px solid #e6ebf4;
+}
+
+.reschedule-confirmation-details > div:last-child {
+  border-bottom: 0;
+}
+
+.reschedule-confirmation-details dt {
+  color: #667085;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reschedule-confirmation-details dd {
+  margin: 0;
+  color: #172033;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.reschedule-confirmation-done {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 22px;
+  padding: 11px 20px;
+  border: 1px solid #344fc4;
+  border-radius: 10px;
+  color: #ffffff;
+  background: #3f5fe7;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reschedule-confirmation-done:hover {
+  background: #304cc9;
+}
+
+.reschedule-confirmation-done:focus-visible {
+  outline: 3px solid #172033;
+  outline-offset: 3px;
+}
+
 @media (max-width: 750px) {
   .booking-card-date-time {
     padding: 20px;
@@ -725,6 +854,19 @@
 
   .date-time-actions .continue-button {
     width: auto;
+  }
+
+  .reschedule-confirmation-content {
+    padding: 24px 20px;
+  }
+
+  .reschedule-confirmation-details {
+    padding-inline: 13px;
+  }
+
+  .reschedule-confirmation-details > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
   }
 }
 .booking-card-details {
