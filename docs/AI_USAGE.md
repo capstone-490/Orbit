@@ -235,7 +235,7 @@ This document specifies how AI tools, assistants, and generative models are util
     share the link separately.
 - Reference: commit
   [`5faad1a4ed3f1676b57ed9f642ce8bb0827d5abc`](https://github.com/capstone-490/Orbit/commit/5faad1a4ed3f1676b57ed9f642ce8bb0827d5abc).
-  Pull request: #272. 
+  Pull request: #274.
 
 ## AI Gateway (Ollama with OpenAI-compatible fallback)
 
