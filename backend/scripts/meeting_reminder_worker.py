@@ -1,3 +1,4 @@
+# Above 50% AI-generated
 """Send one-time reminders for confirmed meetings starting within 24 hours."""
 
 from __future__ import annotations

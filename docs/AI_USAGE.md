@@ -167,6 +167,48 @@ This document specifies how AI tools, assistants, and generative models are util
   lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
   passed.
 
+## Client meeting reminder emails
+
+- Feature: sends a reminder for confirmed meetings starting within 24 hours.
+  Each presentation type has tailored preparation guidance, the client's local
+  meeting time, a Google Meet link when it is trusted, and an `.ics` invite.
+  Reminder claims and delivery status are persisted so cancelled bookings are
+  excluded and a meeting reminder is not sent twice.
+- Source files: `backend/scripts/meeting_reminder_worker.py`,
+  `backend/app/services/booking_emails.py`,
+  `backend/app/services/email.py`,
+  `backend/app/infrastructure/tables.py`, and
+  `backend/migrations/versions/c91f8e2a4d73_add_booking_reminder_tracking.py`.
+- Test files: `backend/tests/test_booking_reminders.py`,
+  `backend/tests/test_email.py`, and the reminder-worker integration test in
+  `backend/tests/integration/test_repositories.py`.
+- AI assistance: below 50% AI-generated. AI assistance was used to implement
+  and test the reminder worker, presentation-specific email content, calendar
+  invite, and delivery tracking; the changes were reviewed and refined.
+- Verification evidence:
+  - The focused reminder-worker integration test passed (1 test). It verifies
+    that cancelled and out-of-window meetings are skipped and that running the
+    worker again does not send a duplicate.
+  - The full backend test suite passed (1,069 tests).
+  - Unit tests cover all five presentation templates, Meet link and `.ics`
+    contents, daylight-saving/time-zone formatting, rejection of untrusted
+    meeting URLs, and logs that omit client details.
+  - Email delivery is mocked in tests; no live email delivery or inbox demo was
+    performed. In runtime, the shared email service uses Resend when
+    `RESEND_API_KEY` is configured. Reminders do not fall back to SMTP after a
+    Resend provider error.
+- Corrections and review refinements:
+  - Kept external email delivery mocked in tests to avoid sending real
+    messages, while using the shared Resend-capable email service in runtime.
+  - Added a persisted, unique claim keyed by booking and scheduled start so
+    concurrent worker runs cannot send duplicate reminders.
+  - Restricted meeting links included in email and calendar invites to trusted
+    Google Meet URLs; otherwise, the email tells the client their advisor will
+    share the link separately.
+- Reference: commit
+  [`5faad1a4ed3f1676b57ed9f642ce8bb0827d5abc`](https://github.com/capstone-490/Orbit/commit/5faad1a4ed3f1676b57ed9f642ce8bb0827d5abc).
+  Pull request: #272. 
+
 ## AI Gateway (Ollama with OpenAI-compatible fallback)
 
 - Feature: one AI gateway that every model call goes through. It masks the
