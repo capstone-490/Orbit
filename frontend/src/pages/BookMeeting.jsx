@@ -722,7 +722,9 @@ export default function BookMeeting() {
     MEETING_MODE_LABELS[meetingType?.meeting_mode] || meetingType?.meeting_mode || 'Consultation'
 
   return (
-    <div className="book-meeting-page">
+    <div
+      className={`book-meeting-page${mode === 'manage' ? ' book-meeting-manage-page' : ''}`}
+    >
       <AnimatedOrbitBackground />
 
       <div className="booking-header">
@@ -738,9 +740,11 @@ export default function BookMeeting() {
 
       <div
         className={`booking-card ${
-          mode === 'book' && currentStep === STEPS.details
-            ? 'booking-card-details'
-            : 'booking-card-date-time'
+          mode === 'manage'
+            ? 'booking-card-manage'
+            : currentStep === STEPS.details
+              ? 'booking-card-details'
+              : 'booking-card-date-time'
         }`}
       >
         <BookingTabs />
@@ -1160,39 +1164,230 @@ export default function BookMeeting() {
         )}
 
         {mode === 'manage' && (
-          <div className="booking-details-content">
-            <div className="details-heading">
-              <div>
-                <h2>Manage Your Appointment</h2>
-                <p>Use the management token from your confirmation to reschedule or cancel.</p>
+          <div className="booking-details-content manage-booking-content">
+            <header className="manage-booking-header">
+              <div className="manage-booking-heading">
+                <span className="manage-booking-heading-icon" aria-hidden="true">
+                  <FiCalendar />
+                </span>
+                <div>
+                  <p className="manage-booking-eyebrow">Appointment settings</p>
+                  <h2>Manage your appointment</h2>
+                  <p>Update your meeting time or cancel your scheduled session.</p>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {publicToken && (
-                  <button
-                    type="button"
-                    className={manageTab === 'reschedule' ? 'continue-button' : 'back-button'}
-                    onClick={() => {
-                      setManageTab('reschedule')
-                      setManageError('')
-                      setManageResult(null)
-                    }}
-                  >
-                    Reschedule
-                  </button>
-                )}
+              {meetingType && (
+                <aside className="manage-session-summary" aria-label="Session details">
+                  <span>Session type</span>
+                  <strong>{meetingTitle}</strong>
+                  <small>
+                    <FiClock aria-hidden="true" />
+                    {meetingDuration} min <span aria-hidden="true">·</span> {meetingModeLabel}
+                  </small>
+                </aside>
+              )}
+            </header>
+
+            <fieldset
+              className={`manage-action-switch${publicToken ? '' : ' manage-action-switch-single'}`}
+            >
+              <legend className="visually-hidden">Appointment action</legend>
+              {publicToken && (
                 <button
                   type="button"
-                  className={manageTab === 'cancel' ? 'continue-button' : 'back-button'}
+                  className={`manage-action-button${manageTab === 'reschedule' ? ' manage-action-button-selected' : ''}`}
+                  aria-pressed={manageTab === 'reschedule'}
                   onClick={() => {
-                    setManageTab('cancel')
+                    setManageTab('reschedule')
                     setManageError('')
                     setManageResult(null)
                   }}
                 >
-                  Cancel Booking
+                  <span className="manage-action-icon" aria-hidden="true">
+                    <FiRefreshCw />
+                  </span>
+                  <span className="manage-action-copy">
+                    <strong>Reschedule</strong>
+                    <small>Choose a new date and time</small>
+                  </span>
                 </button>
-              </div>
-            </div>
+              )}
+              <button
+                type="button"
+                className={`manage-action-button manage-action-button-cancel${manageTab === 'cancel' ? ' manage-action-button-cancel-selected' : ''}`}
+                aria-pressed={manageTab === 'cancel'}
+                onClick={() => {
+                  setManageTab('cancel')
+                  setManageError('')
+                  setManageResult(null)
+                }}
+              >
+                <span className="manage-action-icon" aria-hidden="true">
+                  <FiXCircle />
+                </span>
+                <span className="manage-action-copy">
+                  <strong>Cancel booking</strong>
+                  <small>Cancel this scheduled session</small>
+                </span>
+              </button>
+            </fieldset>
+
+            {manageTab === 'reschedule' && publicToken && (
+              <form
+                className="booking-details-form manage-booking-form"
+                onSubmit={(e) => void handleRescheduleSubmit(e)}
+              >
+                <div className="manage-token-panel">
+                  <div className="manage-token-copy">
+                    <span className="manage-token-icon" aria-hidden="true">
+                      <FiShield />
+                    </span>
+                    <div>
+                      <label htmlFor="reschedule-token">
+                        Booking management token <span>*</span>
+                      </label>
+                      <p id="reschedule-token-help">
+                        Find this secure token in your booking confirmation.
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    id="reschedule-token"
+                    type="text"
+                    minLength={16}
+                    maxLength={256}
+                    placeholder="Paste your management token"
+                    value={cancelTokenInput}
+                    onChange={(e) => setCancelTokenInput(e.target.value)}
+                    aria-describedby="reschedule-token-help"
+                    required
+                  />
+                </div>
+
+                <section className="manage-time-section" aria-labelledby="manage-time-title">
+                  <div className="manage-section-heading">
+                    <div>
+                      <h3 id="manage-time-title">Choose a new time</h3>
+                      <p>Select an available date and time for your appointment.</p>
+                    </div>
+                    <span>New appointment time</span>
+                  </div>
+                  <MonthlySlotPicker
+                    availability={availability}
+                    loading={loadingAvailability}
+                    error={availabilityError}
+                    monthCursor={monthCursor}
+                    onMonthChange={setMonthCursor}
+                    selectedDate={rescheduleDate}
+                    onSelectDate={setRescheduleDate}
+                    selectedSlot={rescheduleSlot}
+                    onSelectSlot={setRescheduleSlot}
+                    viewerTimezone={viewerTimezone}
+                    timezoneOptions={timezoneOptions}
+                    onChangeTimezone={setViewerTimezone}
+                    onRetry={refreshAvailability}
+                  />
+                </section>
+
+                {manageError && (
+                  <p className="booking-error" role="alert">
+                    {manageError}
+                  </p>
+                )}
+
+                <div className="details-actions manage-form-actions">
+                  <button type="button" className="back-button" onClick={() => setMode('book')}>
+                    <FiArrowLeft aria-hidden="true" /> Back to booking
+                  </button>
+                  <button
+                    type="submit"
+                    className="confirm-booking-button manage-primary-button"
+                    disabled={manageSubmitting || !rescheduleSlot}
+                  >
+                    {manageSubmitting ? 'Rescheduling...' : 'Confirm new time'}
+                    <FiArrowRight aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {manageTab === 'cancel' && (
+              <form
+                className="booking-details-form manage-booking-form"
+                onSubmit={(e) => void handleCancelSubmit(e)}
+              >
+                <div className="manage-token-panel">
+                  <div className="manage-token-copy">
+                    <span className="manage-token-icon" aria-hidden="true">
+                      <FiShield />
+                    </span>
+                    <div>
+                      <label htmlFor="cancel-token">
+                        Cancellation token <span>*</span>
+                      </label>
+                      <p id="cancel-token-help">
+                        Find this secure token in your booking confirmation.
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    id="cancel-token"
+                    type="text"
+                    minLength={16}
+                    maxLength={256}
+                    placeholder="Paste your cancellation token"
+                    value={cancelTokenInput}
+                    onChange={(e) => setCancelTokenInput(e.target.value)}
+                    aria-describedby="cancel-token-help"
+                    required
+                  />
+                </div>
+
+                <section className="manage-cancel-panel" aria-labelledby="manage-cancel-title">
+                  <div className="manage-cancel-heading">
+                    <span className="manage-cancel-icon" aria-hidden="true">
+                      <FiXCircle />
+                    </span>
+                    <div>
+                      <h3 id="manage-cancel-title">Cancel your appointment</h3>
+                      <p>You may optionally share a reason for cancelling.</p>
+                    </div>
+                  </div>
+                  <div className="form-group full-width">
+                    <label htmlFor="cancel-reason">
+                      Reason for cancellation <em>(Optional)</em>
+                    </label>
+                    <textarea
+                      id="cancel-reason"
+                      maxLength={500}
+                      placeholder="Let your advisor know why you need to cancel..."
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                    />
+                  </div>
+                </section>
+
+                {manageError && (
+                  <p className="booking-error" role="alert">
+                    {manageError}
+                  </p>
+                )}
+
+                <div className="details-actions manage-form-actions">
+                  <button type="button" className="back-button" onClick={() => setMode('book')}>
+                    <FiArrowLeft aria-hidden="true" /> Back to booking
+                  </button>
+                  <button
+                    type="submit"
+                    className="confirm-booking-button manage-danger-button"
+                    disabled={manageSubmitting}
+                  >
+                    {manageSubmitting ? 'Cancelling...' : 'Cancel appointment'}
+                    <FiXCircle aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+            )}
 
             {manageResult && (
               <dialog
@@ -1273,117 +1468,6 @@ export default function BookMeeting() {
               </dialog>
             )}
 
-            {manageTab === 'reschedule' && publicToken && (
-              <form
-                className="booking-details-form"
-                onSubmit={(e) => void handleRescheduleSubmit(e)}
-              >
-                <div className="form-group full-width">
-                  <label htmlFor="reschedule-token">
-                    Booking Management Token <span>*</span>
-                  </label>
-                  <input
-                    id="reschedule-token"
-                    type="text"
-                    minLength={16}
-                    maxLength={256}
-                    placeholder="Paste your management token"
-                    value={cancelTokenInput}
-                    onChange={(e) => setCancelTokenInput(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <MonthlySlotPicker
-                  availability={availability}
-                  loading={loadingAvailability}
-                  error={availabilityError}
-                  monthCursor={monthCursor}
-                  onMonthChange={setMonthCursor}
-                  selectedDate={rescheduleDate}
-                  onSelectDate={setRescheduleDate}
-                  selectedSlot={rescheduleSlot}
-                  onSelectSlot={setRescheduleSlot}
-                  viewerTimezone={viewerTimezone}
-                  timezoneOptions={timezoneOptions}
-                  onChangeTimezone={setViewerTimezone}
-                  onRetry={refreshAvailability}
-                />
-
-                {manageError && (
-                  <p className="booking-error" role="alert">
-                    {manageError}
-                  </p>
-                )}
-
-                <div className="details-actions">
-                  <button type="button" className="back-button" onClick={() => setMode('book')}>
-                    <FiArrowLeft aria-hidden="true" /> Back to Booking
-                  </button>
-                  <button
-                    type="submit"
-                    className="confirm-booking-button"
-                    disabled={manageSubmitting || !rescheduleSlot}
-                  >
-                    {manageSubmitting ? 'Rescheduling...' : 'Confirm New Time'}
-                    <FiArrowRight aria-hidden="true" />
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {manageTab === 'cancel' && (
-              <form className="booking-details-form" onSubmit={(e) => void handleCancelSubmit(e)}>
-                <div className="form-group full-width">
-                  <label htmlFor="cancel-token">
-                    Cancellation Token <span>*</span>
-                  </label>
-                  <input
-                    id="cancel-token"
-                    type="text"
-                    minLength={16}
-                    maxLength={256}
-                    placeholder="Paste your cancellation token"
-                    value={cancelTokenInput}
-                    onChange={(e) => setCancelTokenInput(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="form-group full-width">
-                  <label htmlFor="cancel-reason">
-                    Reason for cancellation <em>(Optional)</em>
-                  </label>
-                  <textarea
-                    id="cancel-reason"
-                    maxLength={500}
-                    placeholder="Let your advisor know why you need to cancel..."
-                    value={cancelReason}
-                    onChange={(e) => setCancelReason(e.target.value)}
-                  />
-                </div>
-
-                {manageError && (
-                  <p className="booking-error" role="alert">
-                    {manageError}
-                  </p>
-                )}
-
-                <div className="details-actions">
-                  <button type="button" className="back-button" onClick={() => setMode('book')}>
-                    <FiArrowLeft aria-hidden="true" /> Back to Booking
-                  </button>
-                  <button
-                    type="submit"
-                    className="confirm-booking-button"
-                    disabled={manageSubmitting}
-                  >
-                    {manageSubmitting ? 'Cancelling...' : 'Cancel Appointment'}
-                    <FiXCircle aria-hidden="true" />
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
         )}
       </div>

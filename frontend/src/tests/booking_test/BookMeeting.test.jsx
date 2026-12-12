@@ -230,9 +230,9 @@ describe('BookMeeting (v2)', () => {
       `/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`,
     )
 
-    expect(screen.getByRole('heading', { name: 'Manage Your Appointment' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /manage your appointment/i })).toBeInTheDocument()
     await screen.findByRole('heading', { name: 'Book with Alex Advisor' })
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Booking' }))
+    fireEvent.click(screen.getByRole('button', { name: /cancel booking/i }))
     expect(screen.getByLabelText(/Cancellation Token/i)).toHaveValue(CANCEL_TOKEN)
 
     fireEvent.change(screen.getByLabelText(/Reason for cancellation/i), {
