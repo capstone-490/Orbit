@@ -1,3 +1,4 @@
+# Above 50% AI-generated
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 

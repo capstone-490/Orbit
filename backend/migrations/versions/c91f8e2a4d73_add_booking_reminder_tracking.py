@@ -1,3 +1,4 @@
+# Above 50% AI-generated
 """add booking reminder tracking
 
 Revision ID: c91f8e2a4d73
