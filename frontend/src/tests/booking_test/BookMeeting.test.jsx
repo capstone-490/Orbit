@@ -226,9 +226,13 @@ describe('BookMeeting (v2)', () => {
   })
 
   it('cancels an existing booking in self-service manage mode', async () => {
-    renderBookMeeting(`/book-meeting?action=manage#cancel_token=${CANCEL_TOKEN}`)
+    renderBookMeeting(
+      `/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`,
+    )
 
     expect(screen.getByRole('heading', { name: 'Manage Your Appointment' })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Book with Alex Advisor' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Booking' }))
     expect(screen.getByLabelText(/Cancellation Token/i)).toHaveValue(CANCEL_TOKEN)
 
     fireEvent.change(screen.getByLabelText(/Reason for cancellation/i), {
@@ -242,9 +246,18 @@ describe('BookMeeting (v2)', () => {
         reason: 'Schedule changed',
       })
     })
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      /your appointment has been cancelled/i,
-    )
+    const confirmation = await screen.findByRole('dialog', {
+      name: /your meeting has been cancelled/i,
+    })
+    expect(confirmation).toHaveTextContent('Corporate Introduction')
+    expect(confirmation).toHaveTextContent('Thu, Nov 19, 2026')
+    expect(confirmation).toHaveTextContent('30 minutes')
+    expect(confirmation).toHaveTextContent('Video consultation')
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Done' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 
   it('reschedules an existing booking when a public booking token is present', async () => {
