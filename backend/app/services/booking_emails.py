@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from email.headerregistry import Address
+from email.utils import parseaddr
 from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -150,6 +151,7 @@ def _build_calendar_invite(
     start: datetime,
     end: datetime,
     meeting_url: str | None,
+    organizer_email: str,
     now: datetime | None = None,
 ) -> bytes:
     if start.utcoffset() is None or end.utcoffset() is None:
@@ -167,6 +169,11 @@ def _build_calendar_invite(
         attendee = f"ATTENDEE;RSVP=TRUE:mailto:{quote(safe_address, safe='@.-+_')}"
     except ValueError:
         pass
+    try:
+        safe_organizer = Address(addr_spec=parseaddr(organizer_email)[1]).addr_spec
+        organizer = f"ORGANIZER:mailto:{quote(safe_organizer, safe='@.-+_')}"
+    except ValueError:
+        organizer = ""
 
     lines = [
         "BEGIN:VCALENDAR",
@@ -183,6 +190,8 @@ def _build_calendar_invite(
         f"DESCRIPTION:{_escape_ical_text(description)}",
         "STATUS:CONFIRMED",
     ]
+    if organizer:
+        lines.insert(8, organizer)
     if attendee:
         lines.append(attendee)
     if meeting_url:
@@ -198,13 +207,20 @@ def _reminder_content(
     start: datetime,
     timezone: str | None,
     meeting_url: str | None,
+    meeting_title: str | None = None,
+    meeting_description: str | None = None,
+    meeting_mode: str | None = None,
 ) -> tuple[str, str, str, str | None]:
     template = _REMINDER_TEMPLATES.get(presentation_slug)
     if template is None:
         raise ValueError("Unsupported meeting presentation type.")
 
-    title, overview, items_to_bring = template
-    safe_url = _safe_meeting_url(meeting_url)
+    template_title, template_overview, items_to_bring = template
+    title = meeting_title or template_title
+    overview = meeting_description or template_overview
+    safe_url = (
+        _safe_meeting_url(meeting_url) if meeting_mode in (None, "video") else None
+    )
     greeting = (
         f"Hi {recipient_name.strip()},"
         if recipient_name and recipient_name.strip()
@@ -222,8 +238,17 @@ def _reminder_content(
         "What to bring:",
         *(f"- {item}" for item in items_to_bring),
     ]
-    if safe_url:
+    if safe_url and meeting_mode in (None, "video"):
         lines.extend(["", f"Google Meet: {safe_url}"])
+    elif meeting_mode == "phone":
+        lines.extend(["", "Your advisor will call you at the scheduled time."])
+    elif meeting_mode == "in_person":
+        lines.extend(
+            [
+                "",
+                "Your meeting is in person. Please confirm the location with your advisor.",
+            ]
+        )
     else:
         lines.extend(["", "Your advisor will share the meeting link separately."])
     lines.extend(
@@ -251,6 +276,9 @@ def send_booking_reminder(
     end: datetime,
     timezone: str | None,
     meeting_url: str | None,
+    meeting_title: str | None = None,
+    meeting_description: str | None = None,
+    meeting_mode: str | None = None,
 ) -> bool:
     subject, body, description, safe_url = _reminder_content(
         recipient_name=recipient_name,
@@ -258,8 +286,15 @@ def send_booking_reminder(
         start=start,
         timezone=timezone,
         meeting_url=meeting_url,
+        meeting_title=meeting_title,
+        meeting_description=meeting_description,
+        meeting_mode=meeting_mode,
     )
-    title = _REMINDER_TEMPLATES[presentation_slug][0]
+    title = meeting_title or _REMINDER_TEMPLATES[presentation_slug][0]
+    sender = (
+        settings.RESEND_FROM_EMAIL if settings.RESEND_API_KEY else settings.SMTP_FROM
+    )
+    organizer_email = parseaddr(sender)[1] or "no-reply@orbit.local"
     attachment = EmailAttachment(
         filename="meeting.ics",
         content=_build_calendar_invite(
@@ -270,6 +305,7 @@ def send_booking_reminder(
             start=start,
             end=end,
             meeting_url=safe_url,
+            organizer_email=organizer_email,
         ),
         content_type="text/calendar; method=REQUEST; charset=UTF-8",
     )

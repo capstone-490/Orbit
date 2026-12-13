@@ -646,8 +646,16 @@ booking_reminders_table = Table(
     Column("booking_id", UUID(as_uuid=True), primary_key=True),
     Column("scheduled_at", DateTime(timezone=True), primary_key=True),
     Column("status", Text, nullable=False, server_default="claimed"),
-    Column("claimed_at", DateTime(timezone=True), nullable=False),
+    Column(
+        "claimed_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
     Column("sent_at", DateTime(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("next_retry_at", DateTime(timezone=True)),
+    Column("last_error", Text),
     CheckConstraint(
         "status IN ('claimed', 'sent', 'failed')",
         name="ck_booking_reminders_status",

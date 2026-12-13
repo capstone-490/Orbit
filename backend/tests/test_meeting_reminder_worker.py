@@ -33,6 +33,9 @@ def _candidate() -> meeting_reminder_worker.ReminderCandidate:
         prospect_timezone="America/Toronto",
         presentation_slug="tax_education",
         meeting_url="https://meet.google.com/abc-defg-hij",
+        meeting_title="Tax Education",
+        meeting_description="Discuss tax planning.",
+        meeting_mode="video",
     )
 
 
@@ -58,15 +61,18 @@ async def test_claim_skips_bookings_claimed_by_another_worker():
         "recipient_name": "Casey Client",
         "prospect_timezone": "America/Toronto",
         "presentation_slug": "tax_education",
+        "meeting_title": "Tax Education",
+        "meeting_description": "Discuss tax planning.",
+        "meeting_mode": "video",
         "meeting_url": None,
     }
     session = MagicMock()
-    session.execute = AsyncMock(side_effect=[None, _result([row]), _result([])])
+    session.execute = AsyncMock(side_effect=[None, None, _result([row]), _result([])])
 
     reminders = await meeting_reminder_worker._claim_upcoming_reminders(session, NOW)
 
     assert reminders == []
-    assert session.execute.await_count == 3
+    assert session.execute.await_count == 4
 
 
 @pytest.mark.asyncio
@@ -99,7 +105,34 @@ async def test_process_records_failed_delivery(monkeypatch, error: Exception | N
     )
 
     assert sent_count == 0
-    record.assert_awaited_once_with(factory, candidate, "failed")
+    record.assert_awaited_once()
+    record_call = record.await_args
+    assert record_call is not None
+    assert record_call.args == (factory, candidate, "failed")
+    assert record_call.kwargs["now"] == NOW
+    assert record_call.kwargs["last_error"] is not None
+
+
+@pytest.mark.asyncio
+async def test_unexpected_delivery_error_does_not_stop_later_reminders(monkeypatch):
+    factory = _session_factory()
+    first, second = _candidate(), _candidate()
+    claim = AsyncMock(return_value=[first, second])
+    record = AsyncMock()
+    sender = MagicMock(side_effect=[RuntimeError("unexpected failure"), True])
+    monkeypatch.setattr(meeting_reminder_worker, "_claim_upcoming_reminders", claim)
+    monkeypatch.setattr(meeting_reminder_worker, "_record_delivery", record)
+    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", sender)
+
+    sent_count = await meeting_reminder_worker.process_upcoming_reminders(
+        factory, now=NOW
+    )
+
+    assert sent_count == 1
+    assert sender.call_count == 2
+    assert [call.args[2] for call in record.await_args_list] == ["failed", "sent"]
+    assert record.await_args_list[0].kwargs["last_error"] == "RuntimeError"
+    assert record.await_args_list[1].kwargs["last_error"] is None
 
 
 @pytest.mark.asyncio

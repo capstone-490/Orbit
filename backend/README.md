@@ -183,10 +183,12 @@ docker compose -f compose.yml -f compose.dev.yml -f compose.monitoring.yml down 
 
 The production Compose stack runs the meeting reminder worker automatically. It
 checks every minute for confirmed bookings starting within the next 24 hours,
-sends a presentation-specific email with a Google Meet link (when available) and
-an `.ics` invite, and records a unique booking/start-time claim to prevent
-duplicate sends. Delivery failures are recorded without retrying automatically,
-so a failed or stale claim requires operational review.
+sends reminders for confirmed public bookings with presentation-specific
+preparation guidance, meeting-mode instructions, a Google Meet link when
+appropriate, and an `.ics` invite. Advisor-created meetings that do not have a
+public booking are not included. Reminder claims are unique per booking and
+scheduled start; transient delivery failures retry up to three attempts, and
+stale claims are recoverable.
 
 The worker is opt-in in local development to avoid sending real emails from
 seeded data. Enable it only when the configured email provider and test
