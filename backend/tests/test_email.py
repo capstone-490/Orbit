@@ -124,7 +124,7 @@ def test_send_email_includes_calendar_attachment_over_smtp(email_settings, monke
         attachments=(
             EmailAttachment(
                 filename="meeting.ics",
-                content=b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+                content="BEGIN:VCALENDAR\r\nSUMMARY:Plan \u2014 review\r\nEND:VCALENDAR\r\n".encode(),
                 content_type="text/calendar; method=REQUEST; charset=UTF-8",
             ),
         ),
@@ -135,7 +135,34 @@ def test_send_email_includes_calendar_attachment_over_smtp(email_settings, monke
     assert sent is True
     assert attachment.get_filename() == "meeting.ics"
     assert attachment.get_content_type() == "text/calendar"
-    assert attachment.get_content().strip() == "BEGIN:VCALENDAR\r\nEND:VCALENDAR"
+    assert attachment.get_param("method") == "REQUEST"
+    assert attachment.get_content().splitlines() == [
+        "BEGIN:VCALENDAR",
+        "SUMMARY:Plan \u2014 review",
+        "END:VCALENDAR",
+    ]
+
+
+def test_send_email_rejects_invalid_utf8_text_attachment(email_settings, monkeypatch):
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
+    smtp = MagicMock()
+    monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp))
+
+    sent = email_service.send_email(
+        "user@example.com",
+        "Meeting reminder",
+        "Reminder body",
+        attachments=(
+            EmailAttachment(
+                filename="meeting.ics",
+                content=b"\xff",
+                content_type="text/calendar; method=REQUEST; charset=UTF-8",
+            ),
+        ),
+    )
+
+    assert sent is False
+    smtp.assert_not_called()
 
 
 def test_send_email_encodes_attachments_for_resend(email_settings, monkeypatch):

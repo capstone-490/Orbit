@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
@@ -30,6 +30,9 @@ logger = get_logger("app.meeting_reminder_worker")
 DEFAULT_POLL_INTERVAL_SECONDS = 60.0
 ERROR_BACKOFF_SECONDS = 30.0
 MAX_BATCH_SIZE = 100
+MAX_ATTEMPTS = 3
+RETRY_DELAY = timedelta(minutes=5)
+STALE_CLAIM_AFTER = timedelta(minutes=10)
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +45,9 @@ class ReminderCandidate:
     prospect_timezone: str
     presentation_slug: str
     meeting_url: str | None
+    meeting_title: str
+    meeting_description: str | None
+    meeting_mode: str
 
 
 async def _set_system_context(session: AsyncSession) -> None:
@@ -65,14 +71,21 @@ def _due_bookings_query(now: datetime, window_end: datetime):
     prospects = tables.public_prospects_table
     start_at = func.lower(bookings.c.slot_range)
     recipient_email = func.coalesce(prospects.c.email, clients.c.email)
-    reminder_exists = (
-        select(1)
-        .select_from(reminders)
-        .where(
-            reminders.c.booking_id == bookings.c.id,
-            reminders.c.scheduled_at == start_at,
-        )
-        .exists()
+    reminder_join = and_(
+        reminders.c.booking_id == bookings.c.id,
+        reminders.c.scheduled_at == start_at,
+    )
+    retryable_reminder = or_(
+        and_(
+            reminders.c.status == "failed",
+            reminders.c.next_retry_at <= now,
+            reminders.c.attempts < MAX_ATTEMPTS,
+        ),
+        and_(
+            reminders.c.status == "claimed",
+            reminders.c.claimed_at <= now - STALE_CLAIM_AFTER,
+            reminders.c.attempts < MAX_ATTEMPTS,
+        ),
     )
     booking_joins = (
         bookings.join(
@@ -107,6 +120,7 @@ def _due_bookings_query(now: datetime, window_end: datetime):
                 meetings.c.id == bookings.c.internal_meeting_id,
             ),
         )
+        .outerjoin(reminders, reminder_join)
     )
     return (
         select(
@@ -121,6 +135,9 @@ def _due_bookings_query(now: datetime, window_end: datetime):
             ),
             bookings.c.prospect_timezone,
             meeting_types.c.slug.label("presentation_slug"),
+            meeting_types.c.title.label("meeting_title"),
+            meeting_types.c.description.label("meeting_description"),
+            meeting_types.c.meeting_mode,
             meetings.c.meeting_url,
         )
         .select_from(booking_joins)
@@ -129,7 +146,7 @@ def _due_bookings_query(now: datetime, window_end: datetime):
             start_at > now,
             start_at <= window_end,
             recipient_email.is_not(None),
-            ~reminder_exists,
+            or_(reminders.c.booking_id.is_(None), retryable_reminder),
         )
         .order_by(start_at)
         .limit(MAX_BATCH_SIZE)
@@ -147,6 +164,9 @@ def _candidate_from_row(row: RowMapping) -> ReminderCandidate:
         prospect_timezone=row["prospect_timezone"],
         presentation_slug=row["presentation_slug"],
         meeting_url=row["meeting_url"],
+        meeting_title=row["meeting_title"],
+        meeting_description=row["meeting_description"],
+        meeting_mode=row["meeting_mode"],
     )
 
 
@@ -156,6 +176,19 @@ async def _claim_upcoming_reminders(
     reminders = tables.booking_reminders_table
     await _set_system_context(session)
     window_end = now + timedelta(hours=24)
+    await session.execute(
+        update(reminders)
+        .where(
+            reminders.c.status == "claimed",
+            reminders.c.claimed_at <= now - STALE_CLAIM_AFTER,
+            reminders.c.attempts >= MAX_ATTEMPTS,
+        )
+        .values(
+            status="failed",
+            next_retry_at=None,
+            last_error="Retry limit reached after a stale claim.",
+        )
+    )
     result = await session.execute(_due_bookings_query(now, window_end))
     rows = result.mappings().all()
     if not rows:
@@ -172,12 +205,33 @@ async def _claim_upcoming_reminders(
                     "scheduled_at": row["scheduled_at"],
                     "status": "claimed",
                     "claimed_at": now,
+                    "attempts": 1,
                 }
                 for row in rows
             ]
         )
-        .on_conflict_do_nothing(
-            index_elements=[reminders.c.booking_id, reminders.c.scheduled_at]
+        .on_conflict_do_update(
+            index_elements=[reminders.c.booking_id, reminders.c.scheduled_at],
+            set_={
+                "status": "claimed",
+                "claimed_at": now,
+                "attempts": reminders.c.attempts + 1,
+                "next_retry_at": None,
+                "last_error": None,
+            },
+            where=and_(
+                reminders.c.attempts < MAX_ATTEMPTS,
+                or_(
+                    and_(
+                        reminders.c.status == "failed",
+                        reminders.c.next_retry_at <= now,
+                    ),
+                    and_(
+                        reminders.c.status == "claimed",
+                        reminders.c.claimed_at <= now - STALE_CLAIM_AFTER,
+                    ),
+                ),
+            ),
         )
         .returning(reminders.c.booking_id, reminders.c.scheduled_at)
     )
@@ -197,6 +251,9 @@ async def _record_delivery(
     factory: async_sessionmaker[AsyncSession],
     reminder: ReminderCandidate,
     status: Literal["sent", "failed"],
+    *,
+    now: datetime,
+    last_error: str | None = None,
 ) -> None:
     reminders = tables.booking_reminders_table
     async with factory.begin() as session:
@@ -211,6 +268,8 @@ async def _record_delivery(
             .values(
                 status=status,
                 sent_at=func.now() if status == "sent" else None,
+                next_retry_at=now + RETRY_DELAY if status == "failed" else None,
+                last_error=last_error if status == "failed" else None,
             )
         )
 
@@ -230,6 +289,7 @@ async def process_upcoming_reminders(
 
     sent_count = 0
     for reminder in reminders_to_send:
+        last_error = None
         try:
             sent = await asyncio.to_thread(
                 send_booking_reminder,
@@ -241,12 +301,24 @@ async def process_upcoming_reminders(
                 end=reminder.ends_at,
                 timezone=reminder.prospect_timezone,
                 meeting_url=reminder.meeting_url,
+                meeting_title=reminder.meeting_title,
+                meeting_description=reminder.meeting_description,
+                meeting_mode=reminder.meeting_mode,
             )
-        except (UnicodeError, ValueError) as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate failures to this reminder.
             logger.error("Booking reminder attempt failed (%s).", type(exc).__name__)
             sent = False
+            last_error = type(exc).__name__
 
-        await _record_delivery(factory, reminder, "sent" if sent else "failed")
+        if not sent and last_error is None:
+            last_error = "Email provider rejected the reminder."
+        await _record_delivery(
+            factory,
+            reminder,
+            "sent" if sent else "failed",
+            now=current_time,
+            last_error=last_error,
+        )
         sent_count += int(sent)
     return sent_count
 

@@ -51,6 +51,7 @@ def test_reminder_uses_presentation_specific_content(
     assert "DTSTART:20300601T133000Z" in invite
     assert "UID:booking-123@orbit" in invite
     assert MEET_URL in invite
+    assert "ORGANIZER:mailto:" in invite
     assert "ATTENDEE;RSVP=TRUE:mailto:client@example.com" in invite
     assert "don't email account numbers" in body
     assert send.call_args.kwargs["fallback_on_provider_error"] is False
@@ -84,6 +85,45 @@ def test_reminder_rejects_untrusted_meeting_url(monkeypatch):
     assert "meet.google.com.evil.example" not in body
     assert "meet.google.com.evil.example" not in invite
     assert "share the meeting link separately" in body
+
+
+@pytest.mark.parametrize(
+    ("meeting_mode", "instructions"),
+    [
+        ("phone", "Your advisor will call you at the scheduled time."),
+        (
+            "in_person",
+            "Your meeting is in person. Please confirm the location with your advisor.",
+        ),
+    ],
+)
+def test_reminder_uses_meeting_type_details_and_mode(
+    monkeypatch, meeting_mode: str, instructions: str
+):
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(booking_emails, "send_email", send)
+
+    booking_emails.send_booking_reminder(
+        to="client@example.com",
+        recipient_name=None,
+        presentation_slug="tax_education",
+        booking_id="booking-123",
+        start=START,
+        end=START + timedelta(minutes=30),
+        timezone="UTC",
+        meeting_url=MEET_URL,
+        meeting_title="Advisor's custom session",
+        meeting_description="Review the client's selected topics.",
+        meeting_mode=meeting_mode,
+    )
+
+    subject, body = send.call_args.args[1:]
+    invite = send.call_args.kwargs["attachments"][0].content.decode("utf-8")
+    assert "Advisor's custom session" in subject
+    assert "Review the client's selected topics." in body
+    assert instructions in body
+    assert MEET_URL not in body
+    assert MEET_URL not in invite
 
 
 def test_reminder_failure_does_not_log_client_details(monkeypatch, caplog):

@@ -12,7 +12,7 @@ import resend
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
-_SMTP_DELIVERY_ERRORS = (smtplib.SMTPException, OSError, ValueError)
+_SMTP_DELIVERY_ERRORS = (smtplib.SMTPException, OSError, ValueError, UnicodeError)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,26 +96,36 @@ def send_email(
 
     # Use SMTP when Resend is unavailable or not configured.
     if settings.SMTP_HOST:
-        message = EmailMessage()
-        message["From"] = settings.SMTP_FROM
-        message["To"] = to
-        message["Subject"] = subject
-        message.set_content(body)
-        for attachment in attachments:
-            media_type, *raw_params = attachment.content_type.split(";")
-            maintype, subtype = media_type.strip().split("/", 1)
-            attachment_params = dict(
-                item.strip().split("=", 1) for item in raw_params if "=" in item
-            )
-            message.add_attachment(
-                attachment.content,
-                maintype=maintype,
-                subtype=subtype,
-                filename=attachment.filename,
-                params=attachment_params,
-            )
-
         try:
+            message = EmailMessage()
+            message["From"] = settings.SMTP_FROM
+            message["To"] = to
+            message["Subject"] = subject
+            message.set_content(body)
+            for attachment in attachments:
+                media_type, *raw_params = attachment.content_type.split(";")
+                maintype, subtype = media_type.strip().split("/", 1)
+                attachment_params = dict(
+                    item.strip().split("=", 1) for item in raw_params if "=" in item
+                )
+                if maintype.lower() == "text":
+                    attachment_params.pop("charset", None)
+                    message.add_attachment(
+                        attachment.content.decode("utf-8"),
+                        subtype=subtype,
+                        filename=attachment.filename,
+                        charset="utf-8",
+                        params=attachment_params,
+                    )
+                else:
+                    message.add_attachment(
+                        attachment.content,
+                        maintype=maintype,
+                        subtype=subtype,
+                        filename=attachment.filename,
+                        params=attachment_params,
+                    )
+
             with smtplib.SMTP(
                 settings.SMTP_HOST,
                 settings.SMTP_PORT,

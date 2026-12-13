@@ -200,8 +200,11 @@ This document specifies how AI tools, assistants, and generative models are util
 - Feature: sends a reminder for confirmed meetings starting within 24 hours.
   Each presentation type has tailored preparation guidance, the client's local
   meeting time, a Google Meet link when it is trusted, and an `.ics` invite.
-  Reminder claims and delivery status are persisted so cancelled bookings are
-  excluded and a meeting reminder is not sent twice.
+  Reminders are for confirmed public bookings; advisor-created meetings without
+  a public booking are out of scope. Reminder claims and delivery status are
+  persisted so cancelled bookings are excluded and a meeting reminder is not
+  sent twice. Delivery failures have bounded retries, and stale claims can be
+  recovered.
 - Source files: `backend/scripts/meeting_reminder_worker.py`,
   `backend/app/services/booking_emails.py`,
   `backend/app/services/email.py`,
@@ -225,7 +228,8 @@ This document specifies how AI tools, assistants, and generative models are util
     89.51% coverage for the worker module.
   - Unit tests cover all five presentation templates, Meet link and `.ics`
     contents, daylight-saving/time-zone formatting, rejection of untrusted
-    meeting URLs, and logs that omit client details.
+    meeting URLs, phone/in-person wording, SMTP text calendar attachments,
+    and logs that omit client details.
   - Email delivery is mocked in tests; no live email delivery or inbox demo was
     performed. In runtime, the shared email service uses Resend when
     `RESEND_API_KEY` is configured. Reminders do not fall back to SMTP after a
