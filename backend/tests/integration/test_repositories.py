@@ -20,8 +20,9 @@ from app.infrastructure.tables import (
     advisor_profiles_table,
     availability_overrides_table,
     availability_rules_table,
-    booking_reminders_table,
+    clients_table,
     identities_table,
+    meeting_reminders_table,
     meeting_types_table,
     meetings_table,
     memberships_table,
@@ -188,6 +189,9 @@ async def _insert_internal_meeting(
     slot: TimeWindow,
     *,
     title: str = "Internal Meeting",
+    client_id: UUID | None = None,
+    agenda: str | None = None,
+    meeting_mode: str = "video",
     is_busy: bool = True,
 ) -> UUID:
     meeting_id = uuid7()
@@ -203,8 +207,10 @@ async def _insert_internal_meeting(
                 organization_id=org_id,
                 subscription_id=sub_id,
                 advisor_membership_id=advisor_id,
+                client_id=client_id,
                 title=title,
-                meeting_mode="video",
+                agenda=agenda,
+                meeting_mode=meeting_mode,
                 is_busy=is_busy,
                 organizer_membership_id=advisor_id,
                 scheduled_range=Range(slot.start_at, slot.end_at, bounds="[)"),
@@ -703,6 +709,7 @@ async def _create_reminder_booking(
     *,
     hours_from_now: int,
     cancelled: bool = False,
+    meeting_mode: str = "video",
 ) -> UUID:
     now: datetime = tenant["now"]  # type: ignore[assignment]
     org_id: UUID = tenant["org_id"]  # type: ignore[assignment]
@@ -713,7 +720,7 @@ async def _create_reminder_booking(
     prospect_id = uuid7()
     email = f"client-{uuid7()}@example.com"
     meeting_id = await _insert_internal_meeting(
-        session_factory, tenant, slot, is_busy=False
+        session_factory, tenant, slot, is_busy=False, meeting_mode=meeting_mode
     )
     async with IsolatedTestUnitOfWork(session_factory) as uow:
         await uow.set_tenant_context(org_id)
@@ -749,7 +756,50 @@ async def _create_reminder_booking(
             )
         await uow.bookings.save(booking_to_confirm)
         await uow.commit()
-    return booking.id
+    return meeting_id
+
+
+async def _create_advisor_client_meeting(
+    session_factory: async_sessionmaker[AsyncSession],
+    tenant: dict[str, object],
+    *,
+    hours_from_now: int,
+    meeting_mode: str = "phone",
+) -> tuple[UUID, str]:
+    now: datetime = tenant["now"]  # type: ignore[assignment]
+    org_id: UUID = tenant["org_id"]  # type: ignore[assignment]
+    sub_id: UUID = tenant["sub_id"]  # type: ignore[assignment]
+    client_id = uuid7()
+    email = f"advisor-client-{uuid7()}@example.com"
+    slot_start = now + timedelta(hours=hours_from_now)
+    slot = TimeWindow(slot_start, slot_start + timedelta(minutes=45))
+
+    async with IsolatedTestUnitOfWork(session_factory) as uow:
+        await uow.set_tenant_context(org_id)
+        await uow.session.execute(
+            insert(clients_table).values(
+                id=client_id,
+                organization_id=org_id,
+                subscription_id=sub_id,
+                display_name="Advisor Meeting Client",
+                email=email,
+                status="active",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        await uow.commit()
+
+    meeting_id = await _insert_internal_meeting(
+        session_factory,
+        tenant,
+        slot,
+        title="Annual Financial Review",
+        client_id=client_id,
+        agenda="Review savings goals and account options.",
+        meeting_mode=meeting_mode,
+    )
+    return meeting_id, email
 
 
 async def test_reminder_worker_skips_cancelled_out_of_window_and_duplicates(
@@ -775,15 +825,15 @@ async def test_reminder_worker_skips_cancelled_out_of_window_and_duplicates(
         )
         await uow.commit()
 
-    due_booking_id = await _create_reminder_booking(
-        session_factory, seeded_tenant, hours_from_now=6
+    due_meeting_id = await _create_reminder_booking(
+        session_factory, seeded_tenant, hours_from_now=6, meeting_mode="phone"
     )
     await _create_reminder_booking(
         session_factory, seeded_tenant, hours_from_now=8, cancelled=True
     )
     await _create_reminder_booking(session_factory, seeded_tenant, hours_from_now=25)
     send = MagicMock(return_value=True)
-    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", send)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", send)
 
     assert (
         await meeting_reminder_worker.process_upcoming_reminders(
@@ -814,13 +864,63 @@ async def test_reminder_worker_skips_cancelled_out_of_window_and_duplicates(
         rows = (
             await uow.session.execute(
                 select(
-                    booking_reminders_table.c.booking_id,
-                    booking_reminders_table.c.status,
-                    booking_reminders_table.c.attempts,
+                    meeting_reminders_table.c.meeting_id,
+                    meeting_reminders_table.c.status,
+                    meeting_reminders_table.c.attempts,
                 )
             )
         ).all()
-    assert [(row[0], row[1], row[2]) for row in rows] == [(due_booking_id, "sent", 1)]
+    assert [(row[0], row[1], row[2]) for row in rows] == [(due_meeting_id, "sent", 1)]
+
+
+async def test_reminder_worker_includes_advisor_created_client_meetings(
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_tenant: dict[str, object],
+    monkeypatch,
+) -> None:
+    now: datetime = seeded_tenant["now"]  # type: ignore[assignment]
+    meeting_id, email = await _create_advisor_client_meeting(
+        session_factory, seeded_tenant, hours_from_now=6
+    )
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", send)
+
+    assert (
+        await meeting_reminder_worker.process_upcoming_reminders(
+            session_factory, now=now
+        )
+        == 1
+    )
+    assert (
+        await meeting_reminder_worker.process_upcoming_reminders(
+            session_factory, now=now
+        )
+        == 0
+    )
+    send.assert_called_once()
+    assert send.call_args.kwargs["to"] == email
+    assert send.call_args.kwargs["recipient_name"] == "Advisor Meeting Client"
+    assert send.call_args.kwargs["presentation_slug"] == "advisor_scheduled_meeting"
+    assert send.call_args.kwargs["meeting_title"] == "Annual Financial Review"
+    assert (
+        send.call_args.kwargs["meeting_description"]
+        == "Review savings goals and account options."
+    )
+    assert send.call_args.kwargs["meeting_mode"] == "phone"
+    assert send.call_args.kwargs["timezone"] == "America/New_York"
+
+    async with IsolatedTestUnitOfWork(session_factory) as uow:
+        await uow.set_tenant_context(None, bypass_rls=True, actor_type="system")
+        reminder = (
+            await uow.session.execute(
+                select(
+                    meeting_reminders_table.c.status,
+                    meeting_reminders_table.c.attempts,
+                ).where(meeting_reminders_table.c.meeting_id == meeting_id)
+            )
+        ).one()
+    assert reminder.status == "sent"
+    assert reminder.attempts == 1
 
 
 async def test_reminder_worker_retries_a_failed_email_within_attempt_limit(
@@ -830,11 +930,11 @@ async def test_reminder_worker_retries_a_failed_email_within_attempt_limit(
 ) -> None:
     now: datetime = seeded_tenant["now"]  # type: ignore[assignment]
     org_id: UUID = seeded_tenant["org_id"]  # type: ignore[assignment]
-    booking_id = await _create_reminder_booking(
+    meeting_id = await _create_reminder_booking(
         session_factory, seeded_tenant, hours_from_now=6
     )
     send = MagicMock(side_effect=[False, True])
-    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", send)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", send)
 
     assert (
         await meeting_reminder_worker.process_upcoming_reminders(
@@ -847,11 +947,11 @@ async def test_reminder_worker_retries_a_failed_email_within_attempt_limit(
         failed = (
             await uow.session.execute(
                 select(
-                    booking_reminders_table.c.status,
-                    booking_reminders_table.c.attempts,
-                    booking_reminders_table.c.next_retry_at,
-                    booking_reminders_table.c.last_error,
-                ).where(booking_reminders_table.c.booking_id == booking_id)
+                    meeting_reminders_table.c.status,
+                    meeting_reminders_table.c.attempts,
+                    meeting_reminders_table.c.next_retry_at,
+                    meeting_reminders_table.c.last_error,
+                ).where(meeting_reminders_table.c.meeting_id == meeting_id)
             )
         ).one()
     assert failed.status == "failed"
@@ -862,8 +962,8 @@ async def test_reminder_worker_retries_a_failed_email_within_attempt_limit(
     async with IsolatedTestUnitOfWork(session_factory) as uow:
         await uow.set_tenant_context(org_id)
         await uow.session.execute(
-            update(booking_reminders_table)
-            .where(booking_reminders_table.c.booking_id == booking_id)
+            update(meeting_reminders_table)
+            .where(meeting_reminders_table.c.meeting_id == meeting_id)
             .values(next_retry_at=now - timedelta(seconds=1))
         )
         await uow.commit()
@@ -880,11 +980,11 @@ async def test_reminder_worker_retries_a_failed_email_within_attempt_limit(
         delivered = (
             await uow.session.execute(
                 select(
-                    booking_reminders_table.c.status,
-                    booking_reminders_table.c.attempts,
-                    booking_reminders_table.c.next_retry_at,
-                    booking_reminders_table.c.last_error,
-                ).where(booking_reminders_table.c.booking_id == booking_id)
+                    meeting_reminders_table.c.status,
+                    meeting_reminders_table.c.attempts,
+                    meeting_reminders_table.c.next_retry_at,
+                    meeting_reminders_table.c.last_error,
+                ).where(meeting_reminders_table.c.meeting_id == meeting_id)
             )
         ).one()
     assert delivered.status == "sent"
@@ -900,19 +1000,19 @@ async def test_reminder_worker_stops_after_max_attempts(
 ) -> None:
     now: datetime = seeded_tenant["now"]  # type: ignore[assignment]
     org_id: UUID = seeded_tenant["org_id"]  # type: ignore[assignment]
-    booking_id = await _create_reminder_booking(
+    meeting_id = await _create_reminder_booking(
         session_factory, seeded_tenant, hours_from_now=6
     )
     send = MagicMock(return_value=False)
-    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", send)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", send)
 
     for attempt in range(meeting_reminder_worker.MAX_ATTEMPTS):
         if attempt:
             async with IsolatedTestUnitOfWork(session_factory) as uow:
                 await uow.set_tenant_context(org_id)
                 await uow.session.execute(
-                    update(booking_reminders_table)
-                    .where(booking_reminders_table.c.booking_id == booking_id)
+                    update(meeting_reminders_table)
+                    .where(meeting_reminders_table.c.meeting_id == meeting_id)
                     .values(next_retry_at=now - timedelta(seconds=1))
                 )
                 await uow.commit()
@@ -935,10 +1035,10 @@ async def test_reminder_worker_stops_after_max_attempts(
         exhausted = (
             await uow.session.execute(
                 select(
-                    booking_reminders_table.c.status,
-                    booking_reminders_table.c.attempts,
-                    booking_reminders_table.c.next_retry_at,
-                ).where(booking_reminders_table.c.booking_id == booking_id)
+                    meeting_reminders_table.c.status,
+                    meeting_reminders_table.c.attempts,
+                    meeting_reminders_table.c.next_retry_at,
+                ).where(meeting_reminders_table.c.meeting_id == meeting_id)
             )
         ).one()
     assert exhausted.status == "failed"
@@ -954,17 +1054,17 @@ async def test_reminder_worker_recovers_stale_claim(
     now: datetime = seeded_tenant["now"]  # type: ignore[assignment]
     org_id: UUID = seeded_tenant["org_id"]  # type: ignore[assignment]
     sub_id: UUID = seeded_tenant["sub_id"]  # type: ignore[assignment]
-    booking_id = await _create_reminder_booking(
+    meeting_id = await _create_reminder_booking(
         session_factory, seeded_tenant, hours_from_now=6
     )
     scheduled_at = now + timedelta(hours=6)
     async with IsolatedTestUnitOfWork(session_factory) as uow:
         await uow.set_tenant_context(org_id)
         await uow.session.execute(
-            insert(booking_reminders_table).values(
+            insert(meeting_reminders_table).values(
                 organization_id=org_id,
                 subscription_id=sub_id,
-                booking_id=booking_id,
+                meeting_id=meeting_id,
                 scheduled_at=scheduled_at,
                 status="claimed",
                 claimed_at=now - meeting_reminder_worker.STALE_CLAIM_AFTER,
@@ -974,7 +1074,7 @@ async def test_reminder_worker_recovers_stale_claim(
         await uow.commit()
 
     send = MagicMock(return_value=True)
-    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", send)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", send)
     assert (
         await meeting_reminder_worker.process_upcoming_reminders(
             session_factory, now=now
@@ -986,9 +1086,9 @@ async def test_reminder_worker_recovers_stale_claim(
         recovered = (
             await uow.session.execute(
                 select(
-                    booking_reminders_table.c.status,
-                    booking_reminders_table.c.attempts,
-                ).where(booking_reminders_table.c.booking_id == booking_id)
+                    meeting_reminders_table.c.status,
+                    meeting_reminders_table.c.attempts,
+                ).where(meeting_reminders_table.c.meeting_id == meeting_id)
             )
         ).one()
     assert recovered.status == "sent"

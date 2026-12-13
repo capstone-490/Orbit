@@ -19,11 +19,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
-from app.domain.enums import BookingStatus
+from app.domain.enums import BookingStatus, MeetingCompletionStatus
 from app.infrastructure import tables
 from app.infrastructure.database import build_async_engine, build_session_factory
 from app.observability.logging_config import configure_logging, get_logger
-from app.services.booking_emails import send_booking_reminder
+from app.services.booking_emails import send_meeting_reminder
 
 logger = get_logger("app.meeting_reminder_worker")
 
@@ -37,12 +37,12 @@ STALE_CLAIM_AFTER = timedelta(minutes=10)
 
 @dataclass(frozen=True, slots=True)
 class ReminderCandidate:
-    booking_id: UUID
+    meeting_id: UUID
     scheduled_at: datetime
     ends_at: datetime
     recipient_email: str
     recipient_name: str | None
-    prospect_timezone: str
+    recipient_timezone: str
     presentation_slug: str
     meeting_url: str | None
     meeting_title: str
@@ -62,17 +62,18 @@ async def _set_system_context(session: AsyncSession) -> None:
     )
 
 
-def _due_bookings_query(now: datetime, window_end: datetime):
-    bookings = tables.bookings_table
-    reminders = tables.booking_reminders_table
-    clients = tables.clients_table
+def _due_meetings_query(now: datetime, window_end: datetime):
     meetings = tables.meetings_table
+    bookings = tables.bookings_table
+    reminders = tables.meeting_reminders_table
+    clients = tables.clients_table
     meeting_types = tables.meeting_types_table
     prospects = tables.public_prospects_table
-    start_at = func.lower(bookings.c.slot_range)
+    advisors = tables.advisor_profiles_table
+    start_at = func.lower(meetings.c.scheduled_range)
     recipient_email = func.coalesce(prospects.c.email, clients.c.email)
     reminder_join = and_(
-        reminders.c.booking_id == bookings.c.id,
+        reminders.c.meeting_id == meetings.c.id,
         reminders.c.scheduled_at == start_at,
     )
     retryable_reminder = or_(
@@ -87,13 +88,13 @@ def _due_bookings_query(now: datetime, window_end: datetime):
             reminders.c.attempts < MAX_ATTEMPTS,
         ),
     )
-    booking_joins = (
-        bookings.join(
-            meeting_types,
+    meeting_joins = (
+        meetings.outerjoin(
+            bookings,
             and_(
-                meeting_types.c.organization_id == bookings.c.organization_id,
-                meeting_types.c.subscription_id == bookings.c.subscription_id,
-                meeting_types.c.id == bookings.c.meeting_type_id,
+                bookings.c.organization_id == meetings.c.organization_id,
+                bookings.c.subscription_id == meetings.c.subscription_id,
+                bookings.c.internal_meeting_id == meetings.c.id,
             ),
         )
         .outerjoin(
@@ -107,61 +108,91 @@ def _due_bookings_query(now: datetime, window_end: datetime):
         .outerjoin(
             clients,
             and_(
-                clients.c.organization_id == bookings.c.organization_id,
-                clients.c.subscription_id == bookings.c.subscription_id,
-                clients.c.id == bookings.c.client_id,
+                clients.c.organization_id == meetings.c.organization_id,
+                clients.c.subscription_id == meetings.c.subscription_id,
+                clients.c.id == meetings.c.client_id,
             ),
         )
         .outerjoin(
-            meetings,
+            meeting_types,
             and_(
-                meetings.c.organization_id == bookings.c.organization_id,
-                meetings.c.subscription_id == bookings.c.subscription_id,
-                meetings.c.id == bookings.c.internal_meeting_id,
+                meeting_types.c.organization_id == meetings.c.organization_id,
+                meeting_types.c.subscription_id == meetings.c.subscription_id,
+                meeting_types.c.id
+                == func.coalesce(
+                    meetings.c.meeting_type_id, bookings.c.meeting_type_id
+                ),
+            ),
+        )
+        .outerjoin(
+            advisors,
+            and_(
+                advisors.c.organization_id == meetings.c.organization_id,
+                advisors.c.membership_id == meetings.c.advisor_membership_id,
             ),
         )
         .outerjoin(reminders, reminder_join)
     )
     return (
         select(
-            bookings.c.id.label("booking_id"),
-            bookings.c.organization_id,
-            bookings.c.subscription_id,
+            meetings.c.id.label("meeting_id"),
+            meetings.c.organization_id,
+            meetings.c.subscription_id,
             start_at.label("scheduled_at"),
-            func.upper(bookings.c.slot_range).label("ends_at"),
+            func.upper(meetings.c.scheduled_range).label("ends_at"),
             recipient_email.label("recipient_email"),
             func.coalesce(prospects.c.full_name, clients.c.display_name).label(
                 "recipient_name"
             ),
-            bookings.c.prospect_timezone,
-            meeting_types.c.slug.label("presentation_slug"),
-            meeting_types.c.title.label("meeting_title"),
-            meeting_types.c.description.label("meeting_description"),
-            meeting_types.c.meeting_mode,
+            func.coalesce(
+                bookings.c.prospect_timezone,
+                advisors.c.timezone,
+                "America/Toronto",
+            ).label("recipient_timezone"),
+            func.coalesce(meeting_types.c.slug, "advisor_scheduled_meeting").label(
+                "presentation_slug"
+            ),
+            func.coalesce(meeting_types.c.title, meetings.c.title).label(
+                "meeting_title"
+            ),
+            func.coalesce(meeting_types.c.description, meetings.c.agenda).label(
+                "meeting_description"
+            ),
+            meetings.c.meeting_mode,
             meetings.c.meeting_url,
         )
-        .select_from(booking_joins)
+        .select_from(meeting_joins)
         .where(
-            bookings.c.status == BookingStatus.CONFIRMED.value,
+            meetings.c.completion_status.in_(
+                (
+                    MeetingCompletionStatus.SCHEDULED.value,
+                    MeetingCompletionStatus.RESCHEDULED.value,
+                )
+            ),
+            meetings.c.deleted_at.is_(None),
+            or_(
+                bookings.c.id.is_(None),
+                bookings.c.status == BookingStatus.CONFIRMED.value,
+            ),
             start_at > now,
             start_at <= window_end,
             recipient_email.is_not(None),
-            or_(reminders.c.booking_id.is_(None), retryable_reminder),
+            or_(reminders.c.meeting_id.is_(None), retryable_reminder),
         )
         .order_by(start_at)
         .limit(MAX_BATCH_SIZE)
-        .with_for_update(of=bookings, skip_locked=True)
+        .with_for_update(of=meetings, skip_locked=True)
     )
 
 
 def _candidate_from_row(row: RowMapping) -> ReminderCandidate:
     return ReminderCandidate(
-        booking_id=row["booking_id"],
+        meeting_id=row["meeting_id"],
         scheduled_at=row["scheduled_at"],
         ends_at=row["ends_at"],
         recipient_email=row["recipient_email"],
         recipient_name=row["recipient_name"],
-        prospect_timezone=row["prospect_timezone"],
+        recipient_timezone=row["recipient_timezone"],
         presentation_slug=row["presentation_slug"],
         meeting_url=row["meeting_url"],
         meeting_title=row["meeting_title"],
@@ -173,7 +204,7 @@ def _candidate_from_row(row: RowMapping) -> ReminderCandidate:
 async def _claim_upcoming_reminders(
     session: AsyncSession, now: datetime
 ) -> list[ReminderCandidate]:
-    reminders = tables.booking_reminders_table
+    reminders = tables.meeting_reminders_table
     await _set_system_context(session)
     window_end = now + timedelta(hours=24)
     await session.execute(
@@ -189,7 +220,7 @@ async def _claim_upcoming_reminders(
             last_error="Retry limit reached after a stale claim.",
         )
     )
-    result = await session.execute(_due_bookings_query(now, window_end))
+    result = await session.execute(_due_meetings_query(now, window_end))
     rows = result.mappings().all()
     if not rows:
         return []
@@ -201,7 +232,7 @@ async def _claim_upcoming_reminders(
                 {
                     "organization_id": row["organization_id"],
                     "subscription_id": row["subscription_id"],
-                    "booking_id": row["booking_id"],
+                    "meeting_id": row["meeting_id"],
                     "scheduled_at": row["scheduled_at"],
                     "status": "claimed",
                     "claimed_at": now,
@@ -211,7 +242,7 @@ async def _claim_upcoming_reminders(
             ]
         )
         .on_conflict_do_update(
-            index_elements=[reminders.c.booking_id, reminders.c.scheduled_at],
+            index_elements=[reminders.c.meeting_id, reminders.c.scheduled_at],
             set_={
                 "status": "claimed",
                 "claimed_at": now,
@@ -233,17 +264,17 @@ async def _claim_upcoming_reminders(
                 ),
             ),
         )
-        .returning(reminders.c.booking_id, reminders.c.scheduled_at)
+        .returning(reminders.c.meeting_id, reminders.c.scheduled_at)
     )
     claimed_result = await session.execute(claim_stmt)
     claimed_keys = {
-        (row["booking_id"], row["scheduled_at"])
+        (row["meeting_id"], row["scheduled_at"])
         for row in claimed_result.mappings().all()
     }
     return [
         _candidate_from_row(row)
         for row in rows
-        if (row["booking_id"], row["scheduled_at"]) in claimed_keys
+        if (row["meeting_id"], row["scheduled_at"]) in claimed_keys
     ]
 
 
@@ -255,13 +286,13 @@ async def _record_delivery(
     now: datetime,
     last_error: str | None = None,
 ) -> None:
-    reminders = tables.booking_reminders_table
+    reminders = tables.meeting_reminders_table
     async with factory.begin() as session:
         await _set_system_context(session)
         await session.execute(
             update(reminders)
             .where(
-                reminders.c.booking_id == reminder.booking_id,
+                reminders.c.meeting_id == reminder.meeting_id,
                 reminders.c.scheduled_at == reminder.scheduled_at,
                 reminders.c.status == "claimed",
             )
@@ -292,14 +323,14 @@ async def process_upcoming_reminders(
         last_error = None
         try:
             sent = await asyncio.to_thread(
-                send_booking_reminder,
+                send_meeting_reminder,
                 to=reminder.recipient_email,
                 recipient_name=reminder.recipient_name,
                 presentation_slug=reminder.presentation_slug,
-                booking_id=str(reminder.booking_id),
+                meeting_id=str(reminder.meeting_id),
                 start=reminder.scheduled_at,
                 end=reminder.ends_at,
-                timezone=reminder.prospect_timezone,
+                timezone=reminder.recipient_timezone,
                 meeting_url=reminder.meeting_url,
                 meeting_title=reminder.meeting_title,
                 meeting_description=reminder.meeting_description,
