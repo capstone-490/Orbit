@@ -209,7 +209,9 @@ This document specifies how AI tools, assistants, and generative models are util
   `backend/app/services/booking_emails.py`,
   `backend/app/services/email.py`,
   `backend/app/infrastructure/tables.py`, and
-  `backend/migrations/versions/c91f8e2a4d73_add_booking_reminder_tracking.py`.
+  `backend/migrations/versions/c91f8e2a4d73_add_booking_reminder_tracking.py`,
+  `backend/migrations/versions/b87e5c4d2a19_add_booking_reminder_retries.py`,
+  and `backend/migrations/versions/a261ea90689c_merge_reminder_and_client_presentation_.py`.
 - Test files: `backend/tests/test_booking_reminders.py`,
   `backend/tests/test_meeting_reminder_worker.py`,
   `backend/tests/test_email.py`, and the reminder-worker integration test in
@@ -221,11 +223,11 @@ This document specifies how AI tools, assistants, and generative models are util
   - The focused reminder-worker integration test passed (1 test). It verifies
     that cancelled and out-of-window meetings are skipped and that running the
     worker again does not send a duplicate.
-  - The full backend test suite passed (1,069 tests).
-  - The focused reminder-worker unit tests passed (12 tests), covering failed
-    delivery recording, database retry/backoff, invalid scan times and polling
-    intervals, duplicate claims, and engine cleanup. The focused run measured
-    89.51% coverage for the worker module.
+  - The CI-equivalent full backend test suite passed (1,088 tests). It measured
+    94.90% coverage for the reminder worker module.
+  - Reminder-worker tests cover failed delivery recording, database
+    retry/backoff and retry limits, stale-claim recovery, invalid scan times and
+    polling intervals, duplicate claims, and engine cleanup.
   - Unit tests cover all five presentation templates, Meet link and `.ics`
     contents, daylight-saving/time-zone formatting, rejection of untrusted
     meeting URLs, phone/in-person wording, SMTP text calendar attachments,
@@ -237,6 +239,12 @@ This document specifies how AI tools, assistants, and generative models are util
 - Corrections and review refinements:
   - Kept external email delivery mocked in tests to avoid sending real
     messages, while using the shared Resend-capable email service in runtime.
+  - Changed SMTP text attachments to decode UTF-8 bytes before passing them to
+    `EmailMessage`, and removed the charset parameter from the attachment's
+    content-type parameters.
+  - Added bounded retries and stale-claim recovery, and handled unexpected
+    delivery errors per reminder so one failure does not stop the batch.
+  - Added meeting-mode-specific instructions and the calendar invite organizer.
   - Added a persisted, unique claim keyed by booking and scheduled start so
     concurrent worker runs cannot send duplicate reminders.
   - Restricted meeting links included in email and calendar invites to trusted

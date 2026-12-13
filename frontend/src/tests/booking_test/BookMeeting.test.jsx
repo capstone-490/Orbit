@@ -258,6 +258,33 @@ describe('BookMeeting (v2)', () => {
     })
   })
 
+  it('switches back to rescheduling after selecting cancellation', async () => {
+    renderBookMeeting(`/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`)
+
+    await screen.findByRole('heading', { name: 'Book with Alex Advisor' })
+    fireEvent.click(screen.getByRole('button', { name: /cancel booking/i }))
+
+    const rescheduleButton = screen.getByRole('button', { name: /reschedule/i })
+    fireEvent.click(rescheduleButton)
+
+    expect(rescheduleButton).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /Confirm New Time/i })).toBeInTheDocument()
+  })
+
+  it('shows fallback appointment details when opened with only a cancellation token', async () => {
+    renderBookMeeting(`/book-meeting?action=manage#cancel_token=${CANCEL_TOKEN}`)
+
+    expect(screen.getByLabelText(/Cancellation Token/i)).toHaveValue(CANCEL_TOKEN)
+    fireEvent.click(screen.getByRole('button', { name: /Cancel Appointment/i }))
+
+    const confirmation = await screen.findByRole('dialog', {
+      name: /your meeting has been cancelled/i,
+    })
+    expect(confirmation).toHaveTextContent('Your appointment has been cancelled.')
+    expect(confirmation).toHaveTextContent('See your booking confirmation')
+    expect(confirmation).toHaveTextContent('Not available')
+  })
+
   it('reschedules an existing booking when a public booking token is present', async () => {
     renderBookMeeting(`/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`)
 
@@ -289,5 +316,33 @@ describe('BookMeeting (v2)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
+  })
+
+  it('uses fallback details when rescheduling metadata is unavailable', async () => {
+    getMonthlyAvailability.mockResolvedValueOnce({
+      advisor_display_name: null,
+      meeting_type: null,
+      days: [
+        {
+          calendar_date: '2026-11-19',
+          total_available_slots: 1,
+          earliest_slot_start: SLOT.start_at,
+          slots: [SLOT],
+        },
+      ],
+    })
+    renderBookMeeting(`/book-meeting/${PUBLIC_TOKEN}?action=manage#cancel_token=${CANCEL_TOKEN}`)
+
+    await screen.findByRole('heading', { name: 'Book with Financial Advisor' })
+    clickCalendarDay('2026-11-19')
+    fireEvent.click(document.querySelector('.time-slots button'))
+    fireEvent.click(screen.getByRole('button', { name: /Confirm New Time/i }))
+
+    const confirmation = await screen.findByRole('dialog', {
+      name: /your meeting has been rescheduled/i,
+    })
+    expect(confirmation).toHaveTextContent('Your new appointment with your advisor is confirmed.')
+    expect(confirmation).toHaveTextContent('See your booking confirmation')
+    expect(confirmation).toHaveTextContent('Not available')
   })
 })
