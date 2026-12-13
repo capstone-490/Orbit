@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     MetaData,
     Numeric,
+    PrimaryKeyConstraint,
     SmallInteger,
     String,
     Table,
@@ -638,13 +639,13 @@ Index(
     postgresql_where=bookings_table.c.status == "CONFIRMED",
 )
 
-booking_reminders_table = Table(
-    "booking_reminders",
+meeting_reminders_table = Table(
+    "meeting_reminders",
     metadata,
     Column("organization_id", UUID(as_uuid=True), nullable=False),
     Column("subscription_id", UUID(as_uuid=True), nullable=False),
-    Column("booking_id", UUID(as_uuid=True), primary_key=True),
-    Column("scheduled_at", DateTime(timezone=True), primary_key=True),
+    Column("meeting_id", UUID(as_uuid=True), nullable=False),
+    Column("scheduled_at", DateTime(timezone=True), nullable=False),
     Column("status", Text, nullable=False, server_default="claimed"),
     Column(
         "claimed_at",
@@ -658,13 +659,15 @@ booking_reminders_table = Table(
     Column("last_error", Text),
     CheckConstraint(
         "status IN ('claimed', 'sent', 'failed')",
-        name="ck_booking_reminders_status",
+        name="ck_meeting_reminders_status",
     ),
     ForeignKeyConstraint(
-        ["organization_id", "subscription_id", "booking_id"],
-        ["bookings.organization_id", "bookings.subscription_id", "bookings.id"],
+        ["meeting_id"],
+        ["meetings.id"],
+        name="fk_meeting_reminders_meeting",
         ondelete="CASCADE",
     ),
+    PrimaryKeyConstraint("meeting_id", "scheduled_at", name="pk_meeting_reminders"),
 )
 
 groups_table = Table(

@@ -25,12 +25,12 @@ def _session_factory():
 def _candidate() -> meeting_reminder_worker.ReminderCandidate:
     start = NOW + timedelta(hours=2)
     return meeting_reminder_worker.ReminderCandidate(
-        booking_id=uuid4(),
+        meeting_id=uuid4(),
         scheduled_at=start,
         ends_at=start + timedelta(minutes=30),
         recipient_email="client@example.com",
         recipient_name="Casey Client",
-        prospect_timezone="America/Toronto",
+        recipient_timezone="America/Toronto",
         presentation_slug="tax_education",
         meeting_url="https://meet.google.com/abc-defg-hij",
         meeting_title="Tax Education",
@@ -48,18 +48,18 @@ def _result(rows):
 
 
 @pytest.mark.asyncio
-async def test_claim_skips_bookings_claimed_by_another_worker():
+async def test_claim_skips_meetings_claimed_by_another_worker():
     start = NOW + timedelta(hours=2)
-    booking_id = uuid4()
+    meeting_id = uuid4()
     row = {
         "organization_id": uuid4(),
         "subscription_id": uuid4(),
-        "booking_id": booking_id,
+        "meeting_id": meeting_id,
         "scheduled_at": start,
         "ends_at": start + timedelta(minutes=30),
         "recipient_email": "client@example.com",
         "recipient_name": "Casey Client",
-        "prospect_timezone": "America/Toronto",
+        "recipient_timezone": "America/Toronto",
         "presentation_slug": "tax_education",
         "meeting_title": "Tax Education",
         "meeting_description": "Discuss tax planning.",
@@ -98,7 +98,7 @@ async def test_process_records_failed_delivery(monkeypatch, error: Exception | N
         sender.side_effect = error
     monkeypatch.setattr(meeting_reminder_worker, "_claim_upcoming_reminders", claim)
     monkeypatch.setattr(meeting_reminder_worker, "_record_delivery", record)
-    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", sender)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", sender)
 
     sent_count = await meeting_reminder_worker.process_upcoming_reminders(
         factory, now=NOW
@@ -122,7 +122,7 @@ async def test_unexpected_delivery_error_does_not_stop_later_reminders(monkeypat
     sender = MagicMock(side_effect=[RuntimeError("unexpected failure"), True])
     monkeypatch.setattr(meeting_reminder_worker, "_claim_upcoming_reminders", claim)
     monkeypatch.setattr(meeting_reminder_worker, "_record_delivery", record)
-    monkeypatch.setattr(meeting_reminder_worker, "send_booking_reminder", sender)
+    monkeypatch.setattr(meeting_reminder_worker, "send_meeting_reminder", sender)
 
     sent_count = await meeting_reminder_worker.process_upcoming_reminders(
         factory, now=NOW

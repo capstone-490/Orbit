@@ -53,7 +53,16 @@ _REMINDER_TEMPLATES = {
         "Walk through your personalized financial plan and discuss next steps.",
         ("Questions about the plan", "Any updated goals or financial information"),
     ),
+    "advisor_scheduled_meeting": (
+        "Meeting with your advisor",
+        "Review the meeting agenda and prepare any questions you would like to discuss.",
+        (
+            "Your questions or topics for discussion",
+            "Any documents your advisor specifically asked you to bring",
+        ),
+    ),
 }
+_DEFAULT_REMINDER_TEMPLATE = _REMINDER_TEMPLATES["advisor_scheduled_meeting"]
 
 
 def _resolve_tz(tz_name: str | None) -> ZoneInfo:
@@ -144,7 +153,7 @@ def _fold_ical_line(line: str) -> str:
 
 def _build_calendar_invite(
     *,
-    booking_id: str,
+    meeting_id: str,
     recipient_email: str,
     title: str,
     description: str,
@@ -182,7 +191,7 @@ def _build_calendar_invite(
         "CALSCALE:GREGORIAN",
         "METHOD:REQUEST",
         "BEGIN:VEVENT",
-        f"UID:{booking_id}@orbit",
+        f"UID:{meeting_id}@orbit",
         f"DTSTAMP:{stamp.strftime('%Y%m%dT%H%M%SZ')}",
         f"DTSTART:{start_utc.strftime('%Y%m%dT%H%M%SZ')}",
         f"DTEND:{end_utc.strftime('%Y%m%dT%H%M%SZ')}",
@@ -211,9 +220,7 @@ def _reminder_content(
     meeting_description: str | None = None,
     meeting_mode: str | None = None,
 ) -> tuple[str, str, str, str | None]:
-    template = _REMINDER_TEMPLATES.get(presentation_slug)
-    if template is None:
-        raise ValueError("Unsupported meeting presentation type.")
+    template = _REMINDER_TEMPLATES.get(presentation_slug, _DEFAULT_REMINDER_TEMPLATE)
 
     template_title, template_overview, items_to_bring = template
     title = meeting_title or template_title
@@ -266,12 +273,12 @@ def _reminder_content(
     return f"Reminder: {title}", "\n".join(lines), description, safe_url
 
 
-def send_booking_reminder(
+def send_meeting_reminder(
     *,
     to: str,
     recipient_name: str | None,
     presentation_slug: str,
-    booking_id: str,
+    meeting_id: str,
     start: datetime,
     end: datetime,
     timezone: str | None,
@@ -290,7 +297,8 @@ def send_booking_reminder(
         meeting_description=meeting_description,
         meeting_mode=meeting_mode,
     )
-    title = meeting_title or _REMINDER_TEMPLATES[presentation_slug][0]
+    template = _REMINDER_TEMPLATES.get(presentation_slug, _DEFAULT_REMINDER_TEMPLATE)
+    title = meeting_title or template[0]
     sender = (
         settings.RESEND_FROM_EMAIL if settings.RESEND_API_KEY else settings.SMTP_FROM
     )
@@ -298,7 +306,7 @@ def send_booking_reminder(
     attachment = EmailAttachment(
         filename="meeting.ics",
         content=_build_calendar_invite(
-            booking_id=booking_id,
+            meeting_id=meeting_id,
             recipient_email=to,
             title=title,
             description=description,

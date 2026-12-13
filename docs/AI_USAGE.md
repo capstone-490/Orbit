@@ -198,20 +198,22 @@ This document specifies how AI tools, assistants, and generative models are util
 ## Client meeting reminder emails
 
 - Feature: sends a reminder for confirmed meetings starting within 24 hours.
-  Each presentation type has tailored preparation guidance, the client's local
-  meeting time, a Google Meet link when it is trusted, and an `.ics` invite.
-  Reminders are for confirmed public bookings; advisor-created meetings without
-  a public booking are out of scope. Reminder claims and delivery status are
-  persisted so cancelled bookings are excluded and a meeting reminder is not
-  sent twice. Delivery failures have bounded retries, and stale claims can be
-  recovered.
+  It covers public bookings and advisor-created client meetings with an email
+  address. Presentation-specific guidance is used when available; other
+  meetings use their title and agenda. The email includes a trusted Google Meet
+  link when appropriate and an `.ics` invite. Public bookings use the
+  prospect-selected timezone; advisor-created meetings use the advisor profile
+  timezone. Cancelled, completed, and deleted meetings are excluded. Claims are
+  persisted per meeting and scheduled start, and failures have bounded retries
+  with stale-claim recovery.
 - Source files: `backend/scripts/meeting_reminder_worker.py`,
   `backend/app/services/booking_emails.py`,
   `backend/app/services/email.py`,
   `backend/app/infrastructure/tables.py`, and
   `backend/migrations/versions/c91f8e2a4d73_add_booking_reminder_tracking.py`,
   `backend/migrations/versions/b87e5c4d2a19_add_booking_reminder_retries.py`,
-  and `backend/migrations/versions/a261ea90689c_merge_reminder_and_client_presentation_.py`.
+  `backend/migrations/versions/a261ea90689c_merge_reminder_and_client_presentation_.py`,
+  and `backend/migrations/versions/fabc79b1c40d_track_reminders_for_all_client_meetings.py`.
 - Test files: `backend/tests/test_booking_reminders.py`,
   `backend/tests/test_meeting_reminder_worker.py`,
   `backend/tests/test_email.py`, and the reminder-worker integration test in
@@ -245,6 +247,9 @@ This document specifies how AI tools, assistants, and generative models are util
   - Added bounded retries and stale-claim recovery, and handled unexpected
     delivery errors per reminder so one failure does not stop the batch.
   - Added meeting-mode-specific instructions and the calendar invite organizer.
+  - Expanded reminder selection from public bookings to all scheduled client
+    meetings, and migrated existing reminder claims to meeting IDs to preserve
+    deduplication for previously tracked bookings.
   - Added a persisted, unique claim keyed by booking and scheduled start so
     concurrent worker runs cannot send duplicate reminders.
   - Restricted meeting links included in email and calendar invites to trusted
