@@ -15,6 +15,7 @@ from app.domain.repositories import (
     AbstractAdvisorRepository,
     AbstractBookingRepository,
     AbstractCalendarConnectionRepository,
+    AbstractClientPresentationRepository,
     AbstractClientRepository,
     AbstractFeatureFlagRepository,
     AbstractFinancialRepository,
@@ -39,6 +40,7 @@ class AbstractUnitOfWork(ABC):
     bookings: AbstractBookingRepository
     calendar_connections: AbstractCalendarConnectionRepository
     clients: AbstractClientRepository
+    client_presentations: AbstractClientPresentationRepository
     feature_flags: AbstractFeatureFlagRepository
     meetings: AbstractMeetingRepository
     notes: AbstractNoteRepository

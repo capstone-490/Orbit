@@ -518,6 +518,17 @@ class NoteHistoryEntry:
 
 
 @dataclass(slots=True)
+class ClientPresentation:
+    slug: str
+    name: str
+    stage: str
+    deck_url: str | None
+    status: str
+    completed_at: datetime | None
+    updated_at: datetime | None
+
+
+@dataclass(slots=True)
 class Meeting:
     id: UUID
     organization_id: UUID
