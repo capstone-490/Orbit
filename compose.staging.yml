@@ -29,7 +29,7 @@ services:
     logging: *default-logging
 
   migration:
-    image: ghcr.io/<owner>/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
+    image: ghcr.io/capstone-490/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
     pull_policy: always
     command:
       - sh
@@ -52,7 +52,7 @@ services:
     logging: *default-logging
 
   backend:
-    image: ghcr.io/<owner>/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
+    image: ghcr.io/capstone-490/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
     pull_policy: always
     env_file:
       - .env
@@ -81,7 +81,7 @@ services:
     logging: *default-logging
 
   frontend:
-    image: ghcr.io/<owner>/orbit-frontend:${IMAGE_TAG:?Set IMAGE_TAG}
+    image: ghcr.io/capstone-490/orbit-frontend:${IMAGE_TAG:?Set IMAGE_TAG}
     pull_policy: always
     ports:
       - "80:8080"
