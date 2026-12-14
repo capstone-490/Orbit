@@ -62,7 +62,9 @@ function DashboardSchedule({ scheduleData, onMeetingRescheduled }) {
       </div>
 
       {scheduleData.length === 0 && (
-        <p className="schedule-empty">No upcoming meetings scheduled.</p>
+        <p className="schedule-empty">
+          No meetings this week. <a href="/calendar">Go to Calendar</a>
+        </p>
       )}
 
       {scheduleData.map((item, index) => {
