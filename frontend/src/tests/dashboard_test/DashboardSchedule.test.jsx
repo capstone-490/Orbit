@@ -97,7 +97,6 @@ describe('DashboardSchedule Component', () => {
     })
   })
 
-
   test('renders the empty schedule message and Calendar link', () => {
     render(<DashboardSchedule scheduleData={[]} />)
 

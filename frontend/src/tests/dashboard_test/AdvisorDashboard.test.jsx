@@ -3,11 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { getMyAdvisorProfile } from '../../api/advisors'
 import { listClients } from '../../api/clients'
 import { listMeetings, rescheduleMeeting } from '../../api/meetings'
 import { listTasks } from '../../api/tasks'
 import AdvisorDashboard from '../../pages/AdvisorDashboard'
-import { getMyAdvisorProfile } from '../../api/advisors'
 
 vi.mock('../../api/advisors', () => ({
   getMyAdvisorProfile: vi.fn(),
