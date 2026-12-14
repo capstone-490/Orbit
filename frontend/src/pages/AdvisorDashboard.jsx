@@ -1,3 +1,4 @@
+// 50% or more AI-generated code
 import { useCallback, useEffect, useState } from 'react'
 import { listClients } from '../api/clients'
 import { listMeetings } from '../api/meetings'

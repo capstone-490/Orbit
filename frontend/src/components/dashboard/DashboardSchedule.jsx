@@ -1,3 +1,4 @@
+// 50% or more AI-generated code
 import { useState } from 'react'
 import { FiCalendar } from 'react-icons/fi'
 import '../../styles/DashboardSchedule.css'
