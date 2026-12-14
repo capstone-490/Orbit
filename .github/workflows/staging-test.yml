@@ -54,3 +54,43 @@ jobs:
           build-args: ${{ matrix.name == 'frontend' && 'VITE_API_URL=/api/v1' || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+  
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: staging-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Copy compose file
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+        run: scp compose.staging.yml "$USER@$HOST:/opt/orbit/compose.staging.yml"
+
+      - name: Deploy
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          ssh "$USER@$HOST" "IMAGE_TAG=$IMAGE_TAG bash -s" <<'EOF'
+          set -euo pipefail
+          cd /opt/orbit
+          docker compose -f compose.staging.yml pull
+          docker compose -f compose.staging.yml up -d --remove-orphans
+          [ -f .current_tag ] && cp .current_tag .previous_tag
+          echo "$IMAGE_TAG" > .current_tag
+          EOF
