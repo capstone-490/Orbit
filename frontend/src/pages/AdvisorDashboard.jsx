@@ -1,9 +1,9 @@
 // 50% or more AI-generated code
 import { useCallback, useEffect, useState } from 'react'
+import { getMyAdvisorProfile } from '../api/advisors'
 import { listClients } from '../api/clients'
 import { listMeetings } from '../api/meetings'
 import { listTasks } from '../api/tasks'
-import { getMyAdvisorProfile } from '../api/advisors'
 import DashboardAiCopilot from '../components/dashboard/DashboardAiCopilot'
 import DashboardHeader from '../components/dashboard/DashboardHeader'
 import DashboardPriorityActions from '../components/dashboard/DashboardPriorityActions'
@@ -109,40 +109,40 @@ function AdvisorDashboard() {
   const priorityActions = usePriorityActions()
 
   useEffect(() => {
-  const controller = new AbortController()
+    const controller = new AbortController()
 
-  Promise.all([
-    listTasks({ task_type: 'general', limit: 200, signal: controller.signal }),
-    listClients({ limit: 200, signal: controller.signal }),
-    getMyAdvisorProfile({ signal: controller.signal }),
-  ])
-    .then(async ([tasksData, clientsData, profile]) => {
-      const timezone = profile.timezone || 'America/Toronto'
+    Promise.all([
+      listTasks({ task_type: 'general', limit: 200, signal: controller.signal }),
+      listClients({ limit: 200, signal: controller.signal }),
+      getMyAdvisorProfile({ signal: controller.signal }),
+    ])
+      .then(async ([tasksData, clientsData, profile]) => {
+        const timezone = profile.timezone || 'America/Toronto'
 
-      const meetingsData = await listMeetings({
-        ...getDashboardMeetingRange(timezone),
-        limit: 200,
-        signal: controller.signal,
+        const meetingsData = await listMeetings({
+          ...getDashboardMeetingRange(timezone),
+          limit: 200,
+          signal: controller.signal,
+        })
+
+        if (controller.signal.aborted) return
+
+        setTasks(tasksData)
+        setSchedule(mapMeetingsToSchedule(meetingsData))
+        setClients(clientsData)
+        setAdvisorTimezone(timezone)
+        setError(null)
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError' || controller.signal.aborted) return
+        setError(err.message || 'Failed to fetch dashboard data')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
       })
 
-      if (controller.signal.aborted) return
-
-      setTasks(tasksData)
-      setSchedule(mapMeetingsToSchedule(meetingsData))
-      setClients(clientsData)
-      setAdvisorTimezone(timezone)
-      setError(null)
-    })
-    .catch((err) => {
-      if (err.name === 'AbortError' || controller.signal.aborted) return
-      setError(err.message || 'Failed to fetch dashboard data')
-    })
-    .finally(() => {
-      if (!controller.signal.aborted) setLoading(false)
-    })
-
-  return () => controller.abort()
-}, [])
+    return () => controller.abort()
+  }, [])
 
   const handleTaskUpdated = useCallback((updatedTask) => {
     setTasks((current) =>
@@ -154,7 +154,6 @@ function AdvisorDashboard() {
     const latest = await listTasks({ task_type: 'general', limit: 200 })
     setTasks(latest)
   }, [])
-
 
   const handleMeetingRescheduled = useCallback(async () => {
     const meetingsData = await listMeetings({
