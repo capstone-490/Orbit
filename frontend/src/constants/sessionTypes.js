@@ -71,3 +71,14 @@ export const TIMELINE_TO_SESSION_TYPE = {
   'Financial Needs Analysis': 'financial',
   'Financial Plan': 'planning',
 }
+
+export function getMeetingTypeLabel(category) {
+  if (!category) return 'General meeting'
+  const matchingType = SESSION_TYPES[category]
+  if (matchingType) return matchingType.label
+  const normalizedCategory = category.trim().toLowerCase()
+  const matchingLabel = Object.values(SESSION_TYPES).find(
+    (sessionType) => sessionType.label.toLowerCase() === normalizedCategory,
+  )
+  return matchingLabel?.label ?? category
+}

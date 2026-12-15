@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getMeetingBriefingNotes } from '../../api/meetings'
 import { MEETING_STATUS_LABEL } from '../../constants/enums'
+import { getMeetingTypeLabel } from '../../constants/sessionTypes'
 import '../../styles/BriefingNotesModal.css'
 
 function BriefingNotesModal({ meeting, onClose }) {
@@ -139,6 +140,11 @@ function BriefingNotesModal({ meeting, onClose }) {
           <div>
             <span>Duration</span>
             <strong>{meeting.duration || 'Not available'}</strong>
+          </div>
+
+          <div>
+            <span>Session Type</span>
+            <strong>{getMeetingTypeLabel(meeting.category)}</strong>
           </div>
 
           <div>

@@ -18,6 +18,7 @@ function mapMeetingsToSchedule(meetings) {
     time: meeting.scheduled_at,
     duration: `${meeting.duration_minutes} min`,
     durationMinutes: meeting.duration_minutes,
+    clientId: meeting.client_id,
     clientName: meeting.client_display_name || meeting.title,
     category: meeting.category || 'Consultation',
     agenda: meeting.agenda || '',

@@ -129,6 +129,19 @@ docker compose -f compose.test.yml down -v
 
 **View the test report:** `cd frontend && pnpm test:e2e:report`. Traces and screenshots from failed tests are in `frontend/test-results/`.
 
+The client profile tab smoke test runs separately against the v2 API in frontend CI.
+To run it locally, use an isolated test stack (ports 55432, 18001 and 15173 must be free):
+
+```bash
+TEST_BACKEND_PORT=18001 docker compose -p orbit-profile-e2e -f compose.test.yml up -d --wait --build backend
+cd frontend
+pnpm exec playwright test --config playwright.profile.config.js
+cd ..
+TEST_BACKEND_PORT=18001 docker compose -p orbit-profile-e2e -f compose.test.yml down --volumes --remove-orphans
+```
+
+Failure traces and screenshots are in `frontend/test-results/profile/`.
+
 ## Tech Stack
 
 | Layer | Technologies |

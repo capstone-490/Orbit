@@ -77,6 +77,24 @@ describe('DashboardSchedule Component', () => {
     expect(screen.queryByText('Join Call')).not.toBeInTheDocument()
   })
 
+  test('offers the matching presentation for presentation meetings', () => {
+    render(
+      <DashboardSchedule
+        scheduleData={[
+          {
+            ...mockScheduleData[0],
+            clientId: 'client-1',
+            category: 'tax',
+          },
+        ]}
+      />,
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Open Tax Education presentation' }),
+    ).toBeInTheDocument()
+  })
+
   test('allows viewing details and briefing notes for cancelled meetings', () => {
     getMeetingBriefingNotes.mockReturnValue(new Promise(() => {}))
     const cancelledMeeting = {

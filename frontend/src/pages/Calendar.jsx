@@ -9,6 +9,7 @@ import {
   getGoogleConnectionStatus,
   listMeetings,
 } from '../api/meetings'
+import OpenPresentationButton from '../components/OpenPresentationButton'
 import { MEETING_MODES } from '../constants/enums'
 import { SESSION_TYPES } from '../constants/sessionTypes'
 import '../styles/Calendar.css'
@@ -88,6 +89,8 @@ function mapMeetingToAppointment(meeting) {
   const isBusyOnly = !meeting.client_id && meeting.category?.toLowerCase() === 'busy'
   return {
     id: meeting.id,
+    clientId: meeting.client_id,
+    category: meeting.category,
     kind: isBusyOnly ? 'busy' : 'session',
     typeId: resolveSessionTypeId(meeting),
     title: meeting.title,
@@ -220,15 +223,15 @@ function MonthView({ date, appts, loading, onPickDay }) {
         const dayAppointments = appointmentsByDay.get(getDayKey(calendarDate)) || []
         const isOutsideCurrentMonth = calendarDate.getMonth() !== date.getMonth()
         return (
-          <button
-            type="button"
+          <div
             key={getDayKey(calendarDate)}
             className={`cell ${isOutsideCurrentMonth ? 'out' : ''} ${calendarDate.getDay() % 6 === 0 ? 'wknd' : ''}`}
-            onClick={() => onPickDay(calendarDate)}
           >
-            <span className={`num ${isSameDay(calendarDate, new Date()) ? 'today' : ''}`}>
-              {calendarDate.getDate()}
-            </span>
+            <button type="button" className="cell-day" onClick={() => onPickDay(calendarDate)}>
+              <span className={`num ${isSameDay(calendarDate, new Date()) ? 'today' : ''}`}>
+                {calendarDate.getDate()}
+              </span>
+            </button>
             {loading && !isOutsideCurrentMonth && calendarDate.getDate() % 3 === 0 && (
               <span className="skel" />
             )}
@@ -243,14 +246,23 @@ function MonthView({ date, appts, loading, onPickDay }) {
                   title={`${formatTime(appointment.start)} ${appointmentLabel}`}
                 >
                   <i style={{ background: style.dot }} />
-                  {formatTime(appointment.start)} {appointmentLabel}
+                  <span className="chip-label">
+                    {formatTime(appointment.start)} {appointmentLabel}
+                  </span>
+                  {appointment.kind === 'session' && (
+                    <OpenPresentationButton
+                      clientId={appointment.clientId}
+                      meetingType={appointment.category}
+                      compact
+                    />
+                  )}
                 </span>
               )
             })}
             {dayAppointments.length > 2 && (
               <span className="more">+{dayAppointments.length - 2} more</span>
             )}
-          </button>
+          </div>
         )
       })}
     </div>
@@ -375,6 +387,14 @@ function TimeGrid({ days, appts, isDay }) {
                       <a href={appointment.meetUrl} target="_blank" rel="noreferrer">
                         Join Meet
                       </a>
+                    )}
+                    {appointment.kind === 'session' && (
+                      <OpenPresentationButton
+                        clientId={appointment.clientId}
+                        meetingType={appointment.category}
+                        compact
+                        className="calendar-event-presentation"
+                      />
                     )}
                   </div>
                 )
@@ -915,6 +935,10 @@ export default function Calendar() {
                       Join Meet
                     </a>
                   )}
+                  <OpenPresentationButton
+                    clientId={appointment.clientId}
+                    meetingType={appointment.category}
+                  />
                 </div>
               )
             })}
