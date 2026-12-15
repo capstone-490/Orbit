@@ -117,3 +117,28 @@ jobs:
           echo "$IMAGE_TAG" > .current_tag
           echo "Deploy complete: $IMAGE_TAG"
           EOF
+          
+  smoke-test:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Check /health
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+        run: |
+          url="https://${HOST}/health"
+          for i in $(seq 1 20); do
+            code=$(curl -sS -o body.txt -w '%{http_code}' --max-time 10 "$url" || true)
+            if [ "$code" = "200" ] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' body.txt; then
+              echo "Healthy after attempt $i:"
+              cat body.txt
+              exit 0
+            fi
+            echo "Attempt $i: HTTP ${code:-none}"
+            sleep 5
+          done
+          echo "Smoke test failed: /health never returned status ok"
+          echo "Last response:"
+          cat body.txt || true
+          exit 1
