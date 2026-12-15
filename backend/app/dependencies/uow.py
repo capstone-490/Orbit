@@ -1,3 +1,4 @@
+# AI-generated changes for client chat; existing code retained.
 # No substantial AI-generated code
 from __future__ import annotations
 
@@ -9,8 +10,10 @@ from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorize
 from app.domain.uow import AbstractUnitOfWork
 from app.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.services.advisors import AdvisorService
+from app.services.ai_gateway import AIGateway
 from app.services.auth import AuthService
 from app.services.availability import AdvisorAvailabilityService
+from app.services.client_chat import ClientChatService, get_client_chat_gateway
 from app.services.client_presentations import ClientPresentationService
 from app.services.clients import ClientService
 from app.services.financial_snapshots import FinancialSnapshotService
@@ -123,3 +126,11 @@ def get_goal_service(
     authorizer: AbstractAuthorizer = Depends(get_authorizer),
 ) -> GoalService:
     return GoalService(uow, authorizer)
+
+
+def get_client_chat_service(
+    clients: ClientService = Depends(get_client_service),
+    notes: NoteService = Depends(get_note_service),
+    gateway: AIGateway | None = Depends(get_client_chat_gateway),
+) -> ClientChatService:
+    return ClientChatService(clients, notes, gateway)

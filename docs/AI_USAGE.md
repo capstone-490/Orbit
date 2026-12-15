@@ -474,3 +474,12 @@ Verification:
   `frontend/src/styles/Clients.css`.
 - Test file: `frontend/src/tests/ClientTasks.test.jsx`.
 - AI assistance: substantial assistance was used for the UI changes and tests.
+
+## Client chat (issue #261)
+
+- Substantial ChatGPT assistance generated the client chat service, router/schema
+  additions, dependency wiring, tests and documentation.
+- Verification pending: run focused tests, gateway/privacy regression tests,
+  lint, formatting, type checks and the full backend suite before submission.
+- Review the field allowlist, opt-in configuration and free-text masking limits
+  with the team. Record actual test results and any corrections here before merge.

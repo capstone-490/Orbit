@@ -1,3 +1,4 @@
+# AI-generated changes for client chat; existing code retained.
 # 50% or more AI-generated code
 from __future__ import annotations
 
@@ -7,12 +8,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.v2.schemas.clients import (
+    ClientChatRequest,
+    ClientChatResponse,
     ClientCreateRequest,
     ClientResponse,
     ClientUpdateRequest,
 )
 from app.dependencies.authentication import AuthPrincipal, get_current_principal
-from app.dependencies.uow import get_client_service, get_clock
+from app.dependencies.uow import get_client_chat_service, get_client_service, get_clock
+from app.services.client_chat import ClientChatService
 from app.services.clients import UNSET, ClientService
 
 router = APIRouter(prefix="/clients", tags=["Clients"])
@@ -99,3 +103,16 @@ async def delete_client(
 ) -> Response:
     await service.delete_client(principal, client_id=client_id, now=now)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{client_id}/chat", response_model=ClientChatResponse)
+async def chat_with_client(
+    client_id: UUID,
+    payload: ClientChatRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    service: ClientChatService = Depends(get_client_chat_service),
+) -> ClientChatResponse:
+    answer = await service.answer(
+        principal, client_id=client_id, question=payload.question
+    )
+    return ClientChatResponse(answer=answer)
