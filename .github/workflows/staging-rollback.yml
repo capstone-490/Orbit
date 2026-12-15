@@ -1,0 +1,68 @@
+name: Roll back staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Full commit SHA to roll back to (blank = previous deploy)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Roll back
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          TARGET: ${{ inputs.tag }}
+        run: |
+          if [ -n "$TARGET" ] && ! printf '%s' "$TARGET" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "Tag must be a full 40-character commit SHA"; exit 1
+          fi
+          ssh "$USER@$HOST" "TARGET=$TARGET bash -s" <<'EOF'
+          set -euo pipefail
+          cd /opt/orbit
+          tag="${TARGET:-$(cat .previous_tag)}"
+          [ -n "$tag" ] || { echo "No target tag and no .previous_tag"; exit 1; }
+          dc="docker compose -f compose.staging.yml"
+          echo "Rolling back to $tag"
+          IMAGE_TAG="$tag" $dc pull backend frontend
+          IMAGE_TAG="$tag" $dc up -d --no-deps backend frontend </dev/null
+          [ -f .current_tag ] && cp .current_tag .previous_tag
+          echo "$tag" > .current_tag
+          echo "Rollback complete: $tag"
+          EOF
+
+      - name: Smoke test
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+        run: |
+          url="https://${HOST}/health"
+          for i in $(seq 1 20); do
+            code=$(curl -sS -o body.txt -w '%{http_code}' --max-time 10 "$url" || true)
+            if [ "$code" = "200" ] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' body.txt; then
+              echo "Healthy after attempt $i"; exit 0
+            fi
+            sleep 5
+          done
+          echo "Smoke test failed after rollback"; exit 1
