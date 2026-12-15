@@ -99,20 +99,21 @@ jobs:
           # 2. backup before touching the schema
           mkdir -p backups
           f="backups/pre-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.dump"
-          $dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f.tmp"
+          $dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' </dev/null > "$f.tmp"
           mv "$f.tmp" "$f"
           ls -1t backups/*.dump | tail -n +6 | xargs -r rm --
 
-          # 3. migrate (a failure here aborts the deploy; the old app keeps running)
+          # 3. migrate
           echo "Schema before:"
-          $dc run --rm --no-deps migration alembic -c /app/alembic.ini current
-          $dc run --rm migration
+          $dc run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
+          $dc run --rm -T migration </dev/null
           echo "Schema after:"
-          $dc run --rm --no-deps migration alembic -c /app/alembic.ini current
+          $dc run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
 
           # 4. swap the app
-          $dc up -d --no-deps --remove-orphans backend frontend
+          $dc up -d --remove-orphans
 
           [ -f .current_tag ] && cp .current_tag .previous_tag
           echo "$IMAGE_TAG" > .current_tag
+          echo "Deploy complete: $IMAGE_TAG"
           EOF
