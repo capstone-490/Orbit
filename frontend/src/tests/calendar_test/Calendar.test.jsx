@@ -122,6 +122,18 @@ describe('Calendar', () => {
     expect(link).toHaveAttribute('href', 'https://meet.google.com/abc-defg-hij')
   })
 
+  it('offers the matching presentation in calendar meetings and the upcoming list', async () => {
+    listMeetings.mockResolvedValue([makeMeeting({ category: 'insurance' })])
+
+    render(<Calendar />)
+
+    expect(
+      await screen.findAllByRole('button', {
+        name: 'Open Insurance Education presentation',
+      }),
+    ).not.toHaveLength(0)
+  })
+
   it("offers to connect when Google isn't connected", async () => {
     getGoogleConnectionStatus.mockResolvedValue({ connected: false })
     render(<Calendar />)

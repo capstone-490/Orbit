@@ -15,6 +15,7 @@ const meeting = {
   clientName: 'Sarah Smith',
   time: '2026-11-12T14:00:00',
   duration: '30 min',
+  category: 'investment',
   completionStatus: 'scheduled',
 }
 
@@ -57,11 +58,24 @@ describe('BriefingNotesModal', () => {
     expect(within(dialog).getByText('Client')).toBeInTheDocument()
     expect(within(dialog).getByText('Date & Time')).toBeInTheDocument()
     expect(within(dialog).getByText('Duration')).toBeInTheDocument()
+    expect(within(dialog).getByText('Session Type')).toBeInTheDocument()
+    expect(within(dialog).getByText('Investment Education Session')).toBeInTheDocument()
     expect(within(dialog).getByText('Status')).toBeInTheDocument()
     expect(within(dialog).getByText('30 min')).toBeInTheDocument()
     expect(within(dialog).getByText('Scheduled')).toBeInTheDocument()
     expect(within(dialog).getByText(/Nov 12, 2026.*2:00/i)).toBeInTheDocument()
     expect(await within(dialog).findByText('Investment Goals')).toBeInTheDocument()
+  })
+
+  it('displays general and custom session types without losing their labels', () => {
+    getMeetingBriefingNotes.mockReturnValue(new Promise(() => {}))
+    const { rerender } = setup()
+    rerender(<BriefingNotesModal meeting={{ ...meeting, category: null }} onClose={vi.fn()} />)
+    expect(screen.getByText('General meeting')).toBeInTheDocument()
+    rerender(
+      <BriefingNotesModal meeting={{ ...meeting, category: 'Portfolio Review' }} onClose={vi.fn()} />,
+    )
+    expect(screen.getByText('Portfolio Review')).toBeInTheDocument()
   })
 
   it('loads and displays notes for the selected meeting', async () => {
