@@ -72,6 +72,25 @@ describe('ClientMeetings', () => {
     })
   })
 
+  it('offers the matching presentation for presentation meetings', async () => {
+    listMeetings.mockResolvedValue([
+      {
+        id: 'meeting-investment',
+        title: 'Investment Education',
+        category: 'investment',
+        completion_status: 'scheduled',
+      },
+    ])
+
+    render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Open Investment Education presentation',
+      }),
+    ).toBeInTheDocument()
+  })
+
   it('updates a meeting completion status via PATCH', async () => {
     listMeetings.mockResolvedValue([
       {
@@ -114,16 +133,19 @@ describe('ClientMeetings', () => {
 
     render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
 
-    await screen.findByText('No meetings scheduled for this client yet.')
+    await screen.findByText('No meetings yet')
     fireEvent.click(screen.getByRole('button', { name: '+ Schedule Meeting' }))
 
-    fireEvent.change(screen.getByLabelText(/Title/), {
+    fireEvent.change(screen.getByLabelText(/Meeting title/i), {
       target: { value: 'Tax Planning Session' },
     })
     fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
-    fireEvent.change(screen.getByLabelText(/Start Time/), { target: { value: '10:00' } })
+    fireEvent.change(screen.getByLabelText(/Start time/i), { target: { value: '10:00' } })
+    fireEvent.change(screen.getByLabelText('Session type'), {
+      target: { value: 'investment' },
+    })
     fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '60' } })
-    fireEvent.change(screen.getByLabelText('Agenda'), {
+    fireEvent.change(screen.getByLabelText(/Agenda/i), {
       target: { value: 'Discuss TFSA room' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save Meeting' }))
@@ -134,6 +156,7 @@ describe('ClientMeetings', () => {
         title: 'Tax Planning Session',
         client_id: CLIENT_ID,
         meeting_mode: 'video',
+        category: 'investment',
         agenda: 'Discuss TFSA room',
         is_busy: true,
         create_google_meet: false,
@@ -147,7 +170,7 @@ describe('ClientMeetings', () => {
     listMeetings.mockResolvedValue([])
     render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
     expect(
-      await screen.findByText('No meetings scheduled for this client yet.'),
+      await screen.findByText('No meetings yet'),
     ).toBeInTheDocument()
   })
 
@@ -165,10 +188,12 @@ describe('ClientMeetings', () => {
     createMeeting.mockRejectedValue(conflict)
 
     render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
-    await screen.findByText('No meetings scheduled for this client yet.')
+    await screen.findByText('No meetings yet')
 
     fireEvent.click(screen.getByRole('button', { name: '+ Schedule Meeting' }))
-    fireEvent.change(screen.getByLabelText(/Title/), { target: { value: 'Overlap Call' } })
+    fireEvent.change(screen.getByLabelText(/Meeting title/i), {
+      target: { value: 'Overlap Call' },
+    })
     fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save Meeting' }))
 

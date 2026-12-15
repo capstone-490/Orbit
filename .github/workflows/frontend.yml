@@ -11,6 +11,47 @@ permissions:
   contents: read
 
 jobs:
+  profile-e2e:
+    runs-on: ubuntu-latest
+    env:
+      TEST_BACKEND_PORT: "18001"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm & Node
+        uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3.0.0
+        with:
+          runtime: node@26
+          working-directory: frontend
+          cache: true
+          install: false
+
+      - name: Install dependencies and Chromium
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Start isolated test backend
+        run: docker compose -p orbit-profile-e2e -f compose.test.yml up -d --wait --build backend
+
+      - name: Test client profile tabs
+        working-directory: frontend
+        run: pnpm exec playwright test --config playwright.profile.config.js
+
+      - name: Upload profile test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-profile-e2e-results
+          path: frontend/test-results/profile/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop isolated test backend
+        if: always()
+        run: docker compose -p orbit-profile-e2e -f compose.test.yml down --volumes --remove-orphans
+
   test-frontend:
     runs-on: ubuntu-latest
     defaults:

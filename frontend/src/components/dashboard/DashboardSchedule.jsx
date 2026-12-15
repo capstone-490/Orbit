@@ -1,6 +1,7 @@
 // 50% or more AI-generated code
 import { useState } from 'react'
 import { FiCalendar } from 'react-icons/fi'
+import OpenPresentationButton from '../OpenPresentationButton'
 import '../../styles/DashboardSchedule.css'
 import BriefingNotesModal from './BriefingNotesModal'
 import RescheduleMeetingModal from './RescheduleMeetingModal'
@@ -107,6 +108,7 @@ function DashboardSchedule({ scheduleData, onMeetingRescheduled }) {
             </span>
 
             <div className="schedule-actions">
+              <OpenPresentationButton clientId={item.clientId} meetingType={item.category} />
               {item.id != null && (
                 <button
                   type="button"
