@@ -477,9 +477,49 @@ Verification:
 
 ## Client chat (issue #261)
 
-- Substantial ChatGPT assistance generated the client chat service, router/schema
-  additions, dependency wiring, tests and documentation.
-- Verification pending: run focused tests, gateway/privacy regression tests,
-  lint, formatting, type checks and the full backend suite before submission.
-- Review the field allowlist, opt-in configuration and free-text masking limits
-  with the team. Record actual test results and any corrections here before merge.
+- Feature: US-70a - Ask Orbit, part 1. Adds a client-scoped chat API
+  that answers advisor questions using existing client information and notes
+  through the masked AI gateway.
+- Source files:
+  `backend/app/services/client_chat.py`,
+  `backend/app/api/v2/routers/clients.py`,
+  `backend/app/api/v2/schemas/clients.py`, and
+  `backend/app/dependencies/uow.py`.
+- Test file: `backend/tests/services/test_client_chat.py`.
+- AI assistance: substantial assistance (ChatGPT, 50% or more AI-generated)
+  was used to implement the service, endpoint, request and response schemas,
+  dependency wiring, automated tests and documentation.
+
+- Verification evidence:
+  - All 7 client chat tests passed, covering masking, response restoration,
+    advisor authorization, request validation and provider failure handling.
+  - All 83 combined client chat, AI gateway and privacy regression tests
+    passed.
+  - The existing database-backed AI privacy integration test passed against
+    seeded data in the isolated Docker test environment.
+  - Ruff lint passed.
+  - Ruff formatting passed across 245 files.
+  - MyPy passed across 244 source files.
+  - All GitHub Actions PR checks passed before this documentation update.
+
+- Corrections made to AI output:
+  - Corrected import ordering and formatting to comply with Ruff.
+  - Preserved the explicit pytest fixture import alias with a targeted
+    PLC0414 suppression after removing the alias caused F401 and F811
+    linting errors.
+  - Re-ran linting and feature tests after correcting the fixture import.
+
+- Security considerations and limitations:
+  - Reuses existing advisor authorization and client access restrictions.
+  - Restricts client information included in the AI prompt and uses the
+    existing masking gateway for external AI processing.
+  - Returns a fallback response when the AI provider is unavailable or
+    returns an invalid response.
+  - The feature is disabled by default because arbitrary free-text content
+    may contain PII that the masking infrastructure does not recognize.
+  - Demonstrations must use synthetic client data until the privacy
+    limitations are reviewed and approved.
+  - No conversation history is stored by this implementation.
+  - Manual end-to-end endpoint demonstration and stakeholder signoff
+    remain pending.
+
