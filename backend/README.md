@@ -416,3 +416,36 @@ try:
 except AIGatewayError:
     ...  # show a friendly fallback
 ```
+
+### Client chat (US #261)
+
+`POST /api/v2/clients/{client_id}/chat` accepts `{"question":"What are the client's plans?"}`
+with the existing v2 advisor authentication. Returns HTTP 200 with `{"answer":"..."}`.
+Blank or over-2000-character questions are rejected with 422; inaccessible clients
+use the existing 404 policy. No conversation history is stored.
+
+The endpoint uses the client record (name, status, onboarding stage) and up to 50
+latest active notes. It does not include financial snapshots or other record types.
+Provider failures, disabled configuration and unusable replies return a generic
+fallback answer with HTTP 200. Configure the existing gateway variables and set
+`AI_CLIENT_CHAT_ENABLED=true` for a synthetic-data demo; default is disabled.
+
+#### P-12 threat model supplement: client chat
+
+- Cross-advisor disclosure: reuse tenant-scoped client and note services and
+  existing authorization before calling the gateway.
+- Provider disclosure: only the allowlisted record fields and notes/question
+  enter the gateway; known client details and supported PII patterns are masked.
+  The request-local context restores only its own tokens; SIN is not restored.
+- Residual risk: arbitrary notes/questions can contain unknown names, addresses,
+  sensitive financial details or indirect identifiers. Existing masking does not
+  guarantee anonymization. Keep disabled for real client data until the allowed
+  data policy and residual risk are approved and additional controls validated.
+- Prompt injection: static system instructions separate rules from untrusted
+  context; the model has no tools or additional data access. Instructions do not
+  guarantee factual answers or resistance to injection.
+- Availability: use gateway retries/fallback; run synchronous provider work in a
+  worker thread. Note count and question length are limited, but note content size
+  and concurrent requests still need operational limits.
+- Demo: use synthetic notes, capture masked provider input in a test double,
+  verify restored output, then disable all providers to verify fallback.

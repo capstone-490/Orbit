@@ -1,3 +1,4 @@
+# AI-generated changes for client chat; existing code retained.
 # Below 50% AI-generated
 from __future__ import annotations
 
@@ -62,3 +63,16 @@ class ClientResponse(ResponseSchema):
     status: ClientStatus
     created_at: datetime | None
     updated_at: datetime | None
+
+
+class ClientChatRequest(RequestSchema):
+    question: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def strip_question(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class ClientChatResponse(ResponseSchema):
+    answer: str
