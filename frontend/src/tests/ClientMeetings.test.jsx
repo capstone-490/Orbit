@@ -169,9 +169,7 @@ describe('ClientMeetings', () => {
   it('shows empty state when no meetings exist', async () => {
     listMeetings.mockResolvedValue([])
     render(<ClientMeetings client={CLIENT} clientId={CLIENT_ID} />)
-    expect(
-      await screen.findByText('No meetings yet'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('No meetings yet')).toBeInTheDocument()
   })
 
   it('shows a loading message, then an error when meetings cannot load', async () => {
