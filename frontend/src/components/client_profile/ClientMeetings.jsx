@@ -1,9 +1,9 @@
 // 50% or more AI-generated code
 import { useEffect, useState } from 'react'
 import { createMeeting, listMeetings, updateMeetingStatus } from '../../api/meetings'
+import { MEETING_MODE_LABEL, MEETING_MODES, MEETING_STATUSES } from '../../constants/enums'
 import { getMeetingTypeLabel, SESSION_TYPES } from '../../constants/sessionTypes'
 import OpenPresentationButton from '../OpenPresentationButton'
-import { MEETING_MODE_LABEL, MEETING_MODES, MEETING_STATUSES } from '../../constants/enums'
 
 function getMeetingDateParts(startIso) {
   const date = new Date(startIso)
@@ -312,12 +312,8 @@ export default function ClientMeetings({ client, clientId }) {
                       <span>Date and time unavailable</span>
                     )}
                     <span>{meeting.duration_minutes} min</span>
-                    <span>
-                      {MEETING_MODE_LABEL[meeting.meeting_mode] ?? meeting.meeting_mode}
-                    </span>
-                    {meeting.location_or_platform && (
-                      <span>{meeting.location_or_platform}</span>
-                    )}
+                    <span>{MEETING_MODE_LABEL[meeting.meeting_mode] ?? meeting.meeting_mode}</span>
+                    {meeting.location_or_platform && <span>{meeting.location_or_platform}</span>}
                   </div>
                   {meeting.agenda && <p className="client-meeting-agenda">{meeting.agenda}</p>}
                   <div className="client-meeting-links">
@@ -326,10 +322,7 @@ export default function ClientMeetings({ client, clientId }) {
                         Join Meeting
                       </a>
                     )}
-                    <OpenPresentationButton
-                      clientId={clientId}
-                      meetingType={meeting.category}
-                    />
+                    <OpenPresentationButton clientId={clientId} meetingType={meeting.category} />
                   </div>
                 </div>
                 <label className="client-meeting-status-control">

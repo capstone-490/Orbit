@@ -73,7 +73,10 @@ describe('BriefingNotesModal', () => {
     rerender(<BriefingNotesModal meeting={{ ...meeting, category: null }} onClose={vi.fn()} />)
     expect(screen.getByText('General meeting')).toBeInTheDocument()
     rerender(
-      <BriefingNotesModal meeting={{ ...meeting, category: 'Portfolio Review' }} onClose={vi.fn()} />,
+      <BriefingNotesModal
+        meeting={{ ...meeting, category: 'Portfolio Review' }}
+        onClose={vi.fn()}
+      />,
     )
     expect(screen.getByText('Portfolio Review')).toBeInTheDocument()
   })
