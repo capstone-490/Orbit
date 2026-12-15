@@ -1,20 +1,26 @@
+# Below 50% AI-generated
 from __future__ import annotations
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Computed,
     Date,
     DateTime,
+    ForeignKeyConstraint,
+    Index,
     Integer,
     MetaData,
     Numeric,
+    PrimaryKeyConstraint,
     SmallInteger,
     String,
     Table,
     Text,
     Time,
+    func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB, TSTZRANGE, UUID
 
@@ -625,6 +631,43 @@ bookings_table = Table(
     Column("version", Integer, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+Index(
+    "idx_bookings_confirmed_start",
+    func.lower(bookings_table.c.slot_range),
+    postgresql_where=bookings_table.c.status == "CONFIRMED",
+)
+
+meeting_reminders_table = Table(
+    "meeting_reminders",
+    metadata,
+    Column("organization_id", UUID(as_uuid=True), nullable=False),
+    Column("subscription_id", UUID(as_uuid=True), nullable=False),
+    Column("meeting_id", UUID(as_uuid=True), nullable=False),
+    Column("scheduled_at", DateTime(timezone=True), nullable=False),
+    Column("status", Text, nullable=False, server_default="claimed"),
+    Column(
+        "claimed_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+    Column("sent_at", DateTime(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("next_retry_at", DateTime(timezone=True)),
+    Column("last_error", Text),
+    CheckConstraint(
+        "status IN ('claimed', 'sent', 'failed')",
+        name="ck_meeting_reminders_status",
+    ),
+    ForeignKeyConstraint(
+        ["meeting_id"],
+        ["meetings.id"],
+        name="fk_meeting_reminders_meeting",
+        ondelete="CASCADE",
+    ),
+    PrimaryKeyConstraint("meeting_id", "scheduled_at", name="pk_meeting_reminders"),
 )
 
 groups_table = Table(

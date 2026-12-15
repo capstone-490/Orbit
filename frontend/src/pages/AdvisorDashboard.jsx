@@ -1,4 +1,6 @@
+// 50% or more AI-generated code
 import { useCallback, useEffect, useState } from 'react'
+import { getMyAdvisorProfile } from '../api/advisors'
 import { listClients } from '../api/clients'
 import { listMeetings } from '../api/meetings'
 import { listTasks } from '../api/tasks'
@@ -28,12 +30,82 @@ function mapMeetingsToSchedule(meetings) {
   }))
 }
 
+// helper functions for advisor's timezone
+function getLocalDateParts(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+
+  return Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+}
+
+function getUtcIsoForLocalMidnight(dateParts, timeZone) {
+  const targetUtc = Date.UTC(
+    Number(dateParts.year),
+    Number(dateParts.month) - 1,
+    Number(dateParts.day),
+  )
+
+  let timestamp = targetUtc
+
+  for (let i = 0; i < 4; i += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(timestamp))
+
+    const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+
+    const representedUtc = Date.UTC(
+      Number(values.year),
+      Number(values.month) - 1,
+      Number(values.day),
+      Number(values.hour),
+      Number(values.minute),
+      Number(values.second),
+    )
+
+    timestamp += targetUtc - representedUtc
+  }
+
+  return new Date(timestamp).toISOString()
+}
+
+function getDashboardMeetingRange(timeZone) {
+  const today = getLocalDateParts(new Date(), timeZone)
+
+  const endDate = new Date(
+    Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day) + 7),
+  )
+
+  const endDateParts = {
+    year: String(endDate.getUTCFullYear()),
+    month: String(endDate.getUTCMonth() + 1).padStart(2, '0'),
+    day: String(endDate.getUTCDate()).padStart(2, '0'),
+  }
+
+  return {
+    start_after: getUtcIsoForLocalMidnight(today, timeZone),
+    end_before: getUtcIsoForLocalMidnight(endDateParts, timeZone),
+  }
+}
+
 function AdvisorDashboard() {
   const [tasks, setTasks] = useState([])
   const [schedule, setSchedule] = useState([])
   const [clients, setClients] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [advisorTimezone, setAdvisorTimezone] = useState('America/Toronto')
 
   const priorityActions = usePriorityActions()
 
@@ -42,17 +114,28 @@ function AdvisorDashboard() {
 
     Promise.all([
       listTasks({ task_type: 'general', limit: 200, signal: controller.signal }),
-      listMeetings({ limit: 200, signal: controller.signal }),
       listClients({ limit: 200, signal: controller.signal }),
+      getMyAdvisorProfile({ signal: controller.signal }),
     ])
-      .then(([tasksData, meetingsData, clientsData]) => {
+      .then(async ([tasksData, clientsData, profile]) => {
+        const timezone = profile.timezone || 'America/Toronto'
+
+        const meetingsData = await listMeetings({
+          ...getDashboardMeetingRange(timezone),
+          limit: 200,
+          signal: controller.signal,
+        })
+
+        if (controller.signal.aborted) return
+
         setTasks(tasksData)
         setSchedule(mapMeetingsToSchedule(meetingsData))
         setClients(clientsData)
+        setAdvisorTimezone(timezone)
         setError(null)
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return
+        if (err.name === 'AbortError' || controller.signal.aborted) return
         setError(err.message || 'Failed to fetch dashboard data')
       })
       .finally(() => {
@@ -74,9 +157,13 @@ function AdvisorDashboard() {
   }, [])
 
   const handleMeetingRescheduled = useCallback(async () => {
-    const meetingsData = await listMeetings({ limit: 200 })
+    const meetingsData = await listMeetings({
+      ...getDashboardMeetingRange(advisorTimezone),
+      limit: 200,
+    })
+
     setSchedule(mapMeetingsToSchedule(meetingsData))
-  }, [])
+  }, [advisorTimezone])
 
   if (loading) {
     return <p role="status">Please wait</p>

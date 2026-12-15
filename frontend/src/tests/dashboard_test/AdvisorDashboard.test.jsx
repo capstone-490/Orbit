@@ -1,11 +1,17 @@
+// 50% or more AI-generated code
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { getMyAdvisorProfile } from '../../api/advisors'
 import { listClients } from '../../api/clients'
 import { listMeetings, rescheduleMeeting } from '../../api/meetings'
 import { listTasks } from '../../api/tasks'
 import AdvisorDashboard from '../../pages/AdvisorDashboard'
+
+vi.mock('../../api/advisors', () => ({
+  getMyAdvisorProfile: vi.fn(),
+}))
 
 vi.mock('../../api/clients', () => ({
   listClients: vi.fn(),
@@ -52,8 +58,8 @@ describe('AdvisorDashboard', () => {
         id: MEETING_ID,
         client_id: CLIENT_ID,
         title: 'Portfolio Review',
-        scheduled_at: '2030-10-25T14:00:00Z',
-        ends_at: '2030-10-25T14:30:00Z',
+        scheduled_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+        ends_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000 + 30 * 60 * 1000).toISOString(),
         duration_minutes: 30,
         completion_status: 'scheduled',
         client_display_name: 'Sarah Smith',
@@ -82,6 +88,10 @@ describe('AdvisorDashboard', () => {
       },
     ])
 
+    getMyAdvisorProfile.mockResolvedValue({
+      timezone: 'America/Toronto',
+    })
+
     render(
       <MemoryRouter>
         <AdvisorDashboard />
@@ -108,6 +118,9 @@ describe('AdvisorDashboard', () => {
     listMeetings.mockResolvedValue([])
     listClients.mockResolvedValue([])
 
+    getMyAdvisorProfile.mockResolvedValue({
+      timezone: 'America/Toronto',
+    })
     render(
       <MemoryRouter>
         <AdvisorDashboard />
@@ -124,8 +137,8 @@ describe('AdvisorDashboard', () => {
       id: MEETING_ID,
       client_id: CLIENT_ID,
       title: 'Portfolio Review',
-      scheduled_at: '2030-10-25T14:00:00Z',
-      ends_at: '2030-10-25T14:30:00Z',
+      scheduled_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      ends_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000 + 30 * 60 * 1000).toISOString(),
       duration_minutes: 30,
       completion_status: 'scheduled',
       client_display_name: 'Sarah Smith',
@@ -145,6 +158,10 @@ describe('AdvisorDashboard', () => {
     })
     listTasks.mockResolvedValue([])
     listClients.mockResolvedValue([])
+
+    getMyAdvisorProfile.mockResolvedValue({
+      timezone: 'America/Toronto',
+    })
 
     render(
       <MemoryRouter>

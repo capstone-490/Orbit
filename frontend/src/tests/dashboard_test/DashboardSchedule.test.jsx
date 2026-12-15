@@ -1,3 +1,4 @@
+// 50% or more AI-generated code
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
@@ -114,11 +115,18 @@ describe('DashboardSchedule Component', () => {
     })
   })
 
-  test('renders an empty schedule without meeting items', () => {
+  test('renders the empty schedule message and Calendar link', () => {
     render(<DashboardSchedule scheduleData={[]} />)
+
     expect(
       screen.getByRole('heading', { name: "Today's Schedule & Consultations" }),
     ).toBeInTheDocument()
+
+    expect(screen.getByText('No meetings this week.')).toBeInTheDocument()
+
+    const calendarLink = screen.getByRole('link', { name: 'Go to Calendar' })
+    expect(calendarLink).toHaveAttribute('href', '/calendar')
+
     expect(document.querySelectorAll('.schedule-item')).toHaveLength(0)
   })
 

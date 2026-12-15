@@ -217,7 +217,12 @@ class AuthService:
 
         # Always send email outside the DB transaction (offloaded from event loop).
         if email_payload is not None:
-            await asyncio.to_thread(send_email, **email_payload)
+            await asyncio.to_thread(
+                send_email,
+                to=email_payload["to"],
+                subject=email_payload["subject"],
+                body=email_payload["body"],
+            )
 
     async def validate_reset_token(self, *, raw_token: str, now: datetime) -> None:
         async with self._uow as uow:

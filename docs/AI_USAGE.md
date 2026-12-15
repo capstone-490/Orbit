@@ -167,6 +167,98 @@ This document specifies how AI tools, assistants, and generative models are util
   lint passed excluding the Windows-mounted-file EXE002 warning, and Ruff format
   passed.
 
+## Public booking reschedule/cancel confirmations and UI redesign
+
+- Feature: after a client successfully reschedules or cancels a booking, an
+  accessible confirmation dialog states the outcome and shows the session type
+  and appointment details. The public Reschedule / Cancel page was also
+  redesigned with improved layout, spacing, hierarchy, responsive behavior,
+  and a distinct but restrained destructive cancel action.
+- Source files: `frontend/src/pages/BookMeeting.jsx` and
+  `frontend/src/styles/BookMeeting.css`.
+- Test files: `frontend/src/tests/booking_test/BookMeeting.test.jsx`.
+- AI assistance: below 50% AI-generated. AI was used to assist with the
+  confirmation dialogs, visual redesign, and related tests; the changes were
+  reviewed against existing booking behavior and accessibility needs.
+- Verification evidence:
+  - Booking UI tests verify both successful cancellation and rescheduling
+    dialogs, including session type, date/time, duration, meeting mode, and
+    dismissal.
+  - Frontend lint and production build passed; the redesigned page was checked
+    at desktop and 390px viewport widths.
+- Corrections and review refinements:
+  - Kept the existing booking API calls, token handling, routing, and
+    reschedule/cancellation workflows intact; confirmations appear only after a
+    successful response.
+  - Used a labeled native dialog with a clear completion action and appointment
+    details rather than relying on a generic success message.
+  - Kept cancellation visually identifiable as destructive without making the
+    rest of the page aggressive.
+
+## Client meeting reminder emails
+
+- Feature: sends a reminder for confirmed meetings starting within 24 hours.
+  It covers public bookings and advisor-created client meetings with an email
+  address. Presentation-specific guidance is used when available; other
+  meetings use their title and agenda. The email includes a trusted Google Meet
+  link when appropriate and an `.ics` invite. Public bookings use the
+  prospect-selected timezone; advisor-created meetings use the advisor profile
+  timezone. Cancelled, completed, and deleted meetings are excluded. Claims are
+  persisted per meeting and scheduled start, and failures have bounded retries
+  with stale-claim recovery.
+- Source files: `backend/scripts/meeting_reminder_worker.py`,
+  `backend/app/services/booking_emails.py`,
+  `backend/app/services/email.py`,
+  `backend/app/infrastructure/tables.py`, and
+  `backend/migrations/versions/c91f8e2a4d73_add_booking_reminder_tracking.py`,
+  `backend/migrations/versions/b87e5c4d2a19_add_booking_reminder_retries.py`,
+  `backend/migrations/versions/a261ea90689c_merge_reminder_and_client_presentation_.py`,
+  and `backend/migrations/versions/fabc79b1c40d_track_reminders_for_all_client_meetings.py`.
+- Test files: `backend/tests/test_booking_reminders.py`,
+  `backend/tests/test_meeting_reminder_worker.py`,
+  `backend/tests/test_email.py`, and the reminder-worker integration test in
+  `backend/tests/integration/test_repositories.py`.
+- AI assistance: below 50% AI-generated. AI assistance was used to implement
+  and test the reminder worker, presentation-specific email content, calendar
+  invite, and delivery tracking; the changes were reviewed and refined.
+- Verification evidence:
+  - The focused reminder-worker integration test passed (1 test). It verifies
+    that cancelled and out-of-window meetings are skipped and that running the
+    worker again does not send a duplicate.
+  - The CI-equivalent full backend test suite passed (1,088 tests). It measured
+    94.90% coverage for the reminder worker module.
+  - Reminder-worker tests cover failed delivery recording, database
+    retry/backoff and retry limits, stale-claim recovery, invalid scan times and
+    polling intervals, duplicate claims, and engine cleanup.
+  - Unit tests cover all five presentation templates, Meet link and `.ics`
+    contents, daylight-saving/time-zone formatting, rejection of untrusted
+    meeting URLs, phone/in-person wording, SMTP text calendar attachments,
+    and logs that omit client details.
+  - Email delivery is mocked in tests; no live email delivery or inbox demo was
+    performed. In runtime, the shared email service uses Resend when
+    `RESEND_API_KEY` is configured. Reminders do not fall back to SMTP after a
+    Resend provider error.
+- Corrections and review refinements:
+  - Kept external email delivery mocked in tests to avoid sending real
+    messages, while using the shared Resend-capable email service in runtime.
+  - Changed SMTP text attachments to decode UTF-8 bytes before passing them to
+    `EmailMessage`, and removed the charset parameter from the attachment's
+    content-type parameters.
+  - Added bounded retries and stale-claim recovery, and handled unexpected
+    delivery errors per reminder so one failure does not stop the batch.
+  - Added meeting-mode-specific instructions and the calendar invite organizer.
+  - Expanded reminder selection from public bookings to all scheduled client
+    meetings, and migrated existing reminder claims to meeting IDs to preserve
+    deduplication for previously tracked bookings.
+  - Added a persisted, unique claim keyed by booking and scheduled start so
+    concurrent worker runs cannot send duplicate reminders.
+  - Restricted meeting links included in email and calendar invites to trusted
+    Google Meet URLs; otherwise, the email tells the client their advisor will
+    share the link separately.
+- Reference: commit
+  [`5faad1a4ed3f1676b57ed9f642ce8bb0827d5abc`](https://github.com/capstone-490/Orbit/commit/5faad1a4ed3f1676b57ed9f642ce8bb0827d5abc).
+  Pull request: #274.
+
 ## AI Gateway (Ollama with OpenAI-compatible fallback)
 
 - Feature: one AI gateway that every model call goes through. It masks the
