@@ -58,6 +58,7 @@ class SqlAlchemyMeetingRepository(BaseSqlAlchemyRepository, AbstractMeetingRepos
         end_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[MeetingListItem]:
         stmt = (
             select(
@@ -72,10 +73,14 @@ class SqlAlchemyMeetingRepository(BaseSqlAlchemyRepository, AbstractMeetingRepos
                 m.c.advisor_membership_id == advisor_membership_id,
                 m.c.deleted_at.is_(None),
             )
-            .order_by(func.lower(m.c.scheduled_range).asc(), m.c.id.asc())
             .limit(limit)
             .offset(offset)
         )
+        start = func.lower(m.c.scheduled_range)
+        if newest_first:
+            stmt = stmt.order_by(start.desc(), m.c.id.desc())
+        else:
+            stmt = stmt.order_by(start.asc(), m.c.id.asc())
         if client_id is not None:
             stmt = stmt.where(m.c.client_id == client_id)
         if completion_status is not None:
