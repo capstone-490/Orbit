@@ -12,3 +12,6 @@ export const updateClient = (clientId, payload) =>
   apiRequest(`/clients/${clientId}`, { method: 'PATCH', body: payload })
 
 export const deleteClient = (clientId) => apiRequest(`/clients/${clientId}`, { method: 'DELETE' })
+
+export const getClientTimeline = (clientId, { type = 'all', signal } = {}) =>
+  apiRequest(`/clients/${clientId}/timeline`, { query: { type }, signal })
