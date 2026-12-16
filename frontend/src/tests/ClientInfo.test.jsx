@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { getClientPresentations, updateClientPresentationStatus } from '../api/client_presentations'
-import { getClient, updateClient } from '../api/clients'
+import { getClient, getClientTimeline, updateClient } from '../api/clients'
 import {
   createFinancialSnapshot,
   getActionableIssues,
@@ -28,6 +28,7 @@ vi.mock('../api/clients', () => ({
   getClient: vi.fn(),
   updateClient: vi.fn(),
   deleteClient: vi.fn(),
+  getClientTimeline: vi.fn(),
 }))
 vi.mock('../api/financials', () => ({
   getFinancialSummary: vi.fn(),
@@ -108,6 +109,7 @@ beforeEach(() => {
   listTasks.mockResolvedValue([])
   listClientNotes.mockResolvedValue([])
   getClientPresentations.mockResolvedValue([])
+  getClientTimeline.mockResolvedValue([])
   updateClientPresentationStatus.mockResolvedValue({
     status: 'completed',
     completed_at: '2026-12-05T01:00:00+00:00',

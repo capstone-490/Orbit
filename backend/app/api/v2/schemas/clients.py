@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import EmailStr, Field, field_validator
@@ -62,3 +63,12 @@ class ClientResponse(ResponseSchema):
     status: ClientStatus
     created_at: datetime | None
     updated_at: datetime | None
+
+
+class TimelineItemResponse(ResponseSchema):
+    id: UUID
+    kind: Literal["meeting", "note", "follow_up", "task"]
+    title: str
+    occurred_at: datetime
+    status: str | None = None
+    summary: str | None = None

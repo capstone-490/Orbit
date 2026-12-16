@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import RowMapping, insert, select, update
+from sqlalchemy import RowMapping, func, insert, select, update
 
 from app.domain.entities import Task
 from app.domain.enums import (
@@ -61,6 +61,7 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
         priority: TaskPriority | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[TaskListItem]:
         stmt = (
             select(
@@ -75,10 +76,15 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
                 t.c.advisor_membership_id == advisor_membership_id,
                 t.c.deleted_at.is_(None),
             )
-            .order_by(t.c.due_at.asc().nullslast(), t.c.id.asc())
             .limit(limit)
             .offset(offset)
         )
+        if newest_first:
+            # same date the timeline shows for a task
+            occurred = func.coalesce(t.c.completed_at, t.c.created_at)
+            stmt = stmt.order_by(occurred.desc().nullslast(), t.c.id.desc())
+        else:
+            stmt = stmt.order_by(t.c.due_at.asc().nullslast(), t.c.id.asc())
         if client_id is not None:
             stmt = stmt.where(t.c.client_id == client_id)
         if task_type is not None:

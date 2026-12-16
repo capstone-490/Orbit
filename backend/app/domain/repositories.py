@@ -608,6 +608,7 @@ class AbstractMeetingRepository(ABC):
         end_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[MeetingListItem]:
         raise NotImplementedError
 
@@ -649,6 +650,7 @@ class AbstractTaskRepository(ABC):
         priority: TaskPriority | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[TaskListItem]:
         raise NotImplementedError
 
