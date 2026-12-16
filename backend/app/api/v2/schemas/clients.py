@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import EmailStr, Field, field_validator
@@ -76,3 +77,12 @@ class ClientChatRequest(RequestSchema):
 
 class ClientChatResponse(ResponseSchema):
     answer: str
+
+
+class TimelineItemResponse(ResponseSchema):
+    id: UUID
+    kind: Literal["meeting", "note", "follow_up", "task"]
+    title: str
+    occurred_at: datetime
+    status: str | None = None
+    summary: str | None = None
