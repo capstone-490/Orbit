@@ -138,7 +138,9 @@ class TimelineService:
                 )
                 for row in tasks:
                     t = row.task
-                    kind = "follow_up" if t.task_type == TaskType.FOLLOW_UP else "task"
+                    kind: TimelineKind = (
+                        "follow_up" if t.task_type == TaskType.FOLLOW_UP else "task"
+                    )
                     when = t.completed_at or t.created_at
                     if kind in kinds and when:
                         items.append(

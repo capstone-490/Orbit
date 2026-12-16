@@ -209,9 +209,7 @@ describe('ClientTimeline', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Server error')
     expect(screen.queryByText('KYC note')).not.toBeInTheDocument()
     expect(screen.queryByText('Intro meeting')).not.toBeInTheDocument()
-    expect(
-      screen.queryByText('No meetings, tasks, or notes recorded yet.'),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText('No meetings, tasks, or notes recorded yet.')).not.toBeInTheDocument()
   })
 
   it('adds a note and refetches so it appears at the top', async () => {
