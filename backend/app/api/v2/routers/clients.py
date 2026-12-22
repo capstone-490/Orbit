@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -13,11 +14,18 @@ from app.api.v2.schemas.clients import (
     ClientCreateRequest,
     ClientResponse,
     ClientUpdateRequest,
+    TimelineItemResponse,
 )
 from app.dependencies.authentication import AuthPrincipal, get_current_principal
-from app.dependencies.uow import get_client_chat_service, get_client_service, get_clock
+from app.dependencies.uow import (
+    get_client_chat_service,
+    get_client_service,
+    get_clock,
+    get_timeline_service,
+)
 from app.services.client_chat import ClientChatService
 from app.services.clients import UNSET, ClientService
+from app.services.timeline import TimelineService
 
 router = APIRouter(prefix="/clients", tags=["Clients"])
 
@@ -116,3 +124,18 @@ async def chat_with_client(
         principal, client_id=client_id, question=payload.question
     )
     return ClientChatResponse(answer=answer)
+
+
+@router.get("/{client_id}/timeline", response_model=list[TimelineItemResponse])
+async def get_client_timeline(
+    client_id: UUID,
+    type: Literal["all", "meetings", "notes", "tasks"] = Query(default="all"),
+    limit: int = Query(default=200, ge=1, le=500),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    service: TimelineService = Depends(get_timeline_service),
+    now: datetime = Depends(get_clock),
+) -> list[TimelineItemResponse]:
+    items = await service.get_client_timeline(
+        principal, client_id=client_id, type_filter=type, limit=limit, now=now
+    )
+    return [TimelineItemResponse.model_validate(i) for i in items]
