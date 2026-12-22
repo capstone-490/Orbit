@@ -142,3 +142,35 @@ jobs:
           echo "Last response:"
           cat body.txt || true
           exit 1
+          
+  monitoring:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy monitoring
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+        run: |
+          scp -r ops/monitoring/. "$USER@$HOST:/opt/orbit/monitoring/"
+          ssh "$USER@$HOST" bash -s <<'EOF'
+          set -euo pipefail
+          cd /opt/orbit/monitoring
+          docker compose pull </dev/null
+          docker compose up -d </dev/null
+          docker compose kill -s SIGHUP prometheus </dev/null
+          docker compose ps </dev/null
+          EOF
