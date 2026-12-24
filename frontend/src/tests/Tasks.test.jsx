@@ -23,6 +23,7 @@ const CLIENT_1 = '0195a1b2-c3d4-7e5f-8a9b-000000000001'
 const CLIENT_2 = '0195a1b2-c3d4-7e5f-8a9b-000000000002'
 const TASK_1 = '0195a1b2-c3d4-7e5f-8a9b-100000000001'
 const TASK_2 = '0195a1b2-c3d4-7e5f-8a9b-100000000002'
+const MEETING_ID = '0195a1b2-c3d4-7e5f-8a9b-200000000001'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -218,6 +219,52 @@ describe('TasksPage', () => {
     )
   })
 
+  it('creates a task linked to a selected client meeting', async () => {
+    listClients.mockResolvedValue([{ id: CLIENT_1, display_name: 'Sarah Smith' }])
+    listMeetings.mockResolvedValue([
+      {
+        id: MEETING_ID,
+        title: 'FC1 Meeting',
+        client_id: CLIENT_1,
+        completion_status: 'scheduled',
+        scheduled_at: '2030-01-15T15:00:00Z',
+      },
+    ])
+    listTasks.mockResolvedValue([])
+    createTask.mockResolvedValue({
+      id: TASK_1,
+      title: 'Account agreement signed',
+      client_id: CLIENT_1,
+      meeting_id: MEETING_ID,
+      task_status: 'todo',
+      version: 1,
+    })
+    render(<TasksPage />)
+
+    await screen.findByText('0 Active Tasks')
+    fireEvent.click(screen.getByRole('button', { name: 'Add a new task' }))
+    fireEvent.change(screen.getByLabelText('Task title'), {
+      target: { value: 'Account agreement signed' },
+    })
+    fireEvent.change(screen.getByLabelText(/Client \(optional\)/i), {
+      target: { value: CLIENT_1 },
+    })
+    fireEvent.change(screen.getByLabelText(/Meeting \(optional\)/i), {
+      target: { value: MEETING_ID },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Task' }))
+
+    await waitFor(() =>
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Account agreement signed',
+          client_id: CLIENT_1,
+          meeting_id: MEETING_ID,
+        }),
+      ),
+    )
+  })
+
   it('keeps the task form open and shows an API error', async () => {
     listTasks.mockResolvedValue([])
     listClients.mockResolvedValue([])
@@ -270,6 +317,15 @@ describe('TasksPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Unable to load tasks. Please try again.',
     )
+  })
+
+  it('reports a meeting-loading error', async () => {
+    listTasks.mockResolvedValue([])
+    listClients.mockResolvedValue([])
+    listMeetings.mockRejectedValue(new Error('Unable to load meetings'))
+    render(<TasksPage />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load meetings')
   })
 
   it('persists a changed task status with optimistic locking version', async () => {
