@@ -50,6 +50,7 @@ class TaskUpdateRequest(RequestSchema):
     title: str | None = Field(default=None, min_length=1, max_length=2000)
     category: TaskCategory | None = None
     description: str | None = Field(default=None, max_length=5000)
+    meeting_id: UUID | None = None
     priority: TaskPriority | None = None
     onboarding_stage: OnboardingStage | None = None
     due_at: AwareDatetime | None = None

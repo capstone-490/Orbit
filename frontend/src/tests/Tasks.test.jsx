@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import { listClients } from '../api/clients'
+import { listMeetings } from '../api/meetings'
 import { createTask, listTasks, updateTask } from '../api/tasks'
 import TasksPage, { TasksList } from '../pages/Tasks'
 
@@ -14,6 +15,9 @@ vi.mock('../api/tasks', () => ({
   createTask: vi.fn(),
   updateTask: vi.fn(),
 }))
+vi.mock('../api/meetings', () => ({
+  listMeetings: vi.fn(),
+}))
 
 const CLIENT_1 = '0195a1b2-c3d4-7e5f-8a9b-000000000001'
 const CLIENT_2 = '0195a1b2-c3d4-7e5f-8a9b-000000000002'
@@ -22,6 +26,7 @@ const TASK_2 = '0195a1b2-c3d4-7e5f-8a9b-100000000002'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  listMeetings.mockResolvedValue([])
 })
 
 afterEach(() => {

@@ -181,6 +181,7 @@ async def update_task(
         title=payload.title if "title" in sent else None,
         category=payload.category if "category" in sent else None,
         description=payload.description if "description" in sent else UNSET,
+        meeting_id=payload.meeting_id if "meeting_id" in sent else UNSET,
         priority=payload.priority if "priority" in sent else None,
         onboarding_stage=(
             payload.onboarding_stage if "onboarding_stage" in sent else UNSET

@@ -108,6 +108,10 @@ def mock_uow() -> MagicMock:
         sync_from_internal_meeting_reschedule=AsyncMock(),
         cancel_by_internal_meeting=AsyncMock(),
     )
+    uow.tasks = MagicMock(
+        list_for_meeting=AsyncMock(return_value=[]),
+        clear_meeting_link=AsyncMock(),
+    )
     uow.outbox = MagicMock(
         enqueue_tuple_upserts=AsyncMock(),
         enqueue_tuple_revocations=AsyncMock(),
@@ -243,6 +247,9 @@ async def test_reschedule_cancel_and_delete_meeting(
         now=NOW,
     )
     assert cancelled.completion_status == MeetingCompletionStatus.CANCELLED
+    mock_uow.tasks.clear_meeting_link.assert_awaited_once_with(
+        ORG_ID, SUB_ID, MEM_ID, MEETING_ID
+    )
     assert cancelled.is_busy is False
 
     await service.delete_meeting(PRINCIPAL, meeting_id=MEETING_ID, now=NOW)

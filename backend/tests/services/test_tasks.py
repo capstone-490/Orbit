@@ -376,6 +376,37 @@ async def test_create_task_rejects_inaccessible_client_or_meeting(
 
 
 @pytest.mark.asyncio
+async def test_task_meeting_link_requires_the_tasks_client(
+    service: TaskService,
+    mock_uow: MagicMock,
+):
+    mock_uow.meetings.get_by_id.return_value = _make_meeting(
+        client_id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    )
+
+    with pytest.raises(ValidationDomainError, match="only be linked"):
+        await service.create_task(
+            PRINCIPAL,
+            title="Wrong client meeting",
+            client_id=CLIENT_ID,
+            meeting_id=MEETING_ID,
+            now=NOW,
+        )
+
+    task = _make_mask(meeting_id=MEETING_ID)
+    mock_uow.tasks.get_by_id.return_value = task
+    mock_uow.meetings.get_by_id.return_value = _make_meeting()
+    updated = await service.update_task(
+        PRINCIPAL,
+        task_id=TASK_ID,
+        meeting_id=MEETING_ID,
+        now=NOW,
+    )
+    assert updated.meeting_id == MEETING_ID
+    mock_uow.tasks.save.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_create_follow_up_without_client_or_due_at_raises_validation_error(
     service: TaskService,
     mock_uow: MagicMock,
