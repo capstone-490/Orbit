@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.api.v2.schemas.base import RequestSchema, ResponseSchema, TimeSlotInput
+from app.api.v2.schemas.tasks import TaskResponse
 from app.domain.enums import MeetingCompletionStatus, MeetingMode, OnboardingStage
 
 
@@ -52,3 +53,4 @@ class MeetingResponse(ResponseSchema):
 class MeetingListItemResponse(MeetingResponse):
     client_display_name: str | None = None
     client_onboarding_stage: OnboardingStage | None = None
+    linked_tasks: list[TaskResponse] = Field(default_factory=list)

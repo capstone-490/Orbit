@@ -9,12 +9,14 @@ from app.dependencies.authentication import AuthPrincipal
 from app.domain.authorization import AbstractAuthorizer, PrimaryAdvisorAuthorizer
 from app.domain.entities import AuthzTupleSpec, Task
 from app.domain.enums import (
+    MeetingCompletionStatus,
     OnboardingStage,
     TaskCategory,
     TaskPriority,
     TaskStatus,
     TaskType,
 )
+from app.domain.exceptions import ValidationDomainError
 from app.domain.structs import PriorityActionCandidate, TaskListItem
 from app.domain.uow import AbstractUnitOfWork
 from app.services.ai_suggestions import get_ai_gateway, get_suggestions
@@ -147,11 +149,16 @@ class TaskService:
                     meeting_id,
                     advisor_membership_id=principal.membership_id,
                 )
-                await self._authorizer.require_meeting_access(
+                meeting = await self._authorizer.require_meeting_access(
                     actor_membership_id=principal.membership_id,
                     organization_id=principal.organization_id,
                     meeting=fetched_meeting,
                     relation="can_edit",
+                )
+                self._validate_meeting_link(
+                    meeting=meeting,
+                    client_id=client_id,
+                    now=now,
                 )
 
             task = Task(
@@ -199,6 +206,7 @@ class TaskService:
         priority: TaskPriority | None = None,
         onboarding_stage: OnboardingStage | object = UNSET,
         due_at: datetime | object = UNSET,
+        meeting_id: UUID | object = UNSET,
         task_status: TaskStatus | None = None,
         expected_version: int | None = None,
         now: datetime,
@@ -221,6 +229,7 @@ class TaskService:
                 task=fetched,
                 relation="can_edit",
             )
+            previous_meeting_id = task.meeting_id
             version_to_check = (
                 expected_version if expected_version is not None else task.version
             )
@@ -239,13 +248,89 @@ class TaskService:
                 task.onboarding_stage = onboarding_stage  # type: ignore[assignment]
             if due_at is not UNSET:
                 task.due_at = due_at  # type: ignore[assignment]
+            if meeting_id is not UNSET:
+                if meeting_id is None:
+                    task.meeting_id = None
+                elif isinstance(meeting_id, UUID):
+                    fetched_meeting = await uow.meetings.get_by_id(
+                        principal.organization_id,
+                        principal.subscription_id,
+                        meeting_id,
+                        advisor_membership_id=principal.membership_id,
+                    )
+                    meeting = await self._authorizer.require_meeting_access(
+                        actor_membership_id=principal.membership_id,
+                        organization_id=principal.organization_id,
+                        meeting=fetched_meeting,
+                        relation="can_edit",
+                    )
+                    self._validate_meeting_link(
+                        meeting=meeting,
+                        client_id=task.client_id,
+                        now=now,
+                    )
+                    task.meeting_id = meeting_id
+                else:
+                    raise ValidationDomainError("meeting_id must be a UUID or null.")
             if task_status is not None:
                 task.transition_status(task_status, now=now)
 
             task.__post_init__()
             await uow.tasks.save(task, expected_version=version_to_check)
+            if previous_meeting_id != task.meeting_id:
+                if previous_meeting_id is not None:
+                    await uow.outbox.enqueue_tuple_revocations(
+                        organization_id=principal.organization_id,
+                        aggregate_type="task",
+                        aggregate_id=task.id,
+                        tuples=[
+                            AuthzTupleSpec(
+                                user_key=f"meeting:{previous_meeting_id}",
+                                relation="meeting",
+                                object_key=f"task:{task.id}",
+                            )
+                        ],
+                        aggregate_version=task.version,
+                    )
+                if task.meeting_id is not None:
+                    await uow.outbox.enqueue_tuple_upserts(
+                        organization_id=principal.organization_id,
+                        aggregate_type="task",
+                        aggregate_id=task.id,
+                        tuples=[
+                            AuthzTupleSpec(
+                                user_key=f"meeting:{task.meeting_id}",
+                                relation="meeting",
+                                object_key=f"task:{task.id}",
+                            )
+                        ],
+                        aggregate_version=task.version,
+                    )
             await uow.commit()
             return task
+
+    @staticmethod
+    def _validate_meeting_link(
+        *,
+        meeting,
+        client_id: UUID | None,
+        now: datetime,
+    ) -> None:
+        if meeting.client_id is None or meeting.client_id != client_id:
+            raise ValidationDomainError(
+                "A task can only be linked to a meeting for its client."
+            )
+        if meeting.completion_status not in (
+            MeetingCompletionStatus.SCHEDULED,
+            MeetingCompletionStatus.RESCHEDULED,
+        ):
+            raise ValidationDomainError(
+                "A task can only be linked to an upcoming meeting."
+            )
+        if meeting.scheduled_window.start_at <= now:
+            raise ValidationDomainError(
+                "A task can only be linked to an upcoming meeting."
+            )
 
     async def delete_task(
         self,

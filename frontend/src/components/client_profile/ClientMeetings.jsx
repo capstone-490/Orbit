@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createMeeting, listMeetings, updateMeetingStatus } from '../../api/meetings'
 import { MEETING_MODE_LABEL, MEETING_MODES, MEETING_STATUSES } from '../../constants/enums'
 import { getMeetingTypeLabel, SESSION_TYPES } from '../../constants/sessionTypes'
+import MeetingTasks from '../MeetingTasks'
 import OpenPresentationButton from '../OpenPresentationButton'
 
 function getMeetingDateParts(startIso) {
@@ -316,6 +317,7 @@ export default function ClientMeetings({ client, clientId }) {
                     {meeting.location_or_platform && <span>{meeting.location_or_platform}</span>}
                   </div>
                   {meeting.agenda && <p className="client-meeting-agenda">{meeting.agenda}</p>}
+                  <MeetingTasks tasks={meeting.linked_tasks} />
                   <div className="client-meeting-links">
                     {meeting.meeting_url && (
                       <a href={meeting.meeting_url} target="_blank" rel="noreferrer">

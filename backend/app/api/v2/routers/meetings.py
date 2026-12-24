@@ -16,6 +16,7 @@ from app.api.v2.schemas.meetings import (
     MeetingStatusUpdateRequest,
 )
 from app.api.v2.schemas.notes import NoteResponse
+from app.api.v2.schemas.tasks import TaskResponse
 from app.dependencies.authentication import AuthPrincipal, get_current_principal
 from app.dependencies.uow import get_clock, get_meeting_service
 from app.domain.enums import MeetingCompletionStatus
@@ -56,6 +57,9 @@ async def list_meetings(
             **MeetingResponse.model_validate(item.meeting).model_dump(),
             client_display_name=item.client_display_name,
             client_onboarding_stage=item.client_onboarding_stage,
+            linked_tasks=[
+                TaskResponse.model_validate(task) for task in item.linked_tasks
+            ],
         )
         for item in items
     ]

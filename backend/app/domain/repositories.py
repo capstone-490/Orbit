@@ -653,6 +653,26 @@ class AbstractTaskRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def list_for_meeting(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        meeting_id: UUID,
+    ) -> list[Task]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def clear_meeting_link(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        meeting_id: UUID,
+    ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
     async def list_priority_action_candidates(
         self,
         organization_id: UUID,

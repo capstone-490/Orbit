@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listClients } from '../api/clients'
+import { listMeetings } from '../api/meetings'
 import { createTask, listTasks, updateTask } from '../api/tasks'
 import {
   awareIsoToDateInput,
@@ -30,6 +31,7 @@ function formatDueDate(dueAt) {
 
 export function TasksList({
   clients = [],
+  meetings = [],
   tasks,
   isLoading,
   error,
@@ -49,12 +51,23 @@ export function TasksList({
   const [newTaskDueDate, setNewTaskDueDate] = useState('')
   const [newTaskPriority, setNewTaskPriority] = useState('medium')
   const [newTaskClientId, setNewTaskClientId] = useState('')
+  const [newTaskMeetingId, setNewTaskMeetingId] = useState('')
   const [draggedTaskId, setDraggedTaskId] = useState(null)
   const [dropTargetStatus, setDropTargetStatus] = useState(null)
 
   const clientNameById = useMemo(
     () => new Map(clients.map((c) => [c.id, c.display_name])),
     [clients],
+  )
+  const meetingTitleById = useMemo(
+    () => new Map(meetings.map((meeting) => [meeting.id, meeting.title])),
+    [meetings],
+  )
+  const upcomingMeetings = meetings.filter(
+    (meeting) =>
+      meeting.client_id === newTaskClientId &&
+      ['scheduled', 'rescheduled'].includes(meeting.completion_status) &&
+      new Date(meeting.scheduled_at) > new Date(),
   )
 
   const searchTerm = search.trim().toLowerCase()
@@ -79,6 +92,7 @@ export function TasksList({
       dueDate: newTaskDueDate,
       priority: newTaskPriority,
       clientId: newTaskClientId || null,
+      meetingId: newTaskMeetingId || null,
     })
 
     if (created) {
@@ -87,6 +101,7 @@ export function TasksList({
       setNewTaskDueDate('')
       setNewTaskPriority('medium')
       setNewTaskClientId('')
+      setNewTaskMeetingId('')
     }
   }
 
@@ -176,12 +191,30 @@ export function TasksList({
                 <select
                   value={newTaskClientId}
                   disabled={isClientsLoading || clients.length === 0}
-                  onChange={(event) => setNewTaskClientId(event.target.value)}
+                  onChange={(event) => {
+                    setNewTaskClientId(event.target.value)
+                    setNewTaskMeetingId('')
+                  }}
                 >
                   <option value="">No client assigned</option>
                   {clients.map((client) => (
                     <option key={client.id} value={client.id}>
                       {client.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="task-form-field">
+                <span>Meeting (optional)</span>
+                <select
+                  value={newTaskMeetingId}
+                  disabled={!newTaskClientId || upcomingMeetings.length === 0}
+                  onChange={(event) => setNewTaskMeetingId(event.target.value)}
+                >
+                  <option value="">No meeting</option>
+                  {upcomingMeetings.map((meeting) => (
+                    <option key={meeting.id} value={meeting.id}>
+                      {meeting.title}
                     </option>
                   ))}
                 </select>
@@ -295,6 +328,11 @@ export function TasksList({
                         <h3>{task.title}</h3>
                         <p className="tasks-card-client">{clientName}</p>
                         <p className="tasks-card-due-date">Due {formatDueDate(task.due_at)}</p>
+                        {task.meeting_id && meetingTitleById.get(task.meeting_id) && (
+                          <p className="tasks-card-meeting">
+                            Meeting: {meetingTitleById.get(task.meeting_id)}
+                          </p>
+                        )}
                         <label className="tasks-status-field">
                           <span className="tasks-visually-hidden">Move {task.title} to</span>
                           <select
@@ -330,6 +368,7 @@ export function TasksList({
 
 function TasksPage() {
   const [clients, setClients] = useState([])
+  const [meetings, setMeetings] = useState([])
   const [tasks, setTasks] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [isClientsLoading, setIsClientsLoading] = useState(true)
@@ -370,6 +409,14 @@ function TasksPage() {
         if (!controller.signal.aborted) setIsClientsLoading(false)
       })
 
+    listMeetings({ limit: 200, signal: controller.signal })
+      .then((data) => setMeetings(Array.isArray(data) ? data : []))
+      .catch((loadError) => {
+        if (loadError.name !== 'AbortError') {
+          setClientsError(loadError.message || 'Unable to load meetings. Please try again.')
+        }
+      })
+
     return () => controller.abort()
   }, [reloadTick])
 
@@ -406,7 +453,7 @@ function TasksPage() {
   }, [])
 
   const handleCreateTask = useCallback(
-    async ({ title, dueDate, priority, clientId }) => {
+    async ({ title, dueDate, priority, clientId, meetingId }) => {
       setIsCreatingTask(true)
       setCreateError('')
 
@@ -417,6 +464,7 @@ function TasksPage() {
           priority: priority || 'medium',
           due_at: dueDate ? dateInputToAwareIso(dueDate) : null,
           client_id: clientId || null,
+          meeting_id: meetingId || null,
           task_status: 'todo',
         })
         const matchedClient = clientId ? clients.find((c) => c.id === clientId) : null
@@ -444,6 +492,7 @@ function TasksPage() {
   return (
     <TasksList
       clients={clients}
+      meetings={meetings}
       tasks={tasks}
       isLoading={isLoading}
       isClientsLoading={isClientsLoading}

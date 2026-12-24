@@ -147,6 +147,7 @@ class MeetingListItem:
     meeting: Meeting
     client_display_name: str | None = None
     client_onboarding_stage: OnboardingStage | None = None
+    linked_tasks: tuple[Task, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

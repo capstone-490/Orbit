@@ -9,6 +9,7 @@ import {
   getGoogleConnectionStatus,
   listMeetings,
 } from '../api/meetings'
+import MeetingTasks from '../components/MeetingTasks'
 import OpenPresentationButton from '../components/OpenPresentationButton'
 import { MEETING_MODES } from '../constants/enums'
 import { SESSION_TYPES } from '../constants/sessionTypes'
@@ -100,6 +101,7 @@ function mapMeetingToAppointment(meeting) {
     minutes,
     meetUrl: meeting.meeting_url,
     completionStatus: meeting.completion_status,
+    linkedTasks: meeting.linked_tasks ?? [],
   }
 }
 
@@ -939,6 +941,7 @@ export default function Calendar() {
                     clientId={appointment.clientId}
                     meetingType={appointment.category}
                   />
+                  <MeetingTasks tasks={appointment.linkedTasks} />
                 </div>
               )
             })}
