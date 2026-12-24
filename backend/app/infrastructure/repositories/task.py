@@ -208,7 +208,6 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
                 advisor_membership_id=task.advisor_membership_id,
                 folder_id=task.folder_id,
                 client_id=task.client_id,
-                meeting_id=task.meeting_id,
                 assignee_membership_id=task.assignee_membership_id,
                 assignee_agent_id=task.assignee_agent_id,
                 assigned_at=task.assigned_at,
