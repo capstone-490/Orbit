@@ -1,6 +1,7 @@
 # 50% or more AI-generated code
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
@@ -81,7 +82,7 @@ class MeetingService:
                     client=client,
                     relation="can_view",
                 )
-            return await uow.meetings.list_for_advisor(
+            meetings = await uow.meetings.list_for_advisor(
                 principal.organization_id,
                 principal.subscription_id,
                 principal.membership_id,
@@ -92,6 +93,20 @@ class MeetingService:
                 limit=limit,
                 offset=offset,
             )
+            return [
+                replace(
+                    item,
+                    linked_tasks=tuple(
+                        await uow.tasks.list_for_meeting(
+                            principal.organization_id,
+                            principal.subscription_id,
+                            principal.membership_id,
+                            item.meeting.id,
+                        )
+                    ),
+                )
+                for item in meetings
+            ]
 
     async def get_meeting(
         self, principal: AuthPrincipal, *, meeting_id: UUID
@@ -338,6 +353,12 @@ class MeetingService:
             meeting.__post_init__()
             await uow.meetings.save(meeting)
             if completion_status == MeetingCompletionStatus.CANCELLED:
+                await uow.tasks.clear_meeting_link(
+                    principal.organization_id,
+                    principal.subscription_id,
+                    principal.membership_id,
+                    meeting.id,
+                )
                 await uow.bookings.cancel_by_internal_meeting(
                     organization_id=principal.organization_id,
                     subscription_id=principal.subscription_id,

@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
+import { listMeetings } from '../api/meetings'
 import { listTasks } from '../api/tasks'
 import ClientTasks from '../components/client_profile/ClientTasks'
 
@@ -11,6 +12,9 @@ vi.mock('../api/tasks', () => ({
   deleteTask: vi.fn(),
   listTasks: vi.fn(),
   updateTask: vi.fn(),
+}))
+vi.mock('../api/meetings', () => ({
+  listMeetings: vi.fn(),
 }))
 
 const clientId = 'c213c3d4-8c77-4cc1-8c7c-8d85c8c0f1df'
@@ -50,6 +54,7 @@ const tasks = [
 beforeEach(() => {
   vi.clearAllMocks()
   listTasks.mockResolvedValue(tasks)
+  listMeetings.mockResolvedValue([])
 })
 
 afterEach(() => {

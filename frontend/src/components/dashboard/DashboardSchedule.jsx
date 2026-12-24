@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { FiCalendar } from 'react-icons/fi'
 import OpenPresentationButton from '../OpenPresentationButton'
 import '../../styles/DashboardSchedule.css'
+import MeetingTasks from '../MeetingTasks'
 import BriefingNotesModal from './BriefingNotesModal'
 import RescheduleMeetingModal from './RescheduleMeetingModal'
 
@@ -105,6 +106,7 @@ function DashboardSchedule({ scheduleData, onMeetingRescheduled }) {
               {item.locationOrPlatform && (
                 <div className="item-location">{item.locationOrPlatform}</div>
               )}
+              <MeetingTasks tasks={item.linkedTasks} />
             </span>
 
             <div className="schedule-actions">
