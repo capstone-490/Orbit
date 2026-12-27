@@ -27,6 +27,12 @@ services:
     networks:
       - backend_net
     logging: *default-logging
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
 
   migration:
     image: ghcr.io/capstone-490/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
