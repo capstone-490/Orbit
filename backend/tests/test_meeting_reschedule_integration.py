@@ -1,3 +1,5 @@
+# Below 50% AI-generated
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Barrier
@@ -53,8 +55,9 @@ def meeting_records():
             cur.execute(
                 """
                     INSERT INTO t_meetings
-                        (advisor_id, client_id, meeting_date, duration_minutes)
-                    VALUES (%s, %s, %s, %s)
+                        (advisor_id, client_id, meeting_date, duration_minutes,
+                         google_event_id, reschedule_token_hash)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                     RETURNING id
                     """,
                 (
@@ -62,6 +65,8 @@ def meeting_records():
                     client_id,
                     datetime(2030, 5, 30, 10, tzinfo=UTC),
                     30,
+                    f"event-{unique}",
+                    hashlib.sha256(f"token-{unique}".encode()).hexdigest(),
                 ),
             )
             meeting_id = cur.fetchone()[0]
@@ -70,6 +75,10 @@ def meeting_records():
             "advisor_id": advisor_id,
             "client_id": client_id,
             "meeting_id": meeting_id,
+            "google_event_id": f"event-{unique}",
+            "reschedule_token_hash": hashlib.sha256(
+                f"token-{unique}".encode()
+            ).hexdigest(),
         }
 
     finally:
@@ -115,17 +124,56 @@ def test_reschedule_updates_real_database(meeting_records):
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
-                SELECT meeting_date, client_id, advisor_id
+                SELECT meeting_date, client_id, advisor_id, google_event_id,
+                       reschedule_token_hash
                 FROM t_meetings
                 WHERE id = %s
                 """,
             (meeting_id,),
         )
-        stored_date, stored_client_id, stored_advisor_id = cur.fetchone()
+        (
+            stored_date,
+            stored_client_id,
+            stored_advisor_id,
+            stored_event_id,
+            stored_token_hash,
+        ) = cur.fetchone()
 
     assert stored_date == datetime(2030, 6, 1, 10, tzinfo=UTC)
     assert stored_client_id == meeting_records["client_id"]
     assert stored_advisor_id == advisor_id
+    assert stored_event_id == meeting_records["google_event_id"]
+    assert stored_token_hash == meeting_records["reschedule_token_hash"]
+
+
+def test_google_failure_keeps_database_meeting_date(meeting_records, monkeypatch):
+    original_date = datetime(2030, 5, 30, 10, tzinfo=UTC)
+
+    def fail_google_update(*_args):
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=502, detail="Calendar update failed")
+
+    monkeypatch.setattr(
+        "app.api.v1.routers.meetings.update_calendar_event_time", fail_google_update
+    )
+    advisor_id = meeting_records["advisor_id"]
+    with TestClient(
+        app,
+        headers={"Authorization": f"Bearer {create_access_token(advisor_id)}"},
+    ) as client:
+        response = client.patch(
+            f"/api/v1/meetings/{meeting_records['meeting_id']}/reschedule",
+            json={"new_start": "2030-06-01T10:00:00+00:00"},
+        )
+
+    assert response.status_code == 502
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT meeting_date FROM t_meetings WHERE id = %s",
+            (meeting_records["meeting_id"],),
+        )
+        assert cur.fetchone()[0] == original_date
 
 
 def test_reschedule_rejects_conflicting_meeting(meeting_records):

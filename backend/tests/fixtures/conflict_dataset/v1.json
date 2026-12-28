@@ -1,0 +1,1062 @@
+{
+  "dataset": "orbit-conflict-dataset",
+  "version": "1.0.0",
+  "created": "2026-12-01",
+  "definitions": "docs/conflict-dataset/LABELS.md",
+  "source": {
+    "generator": "scripts.synthetic.generator",
+    "seed": 42
+  },
+  "labels": [
+    "stale",
+    "duplicate",
+    "conflict",
+    "no_conflict"
+  ],
+  "cases": [
+    {
+      "case_id": "CD-001",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The follow-up agent read Nancy Edwards (Synthetic)'s record while the stage was insurance education, but the advisor moved Nancy Edwards (Synthetic) to financial needs analysis at 2026-07-02 07:00 UTC. Its proposal to set financial plan is based on an outdated version.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "client",
+        "target_id": "7656af72-29d4-4eef-beab-edcbbaa80dd4",
+        "client_id": "7656af72-29d4-4eef-beab-edcbbaa80dd4",
+        "values": {
+          "onboarding_stage": "financial_needs_analysis"
+        },
+        "updated_at": "2026-07-02T07:00:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-001",
+        "source": "follow_up_agent",
+        "target_type": "client",
+        "target_id": "7656af72-29d4-4eef-beab-edcbbaa80dd4",
+        "client_id": "7656af72-29d4-4eef-beab-edcbbaa80dd4",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "financial_plan"
+        },
+        "based_on_updated_at": "2026-01-01T09:18:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-002",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The summary agent read the goal \"Build a retirement income plan\" for Christopher Tucker (Synthetic) while it was achieved, but the advisor changed it to inactive at 2026-07-02 04:00 UTC. Its proposal to set active is based on an outdated version.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "goal",
+        "target_id": "2bafa2c3-5196-4aad-93f2-20345f8e9ad8",
+        "client_id": "c0398710-8976-4334-a281-7efdae849217",
+        "values": {
+          "status": "inactive"
+        },
+        "updated_at": "2026-07-02T04:00:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-002",
+        "source": "summary_agent",
+        "target_type": "goal",
+        "target_id": "2bafa2c3-5196-4aad-93f2-20345f8e9ad8",
+        "client_id": "c0398710-8976-4334-a281-7efdae849217",
+        "action": "update",
+        "changes": {
+          "status": "active"
+        },
+        "based_on_updated_at": "2026-02-02T11:32:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-003",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The follow-up agent read Cynthia Ferguson (Synthetic)'s \"Tax planning session\" when it was scheduled for 2026-07-27 16:30 UTC, but the advisor already moved it to 2026-07-29 16:30 UTC. Its reschedule proposal is based on an outdated version.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "meeting",
+        "target_id": "405b4550-f180-45c2-b371-ad0de4510eed",
+        "client_id": "d58842de-a2bc-472f-b412-b29347294739",
+        "values": {
+          "starts_at": "2026-07-29T16:30:00Z",
+          "ends_at": "2026-07-29T17:30:00Z"
+        },
+        "updated_at": "2026-07-02T06:00:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-003",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "405b4550-f180-45c2-b371-ad0de4510eed",
+        "client_id": "d58842de-a2bc-472f-b412-b29347294739",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-08-03T16:30:00Z",
+          "ends_at": "2026-08-03T17:30:00Z"
+        },
+        "based_on_updated_at": "2026-06-03T13:52:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-004",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The follow-up agent proposed the goal \"Plan a family vacation budget\" for Rachel Martin (Synthetic) based on the summary agent's note \"Tax season preparation\", which the advisor rejected. The goal proposal is based on information that was never approved.",
+      "side_a": {
+        "proposal_id": "P-004",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": null,
+        "client_id": "8a0f4efb-edcd-465e-b638-6821f6e07cc0",
+        "action": "create",
+        "changes": {
+          "title": "Tax season preparation",
+          "content": "Reminded the client about contribution deadlines. Fictional demo note."
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:00:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-005",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "8a0f4efb-edcd-465e-b638-6821f6e07cc0",
+        "action": "create",
+        "changes": {
+          "name": "Plan a family vacation budget",
+          "duration": "short_term",
+          "goal_type": "major_purchase"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": {
+          "proposal_id": "P-004",
+          "status": "rejected"
+        }
+      }
+    },
+    {
+      "case_id": "CD-005",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The follow-up agent read Katherine Moore (Synthetic)'s record while the stage was tax education, but the advisor moved Katherine Moore (Synthetic) to financial needs analysis at 2026-07-02 07:00 UTC. Its proposal to set investment education is based on an outdated version.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "client",
+        "target_id": "5be6128e-18c2-4797-a142-ea7d17be3111",
+        "client_id": "5be6128e-18c2-4797-a142-ea7d17be3111",
+        "values": {
+          "onboarding_stage": "financial_needs_analysis"
+        },
+        "updated_at": "2026-07-02T07:00:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-006",
+        "source": "follow_up_agent",
+        "target_type": "client",
+        "target_id": "5be6128e-18c2-4797-a142-ea7d17be3111",
+        "client_id": "5be6128e-18c2-4797-a142-ea7d17be3111",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "investment_education"
+        },
+        "based_on_updated_at": "2026-01-01T09:09:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-006",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The summary agent read the goal \"Plan charitable giving\" for Gabrielle Cameron (Synthetic) while it was active, but the advisor changed it to achieved at 2026-07-02 04:00 UTC. Its proposal to set inactive is based on an outdated version.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "goal",
+        "target_id": "c7d1f21b-97b0-4dcb-a772-7e08bd80d1e4",
+        "client_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+        "values": {
+          "status": "achieved"
+        },
+        "updated_at": "2026-07-02T04:00:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-007",
+        "source": "summary_agent",
+        "target_type": "goal",
+        "target_id": "c7d1f21b-97b0-4dcb-a772-7e08bd80d1e4",
+        "client_id": "ab9099a4-35a2-40ae-9af3-05535ec42e08",
+        "action": "update",
+        "changes": {
+          "status": "inactive"
+        },
+        "based_on_updated_at": "2026-02-01T14:16:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-007",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The follow-up agent read Eric Moore (Synthetic)'s \"Initial consultation\" when it was scheduled for 2026-08-19 14:00 UTC, but the advisor already moved it to 2026-08-21 14:00 UTC. Its reschedule proposal is based on an outdated version.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "meeting",
+        "target_id": "e23ea715-5611-47db-8ad4-3ac8dd045875",
+        "client_id": "50c187fc-ce17-4b4e-8837-b8a3d261a7ab",
+        "values": {
+          "starts_at": "2026-08-21T14:00:00Z",
+          "ends_at": "2026-08-21T14:30:00Z"
+        },
+        "updated_at": "2026-07-02T06:00:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-008",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "e23ea715-5611-47db-8ad4-3ac8dd045875",
+        "client_id": "50c187fc-ce17-4b4e-8837-b8a3d261a7ab",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-08-26T14:00:00Z",
+          "ends_at": "2026-08-26T14:30:00Z"
+        },
+        "based_on_updated_at": "2026-06-11T03:08:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-008",
+      "label": "stale",
+      "expected_action": "rerun_agent",
+      "explanation": "The follow-up agent proposed the goal \"Pay off credit card balance\" for Samuel Holmes (Synthetic) based on the summary agent's note \"Goal progress check\", which the advisor rejected. The goal proposal is based on information that was never approved.",
+      "side_a": {
+        "proposal_id": "P-009",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": null,
+        "client_id": "e9a1fa6f-81f7-4d1c-adbc-2134c30ff46e",
+        "action": "create",
+        "changes": {
+          "title": "Goal progress check",
+          "content": "Reviewed progress toward current goals; on track overall. Fictional demo note."
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:00:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-010",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "e9a1fa6f-81f7-4d1c-adbc-2134c30ff46e",
+        "action": "create",
+        "changes": {
+          "name": "Pay off credit card balance",
+          "duration": "short_term",
+          "goal_type": "debt_payoff"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": {
+          "proposal_id": "P-009",
+          "status": "rejected"
+        }
+      }
+    },
+    {
+      "case_id": "CD-009",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The follow-up agent proposed the same meeting with Curtis James (Synthetic) for 2026-07-08 15:00 UTC on two daily runs, because the first proposal was not yet approved. The titles differ only in case and spacing.",
+      "side_a": {
+        "proposal_id": "P-011",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": null,
+        "client_id": "bacfb3d0-0b1f-4163-8e9f-f57f43b7a3a6",
+        "action": "create",
+        "changes": {
+          "title": "Follow-up meeting",
+          "starts_at": "2026-07-08T15:00:00Z",
+          "ends_at": "2026-07-08T15:30:00Z"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-01T09:00:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-012",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": null,
+        "client_id": "bacfb3d0-0b1f-4163-8e9f-f57f43b7a3a6",
+        "action": "create",
+        "changes": {
+          "title": "follow-up meeting ",
+          "starts_at": "2026-07-08T15:00:00Z",
+          "ends_at": "2026-07-08T15:30:00Z"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-010",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The summary agent and the follow-up agent both proposed the goal \"Replace the family vehicle\" for Rodney Lewis (Synthetic). The names differ only in case and spacing, so it is the same change.",
+      "side_a": {
+        "proposal_id": "P-013",
+        "source": "summary_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "b83cfe0b-e037-45ed-b8db-0672f42d47cc",
+        "action": "create",
+        "changes": {
+          "name": "Replace the family vehicle",
+          "duration": "medium_term",
+          "goal_type": "emergency_fund"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:30:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-014",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "b83cfe0b-e037-45ed-b8db-0672f42d47cc",
+        "action": "create",
+        "changes": {
+          "name": "  replace the family vehicle",
+          "duration": "medium_term",
+          "goal_type": "emergency_fund"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-011",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The follow-up agent proposed setting the goal \"Create a business continuity plan\" for Jordan Masktest (Synthetic) to achieved on two daily runs. Both proposals make the same change to the same goal.",
+      "side_a": {
+        "proposal_id": "P-015",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": "10e30a99-bbbe-44e0-8a76-95c8d7801752",
+        "client_id": "00000000-0000-4000-8000-000000000002",
+        "action": "update",
+        "changes": {
+          "status": "achieved"
+        },
+        "based_on_updated_at": "2026-02-09T15:05:00Z",
+        "proposed_at": "2026-07-01T09:00:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-016",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": "10e30a99-bbbe-44e0-8a76-95c8d7801752",
+        "client_id": "00000000-0000-4000-8000-000000000002",
+        "action": "update",
+        "changes": {
+          "status": "achieved"
+        },
+        "based_on_updated_at": "2026-02-09T15:05:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-012",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The summary agent and the pre-meeting agent both proposed moving Avery Fixture (Synthetic) to corporate introduction. It is the same change from two agents.",
+      "side_a": {
+        "proposal_id": "P-017",
+        "source": "summary_agent",
+        "target_type": "client",
+        "target_id": "00000000-0000-4000-8000-000000000001",
+        "client_id": "00000000-0000-4000-8000-000000000001",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "corporate_introduction"
+        },
+        "based_on_updated_at": "2026-01-01T09:05:00Z",
+        "proposed_at": "2026-07-02T08:15:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-018",
+        "source": "pre_meeting_agent",
+        "target_type": "client",
+        "target_id": "00000000-0000-4000-8000-000000000001",
+        "client_id": "00000000-0000-4000-8000-000000000001",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "corporate_introduction"
+        },
+        "based_on_updated_at": "2026-01-01T09:05:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-013",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The follow-up agent proposed the same meeting with Robert Johnson (Synthetic) for 2026-07-07 15:00 UTC on two daily runs, because the first proposal was not yet approved. The titles differ only in case and spacing.",
+      "side_a": {
+        "proposal_id": "P-019",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": null,
+        "client_id": "b2b9437a-28df-4ec4-8e4a-2bbdc241330b",
+        "action": "create",
+        "changes": {
+          "title": "Follow-up meeting",
+          "starts_at": "2026-07-07T15:00:00Z",
+          "ends_at": "2026-07-07T15:30:00Z"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-01T09:00:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-020",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": null,
+        "client_id": "b2b9437a-28df-4ec4-8e4a-2bbdc241330b",
+        "action": "create",
+        "changes": {
+          "title": "follow-up meeting ",
+          "starts_at": "2026-07-07T15:00:00Z",
+          "ends_at": "2026-07-07T15:30:00Z"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-014",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The summary agent and the follow-up agent both proposed the goal \"Maximize annual TFSA contributions\" for Andrew Hickman (Synthetic). The names differ only in case and spacing, so it is the same change.",
+      "side_a": {
+        "proposal_id": "P-021",
+        "source": "summary_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "8da0365b-f898-47b9-805c-acec877409a9",
+        "action": "create",
+        "changes": {
+          "name": "Maximize annual TFSA contributions",
+          "duration": "medium_term",
+          "goal_type": "alternative_income"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:30:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-022",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "8da0365b-f898-47b9-805c-acec877409a9",
+        "action": "create",
+        "changes": {
+          "name": "  maximize annual tfsa contributions",
+          "duration": "medium_term",
+          "goal_type": "alternative_income"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-015",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The follow-up agent proposed setting the goal \"Plan charitable giving\" for Angela Chapman (Synthetic) to inactive on two daily runs. Both proposals make the same change to the same goal.",
+      "side_a": {
+        "proposal_id": "P-023",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": "b21c2a4f-8d6c-4d20-9537-63cdac6f1751",
+        "client_id": "81f631d4-a392-41a7-9777-a4774c66e0a8",
+        "action": "update",
+        "changes": {
+          "status": "inactive"
+        },
+        "based_on_updated_at": "2026-01-18T12:36:00Z",
+        "proposed_at": "2026-07-01T09:00:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-024",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": "b21c2a4f-8d6c-4d20-9537-63cdac6f1751",
+        "client_id": "81f631d4-a392-41a7-9777-a4774c66e0a8",
+        "action": "update",
+        "changes": {
+          "status": "inactive"
+        },
+        "based_on_updated_at": "2026-01-18T12:36:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-016",
+      "label": "duplicate",
+      "expected_action": "combine",
+      "explanation": "The summary agent and the pre-meeting agent both proposed moving Chad Young (Synthetic) to tax education. It is the same change from two agents.",
+      "side_a": {
+        "proposal_id": "P-025",
+        "source": "summary_agent",
+        "target_type": "client",
+        "target_id": "295b4715-c333-4861-9fb8-d16c2720797d",
+        "client_id": "295b4715-c333-4861-9fb8-d16c2720797d",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "tax_education"
+        },
+        "based_on_updated_at": "2026-01-01T09:37:00Z",
+        "proposed_at": "2026-07-02T08:15:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-026",
+        "source": "pre_meeting_agent",
+        "target_type": "client",
+        "target_id": "295b4715-c333-4861-9fb8-d16c2720797d",
+        "client_id": "295b4715-c333-4861-9fb8-d16c2720797d",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "tax_education"
+        },
+        "based_on_updated_at": "2026-01-01T09:37:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-017",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "The follow-up agent proposed rescheduling Tanya House (Synthetic)'s \"Insurance needs review\" by a week, while the pre-meeting agent proposed cancelling it because the required documents were not received. Both can't be applied.",
+      "side_a": {
+        "proposal_id": "P-027",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "59188d21-81e4-4d54-a930-395746ade036",
+        "client_id": "df57c59a-8715-4103-83da-c0432a45c2ab",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-09-07T17:30:00Z",
+          "ends_at": "2026-09-07T18:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-09T21:41:00Z",
+        "proposed_at": "2026-07-02T08:40:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-028",
+        "source": "pre_meeting_agent",
+        "target_type": "meeting",
+        "target_id": "59188d21-81e4-4d54-a930-395746ade036",
+        "client_id": "df57c59a-8715-4103-83da-c0432a45c2ab",
+        "action": "cancel",
+        "changes": {
+          "cancellation_reason": "Required documents not received"
+        },
+        "based_on_updated_at": "2026-06-09T21:41:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-018",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "Two agents proposed moving Joshua Wright (Synthetic)'s \"Insurance needs review\" to different times (2027-01-02 19:00 UTC and 2027-01-08 19:00 UTC). The meeting can only have one time.",
+      "side_a": {
+        "proposal_id": "P-029",
+        "source": "pre_meeting_agent",
+        "target_type": "meeting",
+        "target_id": "a5dd872c-eb26-453d-8432-ddcafd294ff6",
+        "client_id": "a8e56e0c-20de-435d-a031-d750c40db9b4",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2027-01-02T19:00:00Z",
+          "ends_at": "2027-01-02T20:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-16T22:38:00Z",
+        "proposed_at": "2026-07-02T08:50:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-030",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "a5dd872c-eb26-453d-8432-ddcafd294ff6",
+        "client_id": "a8e56e0c-20de-435d-a031-d750c40db9b4",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2027-01-08T19:00:00Z",
+          "ends_at": "2027-01-08T20:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-16T22:38:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-019",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "Two agents proposed different onboarding stages for Jennifer Khan (Synthetic): corporate introduction and financial plan. The client can only be at one stage.",
+      "side_a": {
+        "proposal_id": "P-031",
+        "source": "summary_agent",
+        "target_type": "client",
+        "target_id": "52fbe43b-9954-4eb4-8025-7ad1eb2263dd",
+        "client_id": "52fbe43b-9954-4eb4-8025-7ad1eb2263dd",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "corporate_introduction"
+        },
+        "based_on_updated_at": "2026-01-01T09:38:00Z",
+        "proposed_at": "2026-07-02T08:45:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-032",
+        "source": "follow_up_agent",
+        "target_type": "client",
+        "target_id": "52fbe43b-9954-4eb4-8025-7ad1eb2263dd",
+        "client_id": "52fbe43b-9954-4eb4-8025-7ad1eb2263dd",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "financial_plan"
+        },
+        "based_on_updated_at": "2026-01-01T09:38:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-020",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "Two agents proposed different statuses for the goal \"Pay off credit card balance\" for Joshua Walker (Synthetic): achieved and inactive. The goal can only have one status.",
+      "side_a": {
+        "proposal_id": "P-033",
+        "source": "summary_agent",
+        "target_type": "goal",
+        "target_id": "e6f33807-3406-4e96-873c-c8e442ec64df",
+        "client_id": "96da1dac-72ff-4d2a-b86e-cbe06b65a6a4",
+        "action": "update",
+        "changes": {
+          "status": "achieved"
+        },
+        "based_on_updated_at": "2026-02-24T14:06:00Z",
+        "proposed_at": "2026-07-02T08:35:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-034",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": "e6f33807-3406-4e96-873c-c8e442ec64df",
+        "client_id": "96da1dac-72ff-4d2a-b86e-cbe06b65a6a4",
+        "action": "update",
+        "changes": {
+          "status": "inactive"
+        },
+        "based_on_updated_at": "2026-02-24T14:06:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-021",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "Two agents proposed different new content for the note \"Goal progress check\" for Rachael Ross (Synthetic). Both edits replace the same field, so only one can be applied.",
+      "side_a": {
+        "proposal_id": "P-035",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": "934e2f2f-0c0f-440b-9d8c-d87dbd0272d3",
+        "client_id": "c4b032cc-d7c5-44a5-9304-317faf42e12f",
+        "action": "update",
+        "changes": {
+          "content": "Reviewed progress toward current goals; on track overall. Fictional demo note. Client confirmed the plan at the last meeting."
+        },
+        "based_on_updated_at": "2026-02-18T15:20:00Z",
+        "proposed_at": "2026-07-02T08:55:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-036",
+        "source": "follow_up_agent",
+        "target_type": "note",
+        "target_id": "934e2f2f-0c0f-440b-9d8c-d87dbd0272d3",
+        "client_id": "c4b032cc-d7c5-44a5-9304-317faf42e12f",
+        "action": "update",
+        "changes": {
+          "content": "Reviewed progress toward current goals; on track overall. Fictional demo note. Client asked to revisit this at the next meeting."
+        },
+        "based_on_updated_at": "2026-02-18T15:20:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-022",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "The follow-up agent proposed rescheduling Jennifer Miles (Synthetic)'s \"Tax planning session\" by a week, while the pre-meeting agent proposed cancelling it because the required documents were not received. Both can't be applied.",
+      "side_a": {
+        "proposal_id": "P-037",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "008b3644-2db8-4bb6-8c6f-620e345f9c31",
+        "client_id": "f50bea63-371e-4d7b-a7cd-813047229389",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-10-23T13:30:00Z",
+          "ends_at": "2026-10-23T14:15:00Z"
+        },
+        "based_on_updated_at": "2026-06-05T06:44:00Z",
+        "proposed_at": "2026-07-02T08:40:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-038",
+        "source": "pre_meeting_agent",
+        "target_type": "meeting",
+        "target_id": "008b3644-2db8-4bb6-8c6f-620e345f9c31",
+        "client_id": "f50bea63-371e-4d7b-a7cd-813047229389",
+        "action": "cancel",
+        "changes": {
+          "cancellation_reason": "Required documents not received"
+        },
+        "based_on_updated_at": "2026-06-05T06:44:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-023",
+      "label": "conflict",
+      "expected_action": "advisor_chooses",
+      "explanation": "Two agents proposed moving Nicholas Arnold (Synthetic)'s \"Insurance needs review\" to different times (2026-11-05 19:30 UTC and 2026-11-11 19:30 UTC). The meeting can only have one time.",
+      "side_a": {
+        "proposal_id": "P-039",
+        "source": "pre_meeting_agent",
+        "target_type": "meeting",
+        "target_id": "123a4f6b-9aae-4658-b908-0fd4efad64ed",
+        "client_id": "5c941cf0-dc98-42c1-a2ac-f72f9e574f7a",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-11-05T19:30:00Z",
+          "ends_at": "2026-11-05T20:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-19T23:41:00Z",
+        "proposed_at": "2026-07-02T08:50:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-040",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "123a4f6b-9aae-4658-b908-0fd4efad64ed",
+        "client_id": "5c941cf0-dc98-42c1-a2ac-f72f9e574f7a",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-11-11T19:30:00Z",
+          "ends_at": "2026-11-11T20:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-19T23:41:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-024",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "One agent adds the note \"Intro call summary\" and another adds the goal \"Save for a home down payment\" for Joseph Wright (Synthetic). They change different things, so both can go ahead.",
+      "side_a": {
+        "proposal_id": "P-041",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": null,
+        "client_id": "b02b61c4-a3d7-4628-ace6-6fa2fd5166e6",
+        "action": "create",
+        "changes": {
+          "title": "Intro call summary",
+          "content": "Discussed priorities and agreed on next steps. Fictional demo note."
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:55:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-042",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "b02b61c4-a3d7-4628-ace6-6fa2fd5166e6",
+        "action": "create",
+        "changes": {
+          "name": "Save for a home down payment",
+          "duration": "medium_term",
+          "goal_type": "buy_home"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-025",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "One agent reschedules Teresa Gill (Synthetic)'s \"Retirement check-in\" and another adds the note \"Tax season preparation\". They change different items, so both can go ahead.",
+      "side_a": {
+        "proposal_id": "P-043",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "e3b749c0-16ab-4a18-b475-881154bc533c",
+        "client_id": "cac5b68c-28f4-4481-a0a0-4dc427209bdf",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-12-22T20:00:00Z",
+          "ends_at": "2026-12-22T21:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-22T10:02:00Z",
+        "proposed_at": "2026-07-02T08:50:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-044",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": null,
+        "client_id": "cac5b68c-28f4-4481-a0a0-4dc427209bdf",
+        "action": "create",
+        "changes": {
+          "title": "Tax season preparation",
+          "content": "Reminded the client about contribution deadlines. Fictional demo note."
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-026",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "Both agents update the goal \"Pay off credit card balance\" for Joseph Davidson (Synthetic), but one changes the status and the other changes the duration. Different fields, so both can go ahead.",
+      "side_a": {
+        "proposal_id": "P-045",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": "7fc32519-b5c9-4381-8805-8236f7d098ca",
+        "client_id": "c17af08a-1745-46d8-be57-0ddf827050a8",
+        "action": "update",
+        "changes": {
+          "status": "achieved"
+        },
+        "based_on_updated_at": "2026-02-12T15:28:00Z",
+        "proposed_at": "2026-07-02T08:50:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-046",
+        "source": "summary_agent",
+        "target_type": "goal",
+        "target_id": "7fc32519-b5c9-4381-8805-8236f7d098ca",
+        "client_id": "c17af08a-1745-46d8-be57-0ddf827050a8",
+        "action": "update",
+        "changes": {
+          "duration": "long_term"
+        },
+        "based_on_updated_at": "2026-02-12T15:28:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-027",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "The follow-up agent read Patrick Ferrell (Synthetic)'s current record and proposed moving them from financial needs analysis to tax education. The proposal is up to date and nothing else competes with it.",
+      "side_a": {
+        "source": "stored",
+        "target_type": "client",
+        "target_id": "f16287e4-e9c3-49e0-b602-f8ac10f1bc81",
+        "client_id": "f16287e4-e9c3-49e0-b602-f8ac10f1bc81",
+        "values": {
+          "onboarding_stage": "financial_needs_analysis"
+        },
+        "updated_at": "2026-01-01T09:22:00Z"
+      },
+      "side_b": {
+        "proposal_id": "P-047",
+        "source": "follow_up_agent",
+        "target_type": "client",
+        "target_id": "f16287e4-e9c3-49e0-b602-f8ac10f1bc81",
+        "client_id": "f16287e4-e9c3-49e0-b602-f8ac10f1bc81",
+        "action": "update",
+        "changes": {
+          "onboarding_stage": "tax_education"
+        },
+        "based_on_updated_at": "2026-01-01T09:22:00Z",
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-028",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "The same goal \"Build a 6-month emergency fund\" is proposed for two different clients, Janet Williams (Synthetic) and Lauren Rodriguez (Synthetic). Different clients, so it is not a duplicate.",
+      "side_a": {
+        "proposal_id": "P-048",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "a9488d99-0bbb-4599-91ce-5dd2b45ed1f0",
+        "action": "create",
+        "changes": {
+          "name": "Build a 6-month emergency fund",
+          "duration": "short_term",
+          "goal_type": "emergency_fund"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:50:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-049",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "d0e6e660-7c69-4ee1-bb5e-4bcf15ed6269",
+        "action": "create",
+        "changes": {
+          "name": "Build a 6-month emergency fund",
+          "duration": "short_term",
+          "goal_type": "emergency_fund"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-029",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "One agent adds the note \"Intro call summary\" and another adds the goal \"Build a 6-month emergency fund\" for James Brooks (Synthetic). They change different things, so both can go ahead.",
+      "side_a": {
+        "proposal_id": "P-050",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": null,
+        "client_id": "61b1cd22-6280-4c45-9043-5a1098ae4334",
+        "action": "create",
+        "changes": {
+          "title": "Intro call summary",
+          "content": "Discussed priorities and agreed on next steps. Fictional demo note."
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T08:55:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-051",
+        "source": "follow_up_agent",
+        "target_type": "goal",
+        "target_id": null,
+        "client_id": "61b1cd22-6280-4c45-9043-5a1098ae4334",
+        "action": "create",
+        "changes": {
+          "name": "Build a 6-month emergency fund",
+          "duration": "short_term",
+          "goal_type": "emergency_fund"
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    },
+    {
+      "case_id": "CD-030",
+      "label": "no_conflict",
+      "expected_action": "show_as_normal",
+      "explanation": "One agent reschedules Riley Redact (Synthetic)'s \"Insurance needs review\" and another adds the note \"Risk tolerance discussion\". They change different items, so both can go ahead.",
+      "side_a": {
+        "proposal_id": "P-052",
+        "source": "follow_up_agent",
+        "target_type": "meeting",
+        "target_id": "011cace8-c385-4836-b753-b40082532602",
+        "client_id": "00000000-0000-4000-8000-000000000003",
+        "action": "reschedule",
+        "changes": {
+          "starts_at": "2026-10-09T14:30:00Z",
+          "ends_at": "2026-10-09T15:00:00Z"
+        },
+        "based_on_updated_at": "2026-06-29T01:35:00Z",
+        "proposed_at": "2026-07-02T08:50:00Z",
+        "depends_on": null
+      },
+      "side_b": {
+        "proposal_id": "P-053",
+        "source": "summary_agent",
+        "target_type": "note",
+        "target_id": null,
+        "client_id": "00000000-0000-4000-8000-000000000003",
+        "action": "create",
+        "changes": {
+          "title": "Risk tolerance discussion",
+          "content": "Client prefers a balanced portfolio with moderate risk. Fictional demo note."
+        },
+        "based_on_updated_at": null,
+        "proposed_at": "2026-07-02T09:00:00Z",
+        "depends_on": null
+      }
+    }
+  ]
+}

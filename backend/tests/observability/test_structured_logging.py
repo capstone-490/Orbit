@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
-from app.api.v1.routers.debug import router as debug_router
+from app.debug.debug import router as debug_router
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.observability.logging_config import RedactingJsonFormatter, configure_logging
 
@@ -134,6 +134,19 @@ def test_request_log_has_path_status_and_request_id(client, logs):
     assert isinstance(access["duration_ms"], float)
     assert access["request_id"] == response.headers["x-request-id"]
     assert FAKE_EMAIL not in raw
+
+
+def test_manage_booking_token_is_redacted_from_request_logs(client, logs):
+    secret = "private-reschedule-token"
+    client.get(f"/api/v1/google-meet-integration/manage/{secret}/availability")
+    entries, _ = logs()
+
+    access = next(e for e in entries if e["message"] == "Request completed")
+    assert secret not in access["path"]
+    assert (
+        access["path"]
+        == "/api/v1/google-meet-integration/manage/[redacted]/availability"
+    )
 
 
 def test_handler_logs_inherit_request_id(client, logs):

@@ -1,5 +1,9 @@
+// 50% or more AI-generated code
 import { useCallback, useEffect, useState } from 'react'
-import '../styles/AdvisorDashboard.css'
+import { getMyAdvisorProfile } from '../api/advisors'
+import { listClients } from '../api/clients'
+import { listMeetings } from '../api/meetings'
+import { listTasks } from '../api/tasks'
 import DashboardAiCopilot from '../components/dashboard/DashboardAiCopilot'
 import DashboardHeader from '../components/dashboard/DashboardHeader'
 import DashboardPriorityActions from '../components/dashboard/DashboardPriorityActions'
@@ -7,108 +11,162 @@ import DashboardSchedule from '../components/dashboard/DashboardSchedule'
 import DashboardSummary from '../components/dashboard/DashboardSummary'
 import DashboardTasks from '../components/dashboard/DashboardTasks'
 import { usePriorityActions } from '../hooks/usePriorityActions'
-import { getAdvisorDashboard } from '../services/AdvisorDashboardApi'
-import { API_BASE_URL, getCurrentAdvisor } from '../services/AuthApi'
-import { getAdvisorMeetings } from '../services/MeetingApi'
+import '../styles/AdvisorDashboard.css'
 
-const mapMeetingsToSchedule = (meetings) =>
-  meetings.map((meeting) => ({
+function mapMeetingsToSchedule(meetings) {
+  return meetings.map((meeting) => ({
     id: meeting.id,
-    time: meeting.meeting_date,
+    title: meeting.title,
+    time: meeting.scheduled_at,
     duration: `${meeting.duration_minutes} min`,
-    clientName: meeting.client_name,
-    category: 'Consultation',
-    agenda: '',
+    durationMinutes: meeting.duration_minutes,
+    clientId: meeting.client_id,
+    clientName: meeting.client_display_name || meeting.title,
+    category: meeting.category || 'Consultation',
+    agenda: meeting.agenda || '',
     completionStatus: meeting.completion_status,
-    locationOrPlatform: null,
+    locationOrPlatform: meeting.location_or_platform,
+    meetUrl: meeting.meeting_url,
   }))
+}
+
+// helper functions for advisor's timezone
+function getLocalDateParts(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+
+  return Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+}
+
+function getUtcIsoForLocalMidnight(dateParts, timeZone) {
+  const targetUtc = Date.UTC(
+    Number(dateParts.year),
+    Number(dateParts.month) - 1,
+    Number(dateParts.day),
+  )
+
+  let timestamp = targetUtc
+
+  for (let i = 0; i < 4; i += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(timestamp))
+
+    const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+
+    const representedUtc = Date.UTC(
+      Number(values.year),
+      Number(values.month) - 1,
+      Number(values.day),
+      Number(values.hour),
+      Number(values.minute),
+      Number(values.second),
+    )
+
+    timestamp += targetUtc - representedUtc
+  }
+
+  return new Date(timestamp).toISOString()
+}
+
+function getDashboardMeetingRange(timeZone) {
+  const today = getLocalDateParts(new Date(), timeZone)
+
+  const endDate = new Date(
+    Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day) + 7),
+  )
+
+  const endDateParts = {
+    year: String(endDate.getUTCFullYear()),
+    month: String(endDate.getUTCMonth() + 1).padStart(2, '0'),
+    day: String(endDate.getUTCDate()).padStart(2, '0'),
+  }
+
+  return {
+    start_after: getUtcIsoForLocalMidnight(today, timeZone),
+    end_before: getUtcIsoForLocalMidnight(endDateParts, timeZone),
+  }
+}
 
 function AdvisorDashboard() {
-  const [dashboardData, setDashboardData] = useState(null)
-
   const [tasks, setTasks] = useState([])
   const [schedule, setSchedule] = useState([])
   const [clients, setClients] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [advisorTimezone, setAdvisorTimezone] = useState('America/Toronto')
+
   const priorityActions = usePriorityActions()
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
-    const fetchData = async () => {
-      try {
-        if (active) {
-          setLoading(true)
-          setError(null)
-        }
+    Promise.all([
+      listTasks({ task_type: 'general', limit: 200, signal: controller.signal }),
+      listClients({ limit: 200, signal: controller.signal }),
+      getMyAdvisorProfile({ signal: controller.signal }),
+    ])
+      .then(async ([tasksData, clientsData, profile]) => {
+        const timezone = profile.timezone || 'America/Toronto'
 
-        const advisor = await getCurrentAdvisor()
-        const advisorId = advisor.id
+        const meetingsData = await listMeetings({
+          ...getDashboardMeetingRange(timezone),
+          limit: 200,
+          signal: controller.signal,
+        })
 
-        const [tasksRes, meetingsData, clientsRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/advisors/${advisorId}/tasks`, {
-            credentials: 'include',
-          }),
-          getAdvisorMeetings(advisorId),
-          fetch(`${API_BASE_URL}/advisors/${advisorId}/clients`, {
-            credentials: 'include',
-          }),
-        ])
+        if (controller.signal.aborted) return
 
-        if (!tasksRes.ok || !clientsRes.ok) {
-          throw new Error('Failed to fetch dashboard data')
-        }
+        setTasks(tasksData)
+        setSchedule(mapMeetingsToSchedule(meetingsData))
+        setClients(clientsData)
+        setAdvisorTimezone(timezone)
+        setError(null)
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError' || controller.signal.aborted) return
+        setError(err.message || 'Failed to fetch dashboard data')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-        const tasksData = await tasksRes.json()
-        const clientsData = await clientsRes.json()
-
-        const mappedSchedule = mapMeetingsToSchedule(meetingsData)
-
-        if (active) {
-          setTasks(tasksData)
-          setSchedule(mappedSchedule)
-          setClients(clientsData)
-        }
-      } catch (err) {
-        if (active) setError(err.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    void fetchData()
-
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [])
 
-  const handleTaskUpdated = (updatedTask) => {
-    setTasks((currentTasks) =>
-      currentTasks.map((task) => (task.id === updatedTask.id ? { ...task, ...updatedTask } : task)),
+  const handleTaskUpdated = useCallback((updatedTask) => {
+    setTasks((current) =>
+      current.map((task) => (task.id === updatedTask.id ? { ...task, ...updatedTask } : task)),
     )
-  }
+  }, [])
+
+  const handleReloadTasks = useCallback(async () => {
+    const latest = await listTasks({ task_type: 'general', limit: 200 })
+    setTasks(latest)
+  }, [])
+
   const handleMeetingRescheduled = useCallback(async () => {
-    const advisor = await getCurrentAdvisor()
-    const meetingsData = await getAdvisorMeetings(advisor.id)
+    const meetingsData = await listMeetings({
+      ...getDashboardMeetingRange(advisorTimezone),
+      limit: 200,
+    })
 
     setSchedule(mapMeetingsToSchedule(meetingsData))
-  }, [])
+  }, [advisorTimezone])
 
-  useEffect(() => {
-    const loadDashboard = async () => {
-      const data = await getAdvisorDashboard()
-      setDashboardData(data)
-    }
-
-    loadDashboard().catch((error) => {
-      console.error('Failed to load dashboard:', error)
-    })
-  }, [])
-
-  if (loading || !dashboardData) {
-    return <p>Please wait</p>
+  if (loading) {
+    return <p role="status">Please wait</p>
   }
 
   if (error) {
@@ -118,12 +176,7 @@ function AdvisorDashboard() {
   return (
     <main className="advisor-dashboard">
       <DashboardHeader />
-      <DashboardSummary
-        dashboardSummaryData={dashboardData.dashboardSummaryData}
-        tasks={tasks}
-        schedule={schedule}
-        clients={clients}
-      />
+      <DashboardSummary tasks={tasks} schedule={schedule} clients={clients} />
 
       <div className="dashboard-overview">
         <div className="dashboard-card">
@@ -132,10 +185,16 @@ function AdvisorDashboard() {
             onMeetingRescheduled={handleMeetingRescheduled}
           />
         </div>
+
         <div className="dashboard-side-column">
           <div className="dashboard-card">
-            <DashboardTasks priorityTasks={tasks} onTaskUpdated={handleTaskUpdated} />
+            <DashboardTasks
+              priorityTasks={tasks}
+              onTaskUpdated={handleTaskUpdated}
+              onTasksReload={handleReloadTasks}
+            />
           </div>
+
           <div className="dashboard-card">
             <DashboardPriorityActions
               actions={priorityActions.actions}
@@ -146,6 +205,7 @@ function AdvisorDashboard() {
               onComplete={priorityActions.completeAction}
             />
           </div>
+
           <div className="dashboard-card">
             <DashboardAiCopilot
               actions={priorityActions.actions}

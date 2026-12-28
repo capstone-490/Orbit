@@ -1,0 +1,55 @@
+.open-presentation-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.open-presentation-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid #cbdaf6;
+  border-radius: 4px;
+  background: #fff;
+  color: #2454a6;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.open-presentation-button:hover {
+  background: #eff6ff;
+}
+
+.open-presentation-button:focus-visible {
+  outline: 2px solid #2454a6;
+  outline-offset: 2px;
+}
+
+.open-presentation-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.open-presentation-button.compact {
+  width: 18px;
+  min-height: 18px;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.open-presentation-button.compact svg {
+  width: 13px;
+  height: 13px;
+}
+
+.open-presentation-error {
+  color: #a02226;
+  font-size: 12px;
+}

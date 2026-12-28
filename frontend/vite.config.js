@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react'
 //import { defineConfig } from 'vite'
-import { configDefaults, defineConfig } from 'vitest/config'
+import { defineConfig } from 'vitest/config'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -11,6 +11,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     origin: 'http://127.0.0.1:5173',
+    watch: {
+      usePolling: true,
+      interval: 1000,
+    },
 
     proxy: {
       '/api': {
@@ -19,11 +23,5 @@ export default defineConfig({
         secure: false,
       },
     },
-  },
-
-  test: {
-    environment: 'jsdom',
-    setupFiles: './src/tests/setup.js',
-    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 })

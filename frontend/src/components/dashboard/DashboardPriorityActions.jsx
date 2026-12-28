@@ -1,8 +1,18 @@
 // Substantial AI assistance used; verified with frontend tests.
-import '../../styles/DashboardPriorityActions.css'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { TASK_PRIORITY_LABEL, TASK_STATUS_LABEL } from '../../constants/enums'
+import '../../styles/DashboardPriorityActions.css'
 import { getDueBadge } from '../../utils/dueBadge'
+
+const STATUS_PILL_SLUG = {
+  todo: 'pending',
+  in_progress: 'in-progress',
+  in_review: 'in-review',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  failed: 'cancelled',
+}
 
 // Urgent client follow-ups, shown in their own dashboard card so they are
 // kept separate from the advisor's tasks.
@@ -10,18 +20,18 @@ function DashboardPriorityActions({ actions, total, loading, error, onRetry, onC
   const [completingIds, setCompletingIds] = useState(() => new Set())
   const [completeError, setCompleteError] = useState('')
 
-  const handleComplete = async (followUpId) => {
-    setCompletingIds((current) => new Set(current).add(followUpId))
+  const handleComplete = async (taskId) => {
+    setCompletingIds((current) => new Set(current).add(taskId))
     setCompleteError('')
     try {
-      await onComplete(followUpId)
+      await onComplete(taskId)
     } catch (err) {
       console.error('Failed to complete follow-up:', err)
       setCompleteError('Could not update follow-up. Please try again.')
     } finally {
       setCompletingIds((current) => {
         const next = new Set(current)
-        next.delete(followUpId)
+        next.delete(taskId)
         return next
       })
     }
@@ -57,31 +67,30 @@ function DashboardPriorityActions({ actions, total, loading, error, onRetry, onC
       <ul className="urgent-followups-list">
         {actions.map((action) => {
           const badge = getDueBadge(action)
+          const priorityLabel = TASK_PRIORITY_LABEL[action.priority] ?? action.priority
+          const statusLabel = TASK_STATUS_LABEL[action.task_status] ?? action.task_status
+          const statusSlug = STATUS_PILL_SLUG[action.task_status] ?? action.task_status
 
           return (
-            <li key={action.follow_up_id} className={`urgent-followup-item tone-${badge.tone}`}>
+            <li key={action.task_id} className={`urgent-followup-item tone-${badge.tone}`}>
               <input
                 type="checkbox"
                 className="urgent-followup-checkbox"
-                aria-label={`Mark "${action.reason}" as completed`}
+                aria-label={`Mark "${action.title}" as completed`}
                 checked={false}
-                disabled={completingIds.has(action.follow_up_id)}
-                onChange={() => handleComplete(action.follow_up_id)}
+                disabled={completingIds.has(action.task_id)}
+                onChange={() => void handleComplete(action.task_id)}
               />
               <div className="urgent-followup-details">
-                <span className="urgent-followup-title">{action.reason}</span>
+                <span className="urgent-followup-title">{action.title}</span>
                 <span className="urgent-followup-meta">
                   {action.client_name} · {action.urgency_reason}
                 </span>
                 <div className="urgent-followup-pills">
                   <span className={`followup-pill priority-${action.priority?.toLowerCase()}`}>
-                    {action.priority}
+                    {priorityLabel}
                   </span>
-                  <span
-                    className={`followup-pill status-${action.status?.toLowerCase().replace(' ', '-')}`}
-                  >
-                    {action.status}
-                  </span>
+                  <span className={`followup-pill status-${statusSlug}`}>{statusLabel}</span>
                 </div>
               </div>
               <span className={`urgent-followup-badge tone-${badge.tone}`}>{badge.label}</span>

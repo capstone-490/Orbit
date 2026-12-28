@@ -1,3 +1,4 @@
+# Below 50% AI-generated
 name: orbit
 
 x-logging: &default-logging
@@ -7,18 +8,23 @@ x-logging: &default-logging
     max-file: "5"
     compress: "true"
 
+x-backend-build: &backend-build
+  context: ./backend
+  dockerfile: Dockerfile
+  target: runtime
+
 services:
   db:
     image: postgres:19.0-alpine3.24
     restart: unless-stopped
+    shm_size: 256m
+    stop_grace_period: 30s
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
@@ -29,10 +35,7 @@ services:
     logging: *default-logging
 
   migration:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: runtime
+    build: *backend-build
     command:
       - sh
       - -c
@@ -44,7 +47,7 @@ services:
       - .env
     environment:
       DB_HOST: db
-      DB_PORT: 5432
+      DB_PORT: "5432"
     depends_on:
       db:
         condition: service_healthy
@@ -54,17 +57,25 @@ services:
     logging: *default-logging
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: runtime
+    build: *backend-build
     env_file:
       - .env
     environment:
       DB_HOST: db
+      DB_PORT: "5432"
       ENVIRONMENT: production
       DEBUG: "false"
       ENABLE_DEBUG_ROUTES: "false"
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+# Lets the AI gateway reach Ollama on the host on Linux too (built in on Docker Desktop)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
@@ -83,13 +94,58 @@ services:
     stop_grace_period: 30s
     logging: *default-logging
 
+  financial-deletion-worker:
+    build: *backend-build
+    command: ["python", "-m", "scripts.financial_deletion_worker"]
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      ENVIRONMENT: production
+      DEBUG: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - backend_net
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  meeting-reminder-worker:
+    build: *backend-build
+    command: ["python", "-m", "scripts.meeting_reminder_worker"]
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      ENVIRONMENT: production
+      DEBUG: "false"
+      MEETING_REMINDER_INTERVAL_SECONDS: ${MEETING_REMINDER_INTERVAL_SECONDS:-60}
+    depends_on:
+      db:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - backend_net
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    logging: *default-logging
+
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       target: runtime
       args:
-        VITE_API_URL: /api/v1
+        VITE_API_URL: /api/v2
     ports:
       - "80:8080"
       - "443:8443"
@@ -109,4 +165,5 @@ networks:
     driver: bridge
 
 volumes:
-  pgdata:
+  postgres_data:
+    name: orbit_postgres19_data

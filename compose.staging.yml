@@ -1,124 +1,25 @@
-# Below 50% AI-generated
 
-name: orbit
-
-x-logging: &default-logging
-  driver: json-file
-  options:
-    max-size: "20m"
-    max-file: "5"
-    compress: "true"
-
+# Staging configuration: runs database migrations and provisions the database
+# before loading deterministic synthetic data.
+#
+# Usage:
+#   docker compose -f compose.yml -f compose.staging.yml up -d --build
+#
+# Requirements:
+#   - Set ENVIRONMENT=staging in the .env file.
+#   - Production environments are not permitted to run synthetic seeding.
 services:
-  db:
-    image: postgres:19.0-alpine3.24
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
-      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - backend_net
-    logging: *default-logging
-    command:
-      - postgres
-      - -c
-      - log_error_verbosity=terse
-      - -c
-      - log_min_error_statement=panic
-
   migration:
-    image: ghcr.io/capstone-490/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
-    pull_policy: always
+    build:
+      target: dev # Faker is a dev dependency; the runtime image lacks it
     command:
       - sh
       - -c
       - >-
+        if [ "$${ENVIRONMENT:-}" != "staging" ]; then
+        echo "compose.staging.yml requires ENVIRONMENT=staging (got '$${ENVIRONMENT:-unset}')" >&2;
+        exit 1; fi &&
         alembic -c /app/alembic.ini upgrade head &&
         python -m scripts.provision_db_credentials &&
-        python -m scripts.load_feature_flags
-    env_file:
-      - path: .env
-        required: false
-      - path: /opt/orbit/staging.env
-        required: false
-      - path: /run/orbit/app.env
-        required: false
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      ENVIRONMENT: staging
-    depends_on:
-      db:
-        condition: service_healthy
-    networks:
-      - backend_net
-    restart: "no"
-    logging: *default-logging
-
-  backend:
-    image: ghcr.io/capstone-490/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
-    pull_policy: always
-    env_file:
-      - path: .env
-        required: false
-      - path: /opt/orbit/staging.env
-        required: false
-      - path: /run/orbit/app.env
-        required: false
-    environment:
-      DB_HOST: db
-      ENVIRONMENT: staging
-      DEBUG: "false"
-      ENABLE_DEBUG_ROUTES: "false"
-      COOKIE_SECURE: "true"
-    depends_on:
-      db:
-        condition: service_healthy
-      migration:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    networks:
-      - backend_net
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 30s
-    logging: *default-logging
-
-  frontend:
-    image: ghcr.io/capstone-490/orbit-frontend:${IMAGE_TAG:?Set IMAGE_TAG}
-    pull_policy: always
-    ports:
-      - "80:8080"
-      - "443:8443"
-    volumes:
-      - ./certs:/etc/nginx/certs:ro
-      - ./certbot_www:/var/www/certbot:ro
-    depends_on:
-      backend:
-        condition: service_healthy
-    networks:
-      - backend_net
-    restart: unless-stopped
-    logging: *default-logging
-
-networks:
-  backend_net:
-    driver: bridge
-
-volumes:
-  pgdata:
+        python -m scripts.load_feature_flags &&
+        python -m scripts.seed_db --synthetic --allow-staging --skip-if-present

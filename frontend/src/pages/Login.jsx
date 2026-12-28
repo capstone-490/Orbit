@@ -2,13 +2,15 @@
 import { useState } from 'react'
 import { FiArrowRight, FiEye, FiEyeOff, FiLock, FiMail } from 'react-icons/fi'
 import { Link, useNavigate } from 'react-router-dom'
+import { loginAdvisor } from '../api/auth'
 import orbitLogo from '../assets/orbit-logo.png'
-import { loginAdvisor } from '../services/AuthApi'
-import '../styles/Login.css'
 import AnimatedOrbitBackground from '../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
+import { useFeatureFlags } from '../context/useFeatureFlags'
+import '../styles/Login.css'
 
 function Login() {
   const navigate = useNavigate()
+  const { refreshFlags } = useFeatureFlags()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberDevice, setRememberDevice] = useState(false)
@@ -23,8 +25,9 @@ function Login() {
     setIsLoading(true)
 
     try {
-      const result = await loginAdvisor({ email, password })
+      const result = await loginAdvisor({ email: email.trim().toLowerCase(), password })
       if (!result?.advisor) throw new Error('Unable to sign in. Please try again.')
+      await refreshFlags?.()
       navigate('/dashboard')
     } catch (loginError) {
       setError(
@@ -37,7 +40,6 @@ function Login() {
 
   return (
     <main className="login-page">
-      {/* Animated Orbit Background */}
       <AnimatedOrbitBackground />
 
       <section className="login-shell" aria-labelledby="login-title">

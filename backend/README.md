@@ -122,6 +122,19 @@ The root `Makefile` is cross-platform (automatically uses `/bin/sh` on Linux/mac
 
 **WARNING:** `make clean` deletes development and test volumes, including local PostgreSQL data. Do not run it if you need to preserve your development database.
 
+The tenant financial item description migration rejects existing empty or
+whitespace-only descriptions in `client_expenses`, `client_incomes`,
+`client_assets`, and `client_debts`. If it fails, correct those records and
+rerun the migration; it does not alter or delete them.
+
+Tenant financial records use soft deletion. The Compose
+`financial-deletion-worker` checks once per second and marks financial summaries,
+snapshots, and line items deleted when their client or snapshot is deleted. It
+retains the records and does not restore descendants automatically. Outside
+Compose, run `python -m scripts.financial_deletion_worker` as a persistent
+service after applying migrations. Failures are logged and retried after 30
+seconds. Deleted parents must remain deleted until propagation completes.
+
 ### Passing Custom Arguments to Tests via `ARGS`
 
 ```bash
@@ -163,6 +176,28 @@ docker compose -f compose.yml -f compose.dev.yml -f compose.monitoring.yml up --
 # Stop stacks (keep database volume)
 docker compose -f compose.yml -f compose.dev.yml down --remove-orphans
 docker compose -f compose.yml -f compose.dev.yml -f compose.monitoring.yml down --remove-orphans
+```
+
+
+### Meeting reminders
+
+The production Compose stack runs the meeting reminder worker automatically. It
+checks every minute for scheduled or rescheduled client meetings starting within
+the next 24 hours. This includes public bookings and meetings created by an
+advisor; meetings without a client email address are skipped. Reminders include
+presentation-specific or agenda-based preparation, meeting-mode instructions,
+a trusted Google Meet link when appropriate, and an `.ics` invite. Public
+bookings use the prospect's selected timezone; advisor-created meetings use the
+advisor profile timezone. Cancelled, completed, and deleted meetings are
+excluded. Reminder claims are unique per meeting and scheduled start; transient
+delivery failures retry up to three attempts, and stale claims are recoverable.
+
+The worker is opt-in in local development to avoid sending real emails from
+seeded data. Enable it only when the configured email provider and test
+recipients are appropriate:
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile reminders up -d --build meeting-reminder-worker
 ```
 
 ### Ephemeral Containerized Testing
@@ -293,7 +328,7 @@ pnpm install --frozen-lockfile
 
 ```bash
 cd frontend
-VITE_API_URL=http://localhost:8001/api/v1 pnpm dev
+VITE_API_URL=/api/v2 pnpm dev
 ```
 
 #### 3. Frontend Lint & Format (`biome`)
@@ -329,3 +364,88 @@ pnpm vitest run --coverage
 # Build production bundle
 pnpm build
 ```
+
+## 5. AI Gateway
+
+Every AI model call goes through one service: `app/services/ai_gateway.py`. No other module may call a model directly; `tests/test_ai_gateway.py::test_no_direct_model_calls_outside_gateway` fails the build if one does.
+
+**What the gateway guarantees**
+
+- **Masking first.** `AIGateway.complete(system_prompt=..., payload=..., masker=...)` requires a masker (e.g. `MaskingContext`). The payload is masked before it is serialized, and a final check refuses to send anything that still contains an email, phone number or SIN.
+- **Ollama first, then fallback.** Providers are tried in order: Ollama (`/api/chat`), then any OpenAI-compatible API (`/chat/completions`).
+- **Retries.** Timeouts, connection errors, 429 and 5xx are retried `AI_MAX_RETRIES` times per provider (0.5 s, 1 s, ... backoff). Other errors (4xx, invalid response) skip straight to the next provider.
+- **Clean failures.** If every provider fails, `AIGatewayError("AI providers are unavailable.")` is raised. Callers turn it into a friendly fallback (the dashboard shows "AI suggestions are unavailable right now").
+- **Safe logs.** Logs record provider, model, attempt, duration and a failure category (`timeout`, `connection`, `http_503`, ...). Prompts, replies and exception messages are never logged.
+
+**Configuration (`.env`, restart to apply)**
+
+| Variable | Example | Purpose |
+| --- | --- | --- |
+| `AI_SUGGESTIONS_ENABLED` | `true` | Turns the dashboard AI suggestions on |
+| `AI_OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Main provider (Ollama) |
+| `AI_OLLAMA_MODEL` | `llama3.2` | Ollama model name |
+| `AI_FALLBACK_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible fallback (optional) |
+| `AI_FALLBACK_MODEL` | `gpt-4o-mini` | Fallback model name |
+| `AI_FALLBACK_API_KEY` | `sk-...` | Fallback API key (optional) |
+| `AI_TIMEOUT_SECONDS` | `30` | Timeout per attempt (default 5) |
+| `AI_MAX_RETRIES` | `1` | Retries per provider, 0 to 3 (default 1) |
+
+The older `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` names still work and configure the fallback.
+
+**Running Ollama locally**
+
+```bash
+brew install ollama        # or see https://ollama.com/download
+ollama serve               # keep running
+ollama pull llama3.2
+```
+
+The backend runs in Docker, so it reaches Ollama on your machine through `host.docker.internal`.
+
+**Adding a new AI feature**
+
+```python
+from app.core.security.anonymizer import MaskingContext
+from app.services.ai_gateway import AIGatewayError, build_ai_gateway
+
+gateway = build_ai_gateway()  # None when no provider is configured
+context = MaskingContext(clients)  # the clients whose details may appear
+try:
+    reply = gateway.complete(system_prompt=PROMPT, payload=data, masker=context)
+    text = context.restore(reply)
+except AIGatewayError:
+    ...  # show a friendly fallback
+```
+
+### Client chat (US #261)
+
+`POST /api/v2/clients/{client_id}/chat` accepts `{"question":"What are the client's plans?"}`
+with the existing v2 advisor authentication. Returns HTTP 200 with `{"answer":"..."}`.
+Blank or over-2000-character questions are rejected with 422; inaccessible clients
+use the existing 404 policy. No conversation history is stored.
+
+The endpoint uses the client record (name, status, onboarding stage) and up to 50
+latest active notes. It does not include financial snapshots or other record types.
+Provider failures, disabled configuration and unusable replies return a generic
+fallback answer with HTTP 200. Configure the existing gateway variables and set
+`AI_CLIENT_CHAT_ENABLED=true` for a synthetic-data demo; default is disabled.
+
+#### P-12 threat model supplement: client chat
+
+- Cross-advisor disclosure: reuse tenant-scoped client and note services and
+  existing authorization before calling the gateway.
+- Provider disclosure: only the allowlisted record fields and notes/question
+  enter the gateway; known client details and supported PII patterns are masked.
+  The request-local context restores only its own tokens; SIN is not restored.
+- Residual risk: arbitrary notes/questions can contain unknown names, addresses,
+  sensitive financial details or indirect identifiers. Existing masking does not
+  guarantee anonymization. Keep disabled for real client data until the allowed
+  data policy and residual risk are approved and additional controls validated.
+- Prompt injection: static system instructions separate rules from untrusted
+  context; the model has no tools or additional data access. Instructions do not
+  guarantee factual answers or resistance to injection.
+- Availability: use gateway retries/fallback; run synchronous provider work in a
+  worker thread. Note count and question length are limited, but note content size
+  and concurrent requests still need operational limits.
+- Demo: use synthetic notes, capture masked provider input in a test double,
+  verify restored output, then disable all providers to verify fallback.

@@ -57,7 +57,6 @@ PNPM:
 - Open Powershell
 - Copy-Paste the command for Powershell shown on the pnpm webpage and press Enter
 
-
 Run the following block to confirm every tool is ready:
 
 ```bash
@@ -73,10 +72,7 @@ pnpm --version
 
 ## 2. Quickstart
 
-**Prerequisites:** Docker running and dependencies above installed
-
 ```bash
-# open your terminal program and navigate to some empty folder
 
 git clone git@github.com:capstone-490/Orbit.git orbit
 cd orbit/
@@ -133,6 +129,19 @@ docker compose -f compose.test.yml down -v
 
 **View the test report:** `cd frontend && pnpm test:e2e:report`. Traces and screenshots from failed tests are in `frontend/test-results/`.
 
+The client profile tab smoke test runs separately against the v2 API in frontend CI.
+To run it locally, use an isolated test stack (ports 55432, 18001 and 15173 must be free):
+
+```bash
+TEST_BACKEND_PORT=18001 docker compose -p orbit-profile-e2e -f compose.test.yml up -d --wait --build backend
+cd frontend
+pnpm exec playwright test --config playwright.profile.config.js
+cd ..
+TEST_BACKEND_PORT=18001 docker compose -p orbit-profile-e2e -f compose.test.yml down --volumes --remove-orphans
+```
+
+Failure traces and screenshots are in `frontend/test-results/profile/`.
+
 ## Tech Stack
 
 | Layer | Technologies |
@@ -164,7 +173,21 @@ your background, we welcome you.
 - **Barrier Reduction:** We work to minimize technical and social barriers to entry. Whether you are fixing a typo, updating documentation, or refactoring code, your contributions are equally valued.
 - **Safe Environments:** We will not officially participate in, align with, or sponsor events unless they operate under and enforce a clear code of conduct.
 
-We recognize that we may not always get everything right, but we are committed to continuous learning, listening, and evolving our processes to ensure an equitable ecosystem.
+## Inclusion for Our Users  
+
+Orbit is used by financial advisors and by the clients who book meetings with them. These people differ in language, ability, financial knowledge and comfort with technology, and we want Orbit to work for them.
+
+## What we do today
+No account needed to book: clients can book a meeting without creating a login.
+Control stays with people: AI only suggests next steps, and the advisor decides what to do.
+Privacy for everyone: personal details are masked before anything is sent to an AI model.
+Accessibility basics: parts of our interface, such as the login tabs, use ARIA roles that help screen readers. 
+
+## What we plan to improve
+- French and English: offer the interface in both languages, since our users are in Quebec.  
+- Accessibility: check keyboard navigation, colour contrast, text size and screen reader labels against WCAG 2.1 AA.  
+- Plain language: explain financial terms simply on client-facing pages.  
+- Testing with varied users: include people with different levels of financial and technical experience in our usability tests.   
 
 ## Wiki table of contents
 

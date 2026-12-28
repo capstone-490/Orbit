@@ -1,3 +1,5 @@
+# Below 50% AI-generated
+
 x-backend-bind: &backend-bind
   type: bind
   source: ./backend
@@ -9,33 +11,17 @@ services:
   db:
     ports:
       - "127.0.0.1:5432:5432"
-  
-  backend:
-    build:
-      target: dev
-    command: ["fastapi", "dev", "app/main.py", "--host", "0.0.0.0", "--port", "8001"]
-    environment:
-      ENVIRONMENT: dev
-      DEBUG: "true"
-    ports:
-      - "127.0.0.1:8001:8001"
-    volumes:
-      - *backend-bind
-  
+
   migration:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
       target: dev
     env_file:
       - .env
     environment:
-      DB_HOST: db
+      ENVIRONMENT: dev
+      BACKEND_URL: http://127.0.0.1:8001
     volumes:
       - *backend-bind
-    depends_on:
-      db:
-        condition: service_healthy
     command:
       - sh
       - -c
@@ -43,8 +29,44 @@ services:
         alembic -c /app/alembic.ini upgrade head &&
         python -m scripts.provision_db_credentials &&
         python -m scripts.load_feature_flags &&
-        python -m scripts.seed_db
-    restart: "no"
+        python -m scripts.seed_db &&
+        python -m scripts.seed_db_v2
+  
+  backend:
+    build:
+      target: dev
+    command: ["fastapi", "dev", "app/main.py", "--host", "0.0.0.0", "--port", "8001"]
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: dev
+      DEBUG: "true"
+      CORS_ORIGINS: '["http://127.0.0.1:5173", "http://localhost:5173"]'
+      BACKEND_URL: http://127.0.0.1:8001
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - *backend-bind
+  
+  financial-deletion-worker:
+    build:
+      target: dev
+    environment:
+      ENVIRONMENT: dev
+      DEBUG: "true"
+    volumes:
+      - *backend-bind
+
+  meeting-reminder-worker:
+    profiles:
+      - reminders
+    build:
+      target: dev
+    environment:
+      ENVIRONMENT: dev
+      DEBUG: "true"
+    volumes:
+      - *backend-bind
 
   frontend:
     build:
@@ -63,9 +85,7 @@ services:
           selinux: z
       - frontend_node_modules:/workspace/node_modules
     environment:
-      VITE_API_URL: ${VITE_API_URL:-http://127.0.0.1:8001/api/v1}
-    networks:
-      - backend_net
+      VITE_API_URL: ${VITE_API_URL:-/api/v2}
 
 volumes:
   frontend_node_modules:

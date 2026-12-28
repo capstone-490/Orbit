@@ -1,114 +1,104 @@
-# Substantial AI assistance used; verified with backend unit tests.
+# 50% or more AI-generated code ;  verified with backend unit tests.
+# The business logic was designed and
+# implemented by me with AI assistance. All AI-generated code was
+# manually reviewed, adapted, and tested to ensure correctness.
 """Optional AI suggestions for the advisor's priority actions.
 
 AI is strictly best-effort: if it is disabled, misconfigured, slow, or returns
 something unusable, callers get a status of "disabled" or "unavailable" and an
 empty list. It never raises, so the dashboard keeps working without it.
+
+All model calls go through ``app.services.ai_gateway``; this module only builds
+the prompt, picks a masking context per follow-up and restores the reply.
 """
 
 import json
-import math
 import os
-from typing import Protocol
+from typing import Any
 
-import httpx
-
+from app.core.security.anonymizer import MaskingContext
 from app.observability.logging_config import get_logger
+from app.services.ai_gateway import AIGateway, build_ai_gateway
 
 logger = get_logger("app.services.ai_suggestions")
 
 MAX_ITEMS_SENT = 10
 MAX_SUGGESTIONS = 5
 MAX_SUGGESTION_LENGTH = 300
-DEFAULT_TIMEOUT_SECONDS = 5.0
 
 SYSTEM_PROMPT = (
     "You help a financial advisor decide what to do next. You receive a JSON "
     "list of urgent follow-ups. For the most important ones, write one short, "
     "concrete next step each (max 25 words). Do not invent facts that are not "
     'in the input. Reply with JSON only, in the form {"suggestions": '
-    '[{"follow_up_id": <int>, "text": "<next step>"}]}.'
+    '[{"follow_up_id": "<id>", "text": "<next step>"}]}.'
+    " Preserve each follow_up_id and any personal-information placeholders "
+    "exactly as provided. Do not modify or invent placeholders."
 )
 
 
-class SuggestionProvider(Protocol):
-    def suggest(self, items: list[dict]) -> list[dict]: ...
+class PerItemMasker:
+    """Masks item ``i`` of a list with its own context.
+    Each follow-up gets its own placeholder namespace, so the model cannot
+    move one client's details into another follow-up's suggestion.
+    """
+
+    def __init__(self, contexts: list[MaskingContext]) -> None:
+        self.contexts = contexts
+
+    def mask(self, value: Any) -> Any:
+        if not isinstance(value, list) or len(value) != len(self.contexts):
+            raise ValueError("PerItemMasker expects one item per context.")
+        return [
+            {k: v if k == "follow_up_id" else context.mask(v) for k, v in item.items()}
+            for context, item in zip(self.contexts, value, strict=True)
+        ]
+
+    def contains_pii(self, text: str) -> bool:
+        """Check for PII known to any follow-up context."""
+        return any(context.contains_pii(text) for context in self.contexts)
 
 
-class OpenAICompatibleProvider:
-    def __init__(self, base_url: str, model: str, api_key: str, timeout: float):
-        self.base_url = base_url.rstrip("/")
-        self.model = model
-        self.api_key = api_key
-        self.timeout = timeout
+def ai_suggestions_enabled() -> bool:
+    return os.getenv("AI_SUGGESTIONS_ENABLED", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
-    def suggest(self, items: list[dict]) -> list[dict]:
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
 
-        response = httpx.post(
-            f"{self.base_url}/chat/completions",
-            headers=headers,
-            timeout=self.timeout,
-            json={
-                "model": self.model,
-                "temperature": 0.2,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(items)},
-                ],
-            },
-        )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-        return _parse_suggestions(content)
+def get_ai_gateway() -> AIGateway | None:
+    """The configured gateway, or None if AI suggestions are turned off."""
+    if not ai_suggestions_enabled():
+        return None
+    gateway = build_ai_gateway()
+    if gateway is None:
+        logger.warning("AI suggestions enabled but no AI provider is configured")
+    return gateway
 
 
 def _parse_suggestions(content: str) -> list[dict]:
-    """Pull the JSON object out of the model's reply, tolerating code fences."""
-    start, end = content.find("{"), content.rfind("}")
-    if start == -1 or end == -1:
+    """Read the suggestions from the model's reply.
+
+    Expects ``{"suggestions": [...]}`` but also accepts what small models
+    often return instead: the JSON wrapped in prose or code fences, a bare
+    list of suggestions, or a single suggestion object.
+    """
+    starts = [index for index in (content.find("{"), content.find("[")) if index != -1]
+    if not starts:
         raise ValueError("AI response did not contain JSON.")
-    suggestions = json.loads(content[start : end + 1]).get("suggestions", [])
+    parsed, _ = json.JSONDecoder().raw_decode(content[min(starts) :])
+
+    if isinstance(parsed, list):
+        return parsed
+    if not isinstance(parsed, dict):
+        raise TypeError("AI response is not a JSON object or list.")
+    if "suggestions" not in parsed:
+        return [parsed] if "follow_up_id" in parsed else []
+    suggestions = parsed["suggestions"]
     if not isinstance(suggestions, list):
         raise TypeError("AI response 'suggestions' is not a list.")
     return suggestions
-
-
-def _timeout_from_env() -> float:
-    """Read AI_TIMEOUT_SECONDS, falling back to the default if it is invalid."""
-    raw = os.getenv("AI_TIMEOUT_SECONDS", "").strip()
-    if not raw:
-        return DEFAULT_TIMEOUT_SECONDS
-    try:
-        timeout = float(raw)
-    except ValueError:
-        logger.warning("AI_TIMEOUT_SECONDS is not a number; using the default")
-        return DEFAULT_TIMEOUT_SECONDS
-    if not math.isfinite(timeout) or timeout <= 0:
-        logger.warning(
-            "AI_TIMEOUT_SECONDS must be a positive number; using the default"
-        )
-        return DEFAULT_TIMEOUT_SECONDS
-    return timeout
-
-
-def get_ai_provider() -> SuggestionProvider | None:
-    """Build the provider from env vars, or return None if AI is turned off."""
-    if os.getenv("AI_SUGGESTIONS_ENABLED", "false").lower() not in {"1", "true", "yes"}:
-        return None
-    base_url = os.getenv("AI_BASE_URL", "").strip()
-    model = os.getenv("AI_MODEL", "").strip()
-    if not base_url or not model:
-        logger.warning("AI suggestions enabled but AI_BASE_URL or AI_MODEL is not set")
-        return None
-    return OpenAICompatibleProvider(
-        base_url=base_url,
-        model=model,
-        api_key=os.getenv("AI_API_KEY", ""),
-        timeout=_timeout_from_env(),
-    )
 
 
 def _to_prompt_item(action: dict) -> dict:
@@ -122,39 +112,78 @@ def _to_prompt_item(action: dict) -> dict:
     }
 
 
-def get_suggestions(actions: list[dict], provider: SuggestionProvider | None) -> dict:
-    """Return {"status": ..., "suggestions": [...]} and never raise."""
-    if provider is None:
+def get_suggestions(actions: list[dict], gateway: AIGateway | None) -> dict:
+    """Return privacy-protected AI suggestions."""
+
+    if gateway is None:
         return {"status": "disabled", "suggestions": []}
     if not actions:
         return {"status": "available", "suggestions": []}
-
-    items = [_to_prompt_item(action) for action in actions[:MAX_ITEMS_SENT]]
-    allowed_ids = {item["follow_up_id"] for item in items}
-
     try:
-        raw_suggestions = provider.suggest(items)
-    except Exception:
-        logger.warning("AI suggestions unavailable", exc_info=True)
-        return {"status": "unavailable", "suggestions": []}
+        selected = actions[:MAX_ITEMS_SENT]
+        clients = [
+            {
+                "name": action.get("client_name"),
+                "email": action.get("client_email"),
+                "phone_number": action.get("client_phone_number"),
+                "address": action.get("client_address"),
+                "occupation": action.get("client_occupation"),
+            }
+            for action in actions
+        ]
 
-    suggestions = []
-    for suggestion in raw_suggestions:
-        if not isinstance(suggestion, dict):
-            continue
-        follow_up_id = suggestion.get("follow_up_id")
-        text = suggestion.get("text")
-        # Drop anything referring to a follow-up we did not send (hallucinated
-        # or another advisor's id) and anything without usable text.
-        if follow_up_id not in allowed_ids or not isinstance(text, str):
-            continue
-        text = text.strip()
-        if not text:
-            continue
-        suggestions.append(
-            {"follow_up_id": follow_up_id, "text": text[:MAX_SUGGESTION_LENGTH]}
+        contexts = [MaskingContext(clients) for _ in selected]
+        context_by_id = {
+            action["follow_up_id"]: context
+            for action, context in zip(selected, contexts, strict=True)
+        }
+
+        content = gateway.complete(
+            system_prompt=SYSTEM_PROMPT,
+            payload=[_to_prompt_item(action) for action in selected],
+            masker=PerItemMasker(contexts),
+            json_mode=True,
         )
-        if len(suggestions) == MAX_SUGGESTIONS:
-            break
+        raw_suggestions = _parse_suggestions(content)
 
-    return {"status": "available", "suggestions": suggestions}
+        suggestions = []
+        for suggestion in raw_suggestions:
+            if not isinstance(suggestion, dict):
+                continue
+            follow_up_id = suggestion.get("follow_up_id")
+            text = suggestion.get("text")
+            if (
+                isinstance(follow_up_id, bool)
+                or not isinstance(follow_up_id, (int, str))
+                or follow_up_id not in context_by_id
+                or not isinstance(text, str)
+            ):
+                continue
+            text = text.strip()
+            if not text:
+                continue
+
+            context = context_by_id[follow_up_id]
+
+            if context.has_unknown_placeholders(text):
+                continue
+            text = context.restore(text)
+            suggestions.append(
+                {
+                    "follow_up_id": follow_up_id,
+                    "text": text[:MAX_SUGGESTION_LENGTH],
+                }
+            )
+            if len(suggestions) == MAX_SUGGESTIONS:
+                break
+        return {
+            "status": "available",
+            "suggestions": suggestions,
+        }
+    except Exception:  # noqa: BLE001
+        # Fail closed without logging potentially sensitive exception details.
+        logger.warning("AI suggestions unavailable")
+        return {
+            "status": "unavailable",
+            "suggestions": [],
+        }

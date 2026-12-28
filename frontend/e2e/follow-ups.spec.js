@@ -54,7 +54,7 @@ const waitForFollowUpUpdate = (page, id) =>
   page.waitForResponse(
     (r) =>
       r.request().method() === 'PATCH' &&
-      new URL(r.url()).pathname.startsWith(`/follow-ups/${id}`) &&
+      new URL(r.url()).pathname.includes(`/follow-ups/${id}`) &&
       r.ok(),
   )
 

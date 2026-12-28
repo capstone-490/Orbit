@@ -1,21 +1,15 @@
 // Substantial AI assistance used; verified with frontend tests.
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { updateFollowUp, updateFollowUpStatus } from '../services/FollowUpsApi'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  getFollowUp,
   getPriorityActionSuggestions,
-  getPriorityActions,
-} from '../services/PriorityActionsApi'
+  getTask,
+  listPriorityActions,
+  updateTask,
+} from '../api/tasks'
 
-// AI suggestions are slow to generate, so they are kept for the browser
-// session (sessionStorage is cleared when the tab is closed). The cache is
-// only reused when the urgent follow-ups (including their reason, due date,
-// priority and status) are unchanged and the cache is recent enough.
-export const SUGGESTION_CACHE_KEY = 'orbit.priorityActions.aiSuggestions'
+export const AI_PREFERENCE_KEY = 'orbit_ai_copilot_enabled'
+export const SUGGESTION_CACHE_KEY = 'orbit_priority_action_suggestions_cache'
 export const SUGGESTION_CACHE_TTL_MS = 10 * 60 * 1000
-
-// The advisor's own on/off choice for AI suggestions, kept in this browser.
-export const AI_PREFERENCE_KEY = 'orbit.priorityActions.aiEnabled'
 
 function readAiPreference() {
   try {
@@ -29,244 +23,293 @@ function writeAiPreference(enabled) {
   try {
     window.localStorage.setItem(AI_PREFERENCE_KEY, String(enabled))
   } catch {
-    // Storage can be blocked; the choice then lasts until the page reloads.
+    // Ignore storage quota / private-mode errors.
   }
 }
 
-function readCache() {
+function buildActionKeys(items) {
+  return items.map((action) =>
+    JSON.stringify([
+      action.task_id,
+      action.title,
+      action.due_date,
+      action.priority,
+      action.task_status,
+    ]),
+  )
+}
+
+function readSuggestionCache() {
   try {
     const raw = window.sessionStorage.getItem(SUGGESTION_CACHE_KEY)
-    return raw ? JSON.parse(raw) : null
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
   } catch {
     return null
   }
 }
 
-function writeCache(value) {
+function writeSuggestionCache(entry) {
   try {
-    window.sessionStorage.setItem(SUGGESTION_CACHE_KEY, JSON.stringify(value))
+    window.sessionStorage.setItem(SUGGESTION_CACHE_KEY, JSON.stringify(entry))
   } catch {
-    // Storage can be full or blocked; suggestions still work without caching.
+    // Ignore storage quota / private-mode errors.
   }
 }
 
-function updateCache(change) {
-  const cached = readCache()
-  if (cached) writeCache(change(cached))
+function normalizeSuggestion(item) {
+  const suggestion = {
+    task_id: item.task_id ?? item.follow_up_id,
+    text: item.text,
+  }
+  if (item.approved) suggestion.approved = true
+  return suggestion
 }
 
-// Everything the AI suggestion depends on. If any of these change, cached
-// suggestions are considered outdated.
-const actionSignature = (action) =>
-  JSON.stringify([
-    action.follow_up_id,
-    action.reason,
-    action.due_date,
-    action.priority,
-    action.status,
-  ])
-
-const signatureId = (signature) => JSON.parse(signature)[0]
-
-const actionSignatures = (actions) =>
-  [...actions]
-    .sort((first, second) => first.follow_up_id - second.follow_up_id)
-    .map(actionSignature)
-
-const sameList = (first, second) =>
-  first.length === second.length && first.every((item, index) => item === second[index])
+// AI suggestions are slow to generate, so they are kept for the browser
+// session (sessionStorage is cleared when the tab is closed). The cache is
+// only reused when the urgent follow-ups (including their reason, due date,
+// priority and status) are unchanged and the cache is recent enough.
 
 // Loads urgent follow-ups and AI suggestions. A slow or failing AI call never
 // delays or breaks the urgent list.
-export function usePriorityActions(limit = 5) {
+export function usePriorityActions({ limit = 5 } = {}) {
   const [actions, setActions] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [actionsFailed, setActionsFailed] = useState(false)
   const [error, setError] = useState('')
-  const [aiStatus, setAiStatus] = useState('loading')
-  const [suggestions, setSuggestions] = useState([])
-  const [reloadKey, setReloadKey] = useState(0)
-  const [suggestionsKey, setSuggestionsKey] = useState(0)
+
   const [aiEnabled, setAiEnabledState] = useState(readAiPreference)
-  const forceRefresh = useRef(false)
+  const [aiState, setAiState] = useState({
+    key: null,
+    status: 'loading',
+    suggestions: [],
+  })
+  const [dismissedIds, setDismissedIds] = useState(() => new Set())
+  const [reloadTick, setReloadTick] = useState(0)
+  const [aiRefreshTick, setAiRefreshTick] = useState(0)
+
+  const actionKeys = useMemo(() => buildActionKeys(actions), [actions])
+  const actionKeysSig = useMemo(() => JSON.stringify(actionKeys), [actionKeys])
+  const currentAiKey = `${actionKeysSig}|${aiRefreshTick}`
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
-    const loadActions = async () => {
-      if (active) {
-        setLoading(true)
+    listPriorityActions({ limit, signal: controller.signal })
+      .then((data) => {
+        setActions(Array.isArray(data?.items) ? data.items : [])
+        setTotal(data?.total ?? 0)
+        setActionsFailed(false)
         setError('')
-      }
-      try {
-        const data = await getPriorityActions(limit)
-        if (active) {
-          setActions(data.items ?? [])
-          setTotal(data.total ?? 0)
-        }
-      } catch (err) {
-        console.error('Failed to load priority actions:', err)
-        if (active) setError('Could not load urgent follow-ups.')
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        setActionsFailed(true)
+        setError('Could not load urgent follow-ups.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-    void loadActions()
-    return () => {
-      active = false
-    }
-  }, [limit, reloadKey])
-
-  const actionsKey = JSON.stringify(actionSignatures(actions))
+    return () => controller.abort()
+  }, [limit, reloadTick])
 
   useEffect(() => {
-    if (loading) return undefined
+    if (!aiEnabled || loading || actionsFailed) return undefined
 
-    let active = true
-    const signatures = JSON.parse(actionsKey)
-    const force = forceRefresh.current
-    forceRefresh.current = false
+    const controller = new AbortController()
+    const cached = readSuggestionCache()
+    const forceRefresh = aiRefreshTick > 0
+    const cacheValid =
+      !forceRefresh &&
+      cached &&
+      cached.status === 'available' &&
+      Date.now() - cached.savedAt <= SUGGESTION_CACHE_TTL_MS &&
+      JSON.stringify(cached.actionKeys) === actionKeysSig
 
-    const loadSuggestions = async () => {
-      if (!aiEnabled) {
-        if (active) {
-          setAiStatus('off')
-          setSuggestions([])
-        }
+    async function loadSuggestions() {
+      if (cacheValid) {
+        await Promise.resolve()
+        if (controller.signal.aborted) return
+        const approvedSet = new Set(cached.approvedIds ?? [])
+        const dismissedSet = new Set(cached.dismissedIds ?? cached.handledIds ?? [])
+        setDismissedIds(dismissedSet)
+        setAiState({
+          key: currentAiKey,
+          status: 'available',
+          suggestions: (cached.suggestions ?? []).map((item) => {
+            const normalized = normalizeSuggestion(item)
+            return approvedSet.has(normalized.task_id)
+              ? { ...normalized, approved: true }
+              : normalized
+          }),
+        })
         return
       }
 
-      if (error) {
-        if (active) {
-          setAiStatus('unavailable')
-          setSuggestions([])
-        }
-        return
-      }
+      const carriedDismissed = forceRefresh
+        ? new Set()
+        : new Set(cached?.dismissedIds ?? cached?.handledIds ?? [])
+      const carriedApproved = forceRefresh ? new Set() : new Set(cached?.approvedIds ?? [])
 
-      const cached = readCache()
-      const cacheIsUsable =
-        !force &&
-        cached &&
-        Date.now() - cached.savedAt < SUGGESTION_CACHE_TTL_MS &&
-        Array.isArray(cached.actionKeys) &&
-        sameList(cached.actionKeys, signatures)
-
-      if (cacheIsUsable) {
-        if (active) {
-          setAiStatus(cached.status)
-          setSuggestions(cached.suggestions)
-        }
-        return
-      }
-
-      // Follow-ups whose suggestion was dismissed or approved this session stay
-      // hidden when suggestions are regenerated, unless the advisor refreshes.
-      const handledIds = force ? [] : (cached?.handledIds ?? [])
-
-      if (active) setAiStatus('loading')
       try {
-        const data = await getPriorityActionSuggestions()
-        if (!active) return
-        const status = data.status ?? 'unavailable'
-        const fresh = (data.suggestions ?? []).filter(
-          (suggestion) => !handledIds.includes(suggestion.follow_up_id),
-        )
-        setAiStatus(status)
-        setSuggestions(fresh)
-        if (status === 'available') {
-          writeCache({
+        const data = await getPriorityActionSuggestions({ signal: controller.signal })
+        if (controller.signal.aborted) return
+
+        const nextStatus = data?.status ?? 'unavailable'
+        const normalized = Array.isArray(data?.suggestions)
+          ? data.suggestions.map((item) => {
+              const s = normalizeSuggestion(item)
+              return carriedApproved.has(s.task_id) ? { ...s, approved: true } : s
+            })
+          : []
+
+        setDismissedIds(carriedDismissed)
+        setAiState({
+          key: currentAiKey,
+          status: nextStatus,
+          suggestions: normalized,
+        })
+
+        if (nextStatus === 'available') {
+          writeSuggestionCache({
             savedAt: Date.now(),
-            actionKeys: signatures,
-            status,
-            suggestions: fresh,
-            handledIds,
+            actionKeys,
+            status: 'available',
+            suggestions: normalized,
+            dismissedIds: Array.from(carriedDismissed),
+            approvedIds: Array.from(carriedApproved),
           })
         }
       } catch (err) {
-        console.error('Failed to load AI suggestions:', err)
-        if (active) {
-          setAiStatus('unavailable')
-          setSuggestions([])
-        }
+        if (err.name === 'AbortError') return
+        setAiState({
+          key: currentAiKey,
+          status: 'unavailable',
+          suggestions: [],
+        })
       }
     }
 
     void loadSuggestions()
-    return () => {
-      active = false
-    }
-  }, [loading, error, actionsKey, suggestionsKey, aiEnabled])
+    return () => controller.abort()
+  }, [aiEnabled, loading, actionsFailed, actionKeys, actionKeysSig, aiRefreshTick, currentAiKey])
 
-  const retry = useCallback(() => setReloadKey((key) => key + 1), [])
+  const setAiEnabled = useCallback(
+    (next) => {
+      const resolved = typeof next === 'function' ? next(aiEnabled) : Boolean(next)
+      writeAiPreference(resolved)
+      setAiEnabledState(resolved)
+    },
+    [aiEnabled],
+  )
 
-  // Lets the advisor turn AI suggestions on or off. While off, nothing is sent
-  // to the AI service.
-  const setAiEnabled = useCallback((enabled) => {
-    writeAiPreference(enabled)
-    setAiEnabledState(enabled)
+  const retry = useCallback(() => {
+    setLoading(true)
+    setActionsFailed(false)
+    setError('')
+    setReloadTick((n) => n + 1)
   }, [])
 
-  // Asks the AI for new suggestions, ignoring the cache.
-  const refreshSuggestions = useCallback(() => {
-    forceRefresh.current = true
-    setSuggestionsKey((key) => key + 1)
-  }, [])
+  const completeAction = useCallback(
+    async (taskId) => {
+      await updateTask(taskId, { task_status: 'completed' })
 
-  // Marks a follow-up Completed and removes it (and its suggestion) from the
-  // dashboard without regenerating the other suggestions.
-  // Throws if the update fails so the caller can show an error.
-  const completeAction = useCallback(async (followUpId) => {
-    await updateFollowUpStatus(followUpId, 'Completed')
-    updateCache((cached) => ({
-      ...cached,
-      actionKeys: (cached.actionKeys ?? []).filter(
-        (signature) => signatureId(signature) !== followUpId,
-      ),
-      suggestions: cached.suggestions.filter(
-        (suggestion) => suggestion.follow_up_id !== followUpId,
-      ),
-    }))
-    setActions((current) => current.filter((action) => action.follow_up_id !== followUpId))
-    setSuggestions((current) =>
-      current.filter((suggestion) => suggestion.follow_up_id !== followUpId),
-    )
-    setTotal((current) => Math.max(0, current - 1))
-  }, [])
+      const nextActions = actions.filter((item) => item.task_id !== taskId)
+      const nextKeys = buildActionKeys(nextActions)
+      const nextAiKey = `${JSON.stringify(nextKeys)}|${aiRefreshTick}`
 
-  // Approving saves the AI suggestion into the follow-up's discussion notes,
-  // appended after any existing notes. Throws if saving fails.
-  const approveSuggestion = useCallback(async (followUpId, text) => {
-    const followUp = await getFollowUp(followUpId)
-    const note = `AI-suggested next step (approved): ${text}`
-    const existingNotes = (followUp.discussion_notes ?? '').trim()
-    await updateFollowUp(followUpId, {
-      discussion_notes: existingNotes ? `${existingNotes}\n\n${note}` : note,
+      const cached = readSuggestionCache()
+      if (cached && cached.status === 'available') {
+        writeSuggestionCache({
+          ...cached,
+          actionKeys: nextKeys,
+          suggestions: (cached.suggestions ?? []).filter(
+            (item) => (item.task_id ?? item.follow_up_id) !== taskId,
+          ),
+        })
+      }
+
+      setActions(nextActions)
+      setTotal((prev) => Math.max(0, prev - 1))
+      setAiState((prev) => ({
+        ...prev,
+        key: nextAiKey,
+        suggestions: prev.suggestions.filter((item) => item.task_id !== taskId),
+      }))
+    },
+    [actions, aiRefreshTick],
+  )
+
+  const dismissSuggestion = useCallback((taskId) => {
+    setDismissedIds((prev) => {
+      const next = new Set(prev)
+      next.add(taskId)
+      const cached = readSuggestionCache()
+      if (cached) {
+        writeSuggestionCache({
+          ...cached,
+          dismissedIds: Array.from(next),
+        })
+      }
+      return next
     })
-    const markApproved = (list) =>
-      list.map((suggestion) =>
-        suggestion.follow_up_id === followUpId ? { ...suggestion, approved: true } : suggestion,
-      )
-    updateCache((cached) => ({
-      ...cached,
-      suggestions: markApproved(cached.suggestions),
-      handledIds: [...new Set([...cached.handledIds, followUpId])],
-    }))
-    setSuggestions(markApproved)
   }, [])
 
-  // Dismissing hides the suggestion for the rest of the browser session.
-  const dismissSuggestion = useCallback((followUpId) => {
-    const withoutDismissed = (list) =>
-      list.filter((suggestion) => suggestion.follow_up_id !== followUpId)
-    updateCache((cached) => ({
-      ...cached,
-      suggestions: withoutDismissed(cached.suggestions),
-      handledIds: [...new Set([...cached.handledIds, followUpId])],
+  const approveSuggestion = useCallback(async (taskId, suggestionText) => {
+    const current = await getTask(taskId)
+    const existingNotes = current.description?.trim()
+    const entry = `AI-suggested next step (approved): ${suggestionText}`
+    const nextDescription = existingNotes ? `${existingNotes}\n\n${entry}` : entry
+
+    const patch = { description: nextDescription.slice(0, 5000) }
+    if (current.version != null) patch.expected_version = current.version
+
+    await updateTask(taskId, patch)
+
+    setAiState((prev) => ({
+      ...prev,
+      suggestions: prev.suggestions.map((item) =>
+        item.task_id === taskId ? { ...item, approved: true } : item,
+      ),
     }))
-    setSuggestions(withoutDismissed)
+
+    const cached = readSuggestionCache()
+    if (cached) {
+      const approvedIds = new Set(cached.approvedIds ?? [])
+      approvedIds.add(taskId)
+      writeSuggestionCache({
+        ...cached,
+        approvedIds: Array.from(approvedIds),
+      })
+    }
   }, [])
+
+  const refreshSuggestions = useCallback(() => {
+    setDismissedIds(new Set())
+    if (aiEnabled) {
+      setAiRefreshTick((n) => n + 1)
+    }
+  }, [aiEnabled])
+
+  let derivedAiStatus = aiState.status
+  if (!aiEnabled) {
+    derivedAiStatus = 'off'
+  } else if (loading) {
+    derivedAiStatus = 'loading'
+  } else if (actionsFailed) {
+    derivedAiStatus = 'unavailable'
+  } else if (aiState.key !== currentAiKey) {
+    derivedAiStatus = 'loading'
+  }
+
+  const visibleSuggestions =
+    aiEnabled && !loading && !actionsFailed && aiState.key === currentAiKey
+      ? aiState.suggestions.filter((s) => !dismissedIds.has(s.task_id))
+      : []
 
   return {
     actions,
@@ -275,12 +318,12 @@ export function usePriorityActions(limit = 5) {
     error,
     retry,
     completeAction,
-    aiStatus,
+    aiStatus: derivedAiStatus,
     aiEnabled,
     setAiEnabled,
-    suggestions,
-    refreshSuggestions,
+    suggestions: visibleSuggestions,
     approveSuggestion,
     dismissSuggestion,
+    refreshSuggestions,
   }
 }

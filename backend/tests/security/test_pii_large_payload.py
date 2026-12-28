@@ -1,3 +1,4 @@
+# 50% or more AI-generated code
 import json
 import statistics
 import time

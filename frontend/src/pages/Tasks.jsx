@@ -1,7 +1,32 @@
-import { useEffect, useState } from 'react'
-import { TASK_STATUSES } from '../data/taskStatuses'
-import { API_BASE_URL, getCurrentAdvisor } from '../services/AuthApi'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { listClients } from '../api/clients'
+import { createTask, listTasks, updateTask } from '../api/tasks'
+import {
+  awareIsoToDateInput,
+  dateInputToAwareIso,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+} from '../constants/enums'
 import '../styles/Tasks.css'
+
+const STATUS_CSS_SLUG = {
+  todo: 'to_do',
+  in_progress: 'in_progress',
+  in_review: 'in_review',
+  completed: 'completed',
+}
+
+function formatDueDate(dueAt) {
+  const dateKey = awareIsoToDateInput(dueAt)
+  if (!dateKey) return 'date not set'
+  const parsed = new Date(`${dateKey}T00:00:00`)
+  if (Number.isNaN(parsed.getTime())) return 'date not set'
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
 
 export function TasksList({
   clients = [],
@@ -22,33 +47,45 @@ export function TasksList({
   const [isAddTaskOpen, setIsAddTaskOpen] = useState(false)
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [newTaskDueDate, setNewTaskDueDate] = useState('')
+  const [newTaskPriority, setNewTaskPriority] = useState('medium')
   const [newTaskClientId, setNewTaskClientId] = useState('')
   const [draggedTaskId, setDraggedTaskId] = useState(null)
   const [dropTargetStatus, setDropTargetStatus] = useState(null)
+
+  const clientNameById = useMemo(
+    () => new Map(clients.map((c) => [c.id, c.display_name])),
+    [clients],
+  )
+
   const searchTerm = search.trim().toLowerCase()
   const filteredTasks = tasks.filter((task) => {
-    const matchesSearch = [task.taskTitle, task.clientName].some((value) =>
-      value?.toLowerCase().includes(searchTerm),
-    )
-    const taskClientId = task.clientId ?? task.client_id
-    const matchesClient = selectedClientId === 'all' || String(taskClientId) === selectedClientId
-
+    const clientName =
+      task.client_display_name || (task.client_id ? clientNameById.get(task.client_id) : '') || ''
+    const matchesSearch =
+      !searchTerm ||
+      [task.title, clientName].some((value) => value?.toLowerCase().includes(searchTerm))
+    const matchesClient = selectedClientId === 'all' || task.client_id === selectedClientId
     return matchesSearch && matchesClient
   })
-  const activeTaskCount = filteredTasks.filter((task) => task.status !== 'COMPLETED').length
+
+  const activeTaskCount = filteredTasks.filter(
+    (task) => task.task_status !== 'completed' && task.task_status !== 'cancelled',
+  ).length
 
   const handleCreateTask = async (event) => {
     event.preventDefault()
     const created = await onCreateTask?.({
-      taskTitle: newTaskTitle.trim(),
+      title: newTaskTitle.trim(),
       dueDate: newTaskDueDate,
-      clientId: newTaskClientId ? Number(newTaskClientId) : null,
+      priority: newTaskPriority,
+      clientId: newTaskClientId || null,
     })
 
     if (created) {
       setIsAddTaskOpen(false)
       setNewTaskTitle('')
       setNewTaskDueDate('')
+      setNewTaskPriority('medium')
       setNewTaskClientId('')
     }
   }
@@ -76,8 +113,8 @@ export function TasksList({
             >
               <option value="all">All Clients</option>
               {clients.map((client) => (
-                <option key={client.id} value={String(client.id)}>
-                  {client.name}
+                <option key={client.id} value={client.id}>
+                  {client.display_name}
                 </option>
               ))}
             </select>
@@ -103,24 +140,36 @@ export function TasksList({
             aria-labelledby="add-task-title"
           >
             <h2 id="add-task-title">Add Task</h2>
-            <form onSubmit={handleCreateTask}>
+            <form onSubmit={(e) => void handleCreateTask(e)}>
               <label className="task-form-field">
                 <span>Task title</span>
                 <input
                   required
-                  maxLength={255}
+                  maxLength={2000}
                   value={newTaskTitle}
                   onChange={(event) => setNewTaskTitle(event.target.value)}
                 />
               </label>
               <label className="task-form-field">
-                <span>Due date</span>
+                <span>Due date (optional)</span>
                 <input
                   type="date"
-                  required
                   value={newTaskDueDate}
                   onChange={(event) => setNewTaskDueDate(event.target.value)}
                 />
+              </label>
+              <label className="task-form-field">
+                <span>Priority</span>
+                <select
+                  value={newTaskPriority}
+                  onChange={(event) => setNewTaskPriority(event.target.value)}
+                >
+                  {TASK_PRIORITIES.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="task-form-field">
                 <span>Client (optional)</span>
@@ -131,8 +180,8 @@ export function TasksList({
                 >
                   <option value="">No client assigned</option>
                   {clients.map((client) => (
-                    <option key={client.id} value={String(client.id)}>
-                      {client.name}
+                    <option key={client.id} value={client.id}>
+                      {client.display_name}
                     </option>
                   ))}
                 </select>
@@ -184,11 +233,12 @@ export function TasksList({
       {!isLoading && !error && tasks.length > 0 && (
         <section className="tasks-board">
           {TASK_STATUSES.map(({ value, label }) => {
-            const columnTasks = filteredTasks.filter((task) => task.status === value)
+            const cssSlug = STATUS_CSS_SLUG[value] ?? value
+            const columnTasks = filteredTasks.filter((task) => task.task_status === value)
 
             return (
               <section
-                className={`tasks-column tasks-column-${value.toLowerCase()}${dropTargetStatus === value ? ' is-drop-target' : ''}`}
+                className={`tasks-column tasks-column-${cssSlug}${dropTargetStatus === value ? ' is-drop-target' : ''}`}
                 key={value}
                 aria-labelledby={`tasks-column-${value}`}
                 onDragOver={(event) => {
@@ -203,13 +253,11 @@ export function TasksList({
                 }}
                 onDrop={(event) => {
                   event.preventDefault()
-                  const taskId = String(
-                    event.dataTransfer.getData('text/plain') || draggedTaskId || '',
-                  )
-                  const task = tasks.find((item) => String(item.id) === taskId)
+                  const taskId = event.dataTransfer.getData('text/plain') || draggedTaskId || ''
+                  const task = tasks.find((item) => item.id === taskId)
 
-                  if (task && task.status !== value && !updatingTaskIds.has(task.id)) {
-                    onStatusChange(task.id, value)
+                  if (task && task.task_status !== value && !updatingTaskIds.has(task.id)) {
+                    void onStatusChange(task, value)
                   }
 
                   setDraggedTaskId(null)
@@ -222,50 +270,49 @@ export function TasksList({
                 </header>
 
                 <ul className="tasks-column-list">
-                  {columnTasks.map((task) => (
-                    <li
-                      className={`tasks-card${draggedTaskId === task.id ? ' is-dragging' : ''}`}
-                      key={task.id}
-                      draggable={!updatingTaskIds.has(task.id)}
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData('text/plain', String(task.id))
-                        setDraggedTaskId(task.id)
-                      }}
-                      onDragEnd={() => {
-                        setDraggedTaskId(null)
-                        setDropTargetStatus(null)
-                      }}
-                    >
-                      <h3>{task.taskTitle}</h3>
-                      <p className="tasks-card-client">{task.clientName || 'No client assigned'}</p>
-                      <p className="tasks-card-due-date">
-                        Due{' '}
-                        {task.dueDate
-                          ? new Date(`${task.dueDate}T00:00:00`).toLocaleDateString('en-US', {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })
-                          : 'date not set'}
-                      </p>
-                      <label className="tasks-status-field">
-                        <span className="tasks-visually-hidden">Move {task.taskTitle} to</span>
-                        <select
-                          className={`tasks-list-status status-${task.status.toLowerCase()}`}
-                          value={task.status}
-                          disabled={updatingTaskIds.has(task.id)}
-                          onChange={(event) => onStatusChange(task.id, event.target.value)}
-                        >
-                          {TASK_STATUSES.map((status) => (
-                            <option key={status.value} value={status.value}>
-                              {status.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </li>
-                  ))}
+                  {columnTasks.map((task) => {
+                    const clientName =
+                      task.client_display_name ||
+                      (task.client_id ? clientNameById.get(task.client_id) : null) ||
+                      'No client assigned'
+                    const statusSlug = STATUS_CSS_SLUG[task.task_status] ?? task.task_status
+
+                    return (
+                      <li
+                        className={`tasks-card${draggedTaskId === task.id ? ' is-dragging' : ''}`}
+                        key={task.id}
+                        draggable={!updatingTaskIds.has(task.id)}
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('text/plain', task.id)
+                          setDraggedTaskId(task.id)
+                        }}
+                        onDragEnd={() => {
+                          setDraggedTaskId(null)
+                          setDropTargetStatus(null)
+                        }}
+                      >
+                        <h3>{task.title}</h3>
+                        <p className="tasks-card-client">{clientName}</p>
+                        <p className="tasks-card-due-date">Due {formatDueDate(task.due_at)}</p>
+                        <label className="tasks-status-field">
+                          <span className="tasks-visually-hidden">Move {task.title} to</span>
+                          <select
+                            className={`tasks-list-status status-${statusSlug}`}
+                            value={task.task_status}
+                            disabled={updatingTaskIds.has(task.id)}
+                            onChange={(event) => void onStatusChange(task, event.target.value)}
+                          >
+                            {TASK_STATUSES.map((status) => (
+                              <option key={status.value} value={status.value}>
+                                {status.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </li>
+                    )
+                  })}
                   {columnTasks.length === 0 && (
                     <li className="tasks-column-empty">
                       {searchTerm || selectedClientId !== 'all' ? 'No matching tasks' : 'No tasks'}
@@ -292,153 +339,107 @@ function TasksPage() {
   const [createError, setCreateError] = useState('')
   const [isCreatingTask, setIsCreatingTask] = useState(false)
   const [updatingTaskIds, setUpdatingTaskIds] = useState(() => new Set())
+  const [reloadTick, setReloadTick] = useState(0)
 
   useEffect(() => {
-    let active = true
-    const advisorIdPromise = getCurrentAdvisor().then((advisor) => {
-      if (!Number.isSafeInteger(advisor.id) || advisor.id <= 0) {
-        throw new Error('Unable to identify the signed-in advisor.')
-      }
+    const controller = new AbortController()
 
-      return advisor.id
-    })
+    listTasks({ task_type: 'general', limit: 200, signal: controller.signal })
+      .then((data) => {
+        setTasks(Array.isArray(data) ? data : [])
+        setError('')
+      })
+      .catch((loadError) => {
+        if (loadError.name === 'AbortError') return
+        setError(loadError.message || 'Unable to load tasks. Please try again.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false)
+      })
 
-    async function loadTasks() {
-      try {
-        const advisorId = await advisorIdPromise
-        const response = await fetch(`${API_BASE_URL}/advisors/${advisorId}/tasks`, {
-          credentials: 'include',
-        })
-        if (!response.ok) {
-          throw new Error('Unable to load tasks. Please try again.')
-        }
+    listClients({ limit: 200, signal: controller.signal })
+      .then((data) => {
+        setClients(Array.isArray(data) ? data : [])
+        setClientsError('')
+      })
+      .catch((loadError) => {
+        if (loadError.name === 'AbortError') return
+        setClientsError(loadError.message || 'Unable to load clients. Please try again.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsClientsLoading(false)
+      })
 
-        const data = await response.json()
-        if (!Array.isArray(data)) {
-          throw new Error('The task list could not be loaded.')
-        }
+    return () => controller.abort()
+  }, [reloadTick])
 
-        if (active) setTasks(data)
-      } catch (loadError) {
-        if (active) {
-          setError(
-            loadError instanceof Error
-              ? loadError.message
-              : 'Unable to load tasks. Please try again.',
-          )
-        }
-      } finally {
-        if (active) setIsLoading(false)
-      }
-    }
-
-    async function loadClients() {
-      try {
-        const advisorId = await advisorIdPromise
-        const response = await fetch(`${API_BASE_URL}/advisors/${advisorId}/clients`, {
-          credentials: 'include',
-        })
-        if (!response.ok) {
-          throw new Error('Unable to load clients. Please try again.')
-        }
-
-        const data = await response.json()
-        if (!Array.isArray(data)) {
-          throw new Error('The client list could not be loaded.')
-        }
-
-        if (active) setClients(data)
-      } catch (loadError) {
-        if (active) {
-          setClientsError(
-            loadError instanceof Error
-              ? loadError.message
-              : 'Unable to load clients. Please try again.',
-          )
-        }
-      } finally {
-        if (active) setIsClientsLoading(false)
-      }
-    }
-
-    void loadTasks()
-    void loadClients()
-
-    return () => {
-      active = false
-    }
-  }, [])
-
-  async function handleStatusChange(taskId, status) {
-    setUpdatingTaskIds((current) => new Set(current).add(taskId))
+  const handleStatusChange = useCallback(async (task, nextStatus) => {
+    setUpdatingTaskIds((current) => new Set(current).add(task.id))
     setUpdateError('')
 
     try {
-      const response = await fetch(`${API_BASE_URL}/advisors/tasks/${taskId}`, {
-        method: 'PATCH',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+      const updatedTask = await updateTask(task.id, {
+        task_status: nextStatus,
+        expected_version: task.version,
       })
-      if (!response.ok) {
-        throw new Error('Unable to update task status. Please try again.')
-      }
-
-      const updatedTask = await response.json()
       setTasks((current) =>
-        current.map((task) => (task.id === taskId ? { ...task, ...updatedTask } : task)),
+        current.map((item) => (item.id === task.id ? { ...item, ...updatedTask } : item)),
       )
     } catch (statusError) {
-      setUpdateError(
-        statusError instanceof Error
-          ? statusError.message
-          : 'Unable to update task status. Please try again.',
-      )
+      if (statusError.status === 409) {
+        setUpdateError('Task was modified concurrently. Reloading latest state...')
+        setReloadTick((n) => n + 1)
+      } else {
+        setUpdateError(
+          statusError instanceof Error
+            ? statusError.message
+            : 'Unable to update task status. Please try again.',
+        )
+      }
     } finally {
       setUpdatingTaskIds((current) => {
         const next = new Set(current)
-        next.delete(taskId)
+        next.delete(task.id)
         return next
       })
     }
-  }
+  }, [])
 
-  async function handleCreateTask(taskPayload) {
-    setIsCreatingTask(true)
-    setCreateError('')
+  const handleCreateTask = useCallback(
+    async ({ title, dueDate, priority, clientId }) => {
+      setIsCreatingTask(true)
+      setCreateError('')
 
-    try {
-      const advisor = await getCurrentAdvisor()
-      if (!Number.isSafeInteger(advisor.id) || advisor.id <= 0) {
-        throw new Error('Unable to identify the signed-in advisor.')
-      }
-
-      const response = await fetch(`${API_BASE_URL}/advisors/${advisor.id}/tasks`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(taskPayload),
-      })
-      if (!response.ok) {
-        const responseBody = await response.json().catch(() => null)
-        const detail = responseBody?.detail
-        throw new Error(
-          typeof detail === 'string' ? detail : 'Unable to add task. Please try again.',
+      try {
+        const createdTask = await createTask({
+          title,
+          task_type: 'general',
+          priority: priority || 'medium',
+          due_at: dueDate ? dateInputToAwareIso(dueDate) : null,
+          client_id: clientId || null,
+          task_status: 'todo',
+        })
+        const matchedClient = clientId ? clients.find((c) => c.id === clientId) : null
+        setTasks((current) => [
+          ...current,
+          {
+            ...createdTask,
+            client_display_name:
+              createdTask.client_display_name ?? matchedClient?.display_name ?? null,
+          },
+        ])
+        return true
+      } catch (taskError) {
+        setCreateError(
+          taskError instanceof Error ? taskError.message : 'Unable to add task. Please try again.',
         )
+        return false
+      } finally {
+        setIsCreatingTask(false)
       }
-
-      const createdTask = await response.json()
-      setTasks((current) => [...current, createdTask])
-      return true
-    } catch (taskError) {
-      setCreateError(
-        taskError instanceof Error ? taskError.message : 'Unable to add task. Please try again.',
-      )
-      return false
-    } finally {
-      setIsCreatingTask(false)
-    }
-  }
+    },
+    [clients],
+  )
 
   return (
     <TasksList

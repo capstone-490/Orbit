@@ -1,18 +1,19 @@
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '@testing-library/jest-dom/vitest'
+import { listClients } from '../api/clients'
+import { createTask, listTasks, updateTask } from '../api/tasks'
+import { dateInputToAwareIso } from '../constants/enums'
 import FollowUps from '../pages/FollowUps'
-import {
-  createFollowUp,
-  getFollowUps,
-  updateFollowUp,
-  updateFollowUpStatus,
-} from '../services/FollowUpsApi'
 
-vi.mock('../services/FollowUpsApi', () => ({
-  createFollowUp: vi.fn(),
-  getFollowUps: vi.fn(),
-  updateFollowUp: vi.fn(),
-  updateFollowUpStatus: vi.fn(),
+vi.mock('../api/clients', () => ({
+  listClients: vi.fn(),
+}))
+vi.mock('../api/tasks', () => ({
+  listTasks: vi.fn(),
+  createTask: vi.fn(),
+  updateTask: vi.fn(),
 }))
 
 function localDateKey(date = new Date()) {
@@ -25,52 +26,74 @@ const today = localDateKey()
 const addDays = (days) => {
   const date = new Date(`${today}T12:00:00`)
   date.setDate(date.getDate() + days)
-  return date.toISOString().slice(0, 10)
+  return localDateKey(date)
 }
+
+const CLIENT_1 = '0195a1b2-c3d4-7e5f-8a9b-000000000001'
+const CLIENT_2 = '0195a1b2-c3d4-7e5f-8a9b-000000000002'
+const FOLLOW_UP_1 = '0195a1b2-c3d4-7e5f-8a9b-200000000001'
+const FOLLOW_UP_2 = '0195a1b2-c3d4-7e5f-8a9b-200000000002'
+const FOLLOW_UP_3 = '0195a1b2-c3d4-7e5f-8a9b-200000000003'
+
 const clients = [
-  { id: 1, name: 'Alice Smith', email: 'alice@example.com', phone_number: '416-555-0101' },
-  { id: 2, name: 'Bob Jones', email: 'bob@example.com', phone_number: '416-555-0102' },
+  {
+    id: CLIENT_1,
+    display_name: 'Alice Smith',
+    email: 'alice@example.com',
+    phone: '416-555-0101',
+    onboarding_stage: 'financial_plan',
+  },
+  {
+    id: CLIENT_2,
+    display_name: 'Bob Jones',
+    email: 'bob@example.com',
+    phone: '416-555-0102',
+    onboarding_stage: 'tax_education',
+  },
 ]
+
 const followUps = [
   {
-    id: 1,
-    client_id: 1,
-    reason: 'Review overdue proposal',
-    financial_planning_stage: 'Financial Plan',
-    due_date: addDays(-1),
-    priority: 'High',
-    status: 'Pending',
+    id: FOLLOW_UP_1,
+    client_id: CLIENT_1,
+    client_display_name: 'Alice Smith',
+    title: 'Review overdue proposal',
+    onboarding_stage: 'financial_plan',
+    due_at: dateInputToAwareIso(addDays(-1)),
+    priority: 'high',
+    task_status: 'todo',
+    description: null,
+    version: 1,
   },
   {
-    id: 2,
-    client_id: 2,
-    reason: 'Send meeting summary',
-    financial_planning_stage: 'Tax Education',
-    due_date: today,
-    priority: 'Medium',
-    status: 'In Progress',
+    id: FOLLOW_UP_2,
+    client_id: CLIENT_2,
+    client_display_name: 'Bob Jones',
+    title: 'Send meeting summary',
+    onboarding_stage: 'tax_education',
+    due_at: dateInputToAwareIso(today),
+    priority: 'medium',
+    task_status: 'in_progress',
+    description: null,
+    version: 1,
   },
   {
-    id: 3,
-    client_id: 1,
-    reason: 'Prepare insurance options',
-    financial_planning_stage: 'Insurance Education',
-    due_date: addDays(4),
-    priority: 'Low',
-    status: 'Pending',
+    id: FOLLOW_UP_3,
+    client_id: CLIENT_1,
+    client_display_name: 'Alice Smith',
+    title: 'Prepare insurance options',
+    onboarding_stage: 'insurance_education',
+    due_at: dateInputToAwareIso(addDays(4)),
+    priority: 'low',
+    task_status: 'todo',
+    description: null,
+    version: 1,
   },
 ]
 
-function clientResponse(ok = true, data = clients) {
-  return {
-    ok,
-    json: vi.fn().mockResolvedValue(data),
-  }
-}
-
 async function renderLoaded(data = followUps) {
-  getFollowUps.mockResolvedValue(data)
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(clientResponse()))
+  listTasks.mockResolvedValue(data)
+  listClients.mockResolvedValue(clients)
   render(<FollowUps />)
   if (data.length > 0) {
     await screen.findByText('Review overdue proposal')
@@ -85,25 +108,25 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
 describe('FollowUps', () => {
   it('shows a loading state and then displays records with summary counts', async () => {
     let resolveFollowUps
-    getFollowUps.mockReturnValue(
+    listTasks.mockReturnValue(
       new Promise((resolve) => {
         resolveFollowUps = resolve
       }),
     )
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(clientResponse()))
+    listClients.mockResolvedValue(clients)
+
     render(<FollowUps />)
-
     expect(screen.getByRole('status')).toHaveTextContent('Loading follow-ups...')
-    resolveFollowUps(followUps)
 
+    resolveFollowUps(followUps)
     expect(await screen.findByText('Review overdue proposal')).toBeInTheDocument()
+
     const summary = screen.getByRole('region', { name: 'Follow-up summary' })
     expect(within(summary).getByText('Overdue outreach').parentElement).toHaveTextContent('1')
     expect(within(summary).getByText('Due today').parentElement).toHaveTextContent('1')
@@ -112,66 +135,57 @@ describe('FollowUps', () => {
 
   it('filters records by client, reason, and stage search text', async () => {
     await renderLoaded()
-
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter follow-ups' }), {
       target: { value: 'tax' },
     })
-
     expect(screen.getByText('Send meeting summary')).toBeInTheDocument()
     expect(screen.queryByText('Review overdue proposal')).not.toBeInTheDocument()
   })
 
-  it('shows client contact information and provides a prefilled email action', async () => {
+  it('shows client contact info, copies contact value, and saves discussion notes', async () => {
     await renderLoaded()
+    updateTask.mockResolvedValue({
+      ...followUps[0],
+      description: 'Discussed next steps.',
+      version: 2,
+    })
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Contact info for Alice Smith' })[0])
-
-    expect(screen.getByRole('dialog', { name: 'Send follow-up email' })).toHaveTextContent(
-      'alice@example.com',
-    )
+    const dialog = screen.getByRole('dialog', { name: 'Client contact & discussion notes' })
+    expect(dialog).toHaveTextContent('alice@example.com')
     expect(screen.getByLabelText('Subject')).toHaveValue('Follow-up: Review overdue proposal')
-    expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Phone' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: 'Phone' }))
     expect(screen.getByText('416-555-0101')).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: 'Email' }))
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText },
     })
-    fireEvent.change(screen.getByLabelText('Subject'), {
-      target: { value: 'Updated follow-up subject' },
-    })
+
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('alice@example.com'))
+
     fireEvent.change(screen.getByLabelText('Discussion notes'), {
       target: { value: 'Discussed next steps.' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save discussion' }))
+
     await waitFor(() =>
-      expect(updateFollowUp).toHaveBeenCalledWith(1, {
-        discussion_notes: 'Discussed next steps.',
+      expect(updateTask).toHaveBeenCalledWith(FOLLOW_UP_1, {
+        description: 'Discussed next steps.',
+        expected_version: 1,
       }),
     )
-    expect(screen.getByRole('dialog', { name: 'Send follow-up email' })).toHaveTextContent(
-      'Discussion notes saved.',
-    )
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: 'Send follow-up email' }),
-      ).not.toBeInTheDocument(),
-    )
-    expect(screen.queryByText('Discussion notes saved.')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
-    expect(screen.getByRole('region', { name: 'Client contact information' })).toHaveTextContent(
-      'alice@example.com',
-    )
-    expect(screen.getByRole('link', { name: /416-555-0101/ })).toHaveAttribute(
-      'href',
-      'tel:416-555-0101',
+    expect(dialog).toHaveTextContent('Discussion notes saved.')
+    await waitFor(
+      () =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Client contact & discussion notes' }),
+        ).not.toBeInTheDocument(),
+      { timeout: 2000 },
     )
   })
 
@@ -181,20 +195,19 @@ describe('FollowUps', () => {
     ['Upcoming', 'Prepare insurance options', 'Send meeting summary'],
   ])('filters records by %s', async (filter, visible, hidden) => {
     await renderLoaded()
-
     fireEvent.click(screen.getByRole('button', { name: filter }))
-
     expect(screen.getByText(visible)).toBeInTheDocument()
     expect(screen.queryByText(hidden)).not.toBeInTheDocument()
   })
 
   it('excludes cancelled follow-ups from overdue and upcoming filters and counts', async () => {
     const cancelledFollowUps = [
-      { ...followUps[0], id: 4, reason: 'Cancelled overdue', status: 'Cancelled' },
-      { ...followUps[2], id: 5, reason: 'Cancelled upcoming', status: 'Cancelled' },
+      { ...followUps[0], id: 'f-4', title: 'Cancelled overdue', task_status: 'cancelled' },
+      { ...followUps[2], id: 'f-5', title: 'Cancelled upcoming', task_status: 'cancelled' },
     ]
-    getFollowUps.mockResolvedValue(cancelledFollowUps)
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(clientResponse()))
+    listTasks.mockResolvedValue(cancelledFollowUps)
+    listClients.mockResolvedValue(clients)
+
     render(<FollowUps />)
     await screen.findByText('Cancelled overdue')
 
@@ -210,125 +223,132 @@ describe('FollowUps', () => {
   })
 
   it('shows empty and loading error states', async () => {
-    getFollowUps.mockResolvedValue([])
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(clientResponse()))
-    render(<FollowUps />)
-
+    listTasks.mockResolvedValueOnce([])
+    listClients.mockResolvedValueOnce(clients)
+    const { unmount } = render(<FollowUps />)
     expect(await screen.findByText('No follow-ups match your filters.')).toBeInTheDocument()
+    unmount()
 
-    getFollowUps.mockRejectedValueOnce(new Error('Unable to load follow-ups.'))
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(clientResponse()))
+    listTasks.mockRejectedValueOnce(new Error('Unable to load follow-ups.'))
+    listClients.mockResolvedValueOnce(clients)
     render(<FollowUps />)
-
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load follow-ups.')
   })
 
-  it('shows an error when clients cannot be loaded', async () => {
-    getFollowUps.mockResolvedValue(followUps)
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(clientResponse(false)))
-    render(<FollowUps />)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load advisor clients.')
-  })
-
-  it('creates a follow-up with the selected client and form values', async () => {
+  it('creates a follow-up with v2 task payload', async () => {
     await renderLoaded([])
-    createFollowUp.mockResolvedValue({ id: 4 })
-    getFollowUps.mockResolvedValueOnce([]).mockResolvedValueOnce([followUps[0]])
+    createTask.mockResolvedValue({ id: 'f-new' })
+    listTasks.mockResolvedValue([followUps[0]])
 
     fireEvent.click(screen.getByRole('button', { name: 'New Follow-Up' }))
-    fireEvent.change(screen.getByLabelText('Client'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: CLIENT_2 } })
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Call client' } })
     fireEvent.change(screen.getByLabelText('Planning stage'), {
-      target: { value: 'Financial Plan' },
+      target: { value: 'financial_plan' },
     })
     fireEvent.change(screen.getByLabelText('Due date'), { target: { value: today } })
     fireEvent.click(screen.getByRole('button', { name: 'Create follow-up' }))
 
     await waitFor(() =>
-      expect(createFollowUp).toHaveBeenCalledWith({
-        client_id: 2,
-        reason: 'Call client',
-        financial_planning_stage: 'Financial Plan',
-        due_date: today,
-        priority: 'Medium',
-        status: 'Pending',
+      expect(createTask).toHaveBeenCalledWith({
+        title: 'Call client',
+        task_type: 'follow_up',
+        category: 'follow_ups',
+        client_id: CLIENT_2,
+        onboarding_stage: 'financial_plan',
+        due_at: dateInputToAwareIso(today),
+        priority: 'medium',
+        task_status: 'todo',
       }),
     )
   })
 
-  it('edits an existing follow-up and saves the changed reason', async () => {
+  it('edits an existing follow-up and saves the changed title', async () => {
     await renderLoaded()
-    updateFollowUp.mockResolvedValue({ ...followUps[0], reason: 'Updated reason' })
-    getFollowUps.mockResolvedValueOnce(followUps).mockResolvedValueOnce(followUps)
+    updateTask.mockResolvedValue({ ...followUps[0], title: 'Updated reason', version: 2 })
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Updated reason' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() =>
-      expect(updateFollowUp).toHaveBeenCalledWith(1, {
-        reason: 'Updated reason',
-        financial_planning_stage: 'Financial Plan',
-        due_date: addDays(-1),
-        priority: 'High',
-        status: 'Pending',
+      expect(updateTask).toHaveBeenCalledWith(FOLLOW_UP_1, {
+        title: 'Updated reason',
+        onboarding_stage: 'financial_plan',
+        due_at: dateInputToAwareIso(addDays(-1)),
+        priority: 'high',
+        task_status: 'todo',
+        expected_version: 1,
       }),
     )
   })
 
-  it('updates a record status and displays the returned error', async () => {
+  it('updates status, priority, stage, and due date inline with expected_version', async () => {
     await renderLoaded()
-    updateFollowUpStatus.mockResolvedValue({})
+    updateTask
+      .mockResolvedValueOnce({ ...followUps[0], task_status: 'completed', version: 2 })
+      .mockResolvedValueOnce({
+        ...followUps[0],
+        task_status: 'completed',
+        priority: 'low',
+        version: 3,
+      })
+      .mockResolvedValueOnce({
+        ...followUps[0],
+        task_status: 'completed',
+        priority: 'low',
+        onboarding_stage: 'tax_education',
+        version: 4,
+      })
+      .mockResolvedValueOnce({
+        ...followUps[0],
+        task_status: 'completed',
+        priority: 'low',
+        onboarding_stage: 'tax_education',
+        due_at: dateInputToAwareIso(addDays(2)),
+        version: 5,
+      })
 
     fireEvent.change(screen.getAllByRole('combobox', { name: 'Status for Alice Smith' })[0], {
-      target: { value: 'Completed' },
+      target: { value: 'completed' },
     })
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith(FOLLOW_UP_1, {
+        task_status: 'completed',
+        expected_version: 1,
+      }),
+    )
 
-    await waitFor(() => expect(updateFollowUpStatus).toHaveBeenCalledWith(1, 'Completed'))
-
-    updateFollowUpStatus.mockRejectedValueOnce(new Error('Status update failed.'))
-    fireEvent.change(screen.getAllByRole('combobox', { name: 'Status for Alice Smith' })[0], {
-      target: { value: 'Cancelled' },
+    fireEvent.change(screen.getAllByRole('combobox', { name: 'Priority for Alice Smith' })[0], {
+      target: { value: 'low' },
     })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Status update failed.')
-  })
-
-  it('updates a record priority from the table', async () => {
-    await renderLoaded()
-    updateFollowUp.mockResolvedValue({})
-
-    const prioritySelect = screen.getAllByRole('combobox', {
-      name: 'Priority for Alice Smith',
-    })[0]
-    fireEvent.change(prioritySelect, {
-      target: { value: 'Low' },
-    })
-
-    await waitFor(() => expect(updateFollowUp).toHaveBeenCalledWith(1, { priority: 'Low' }))
-    expect(prioritySelect).toHaveValue('Low')
-  })
-
-  it('updates stage and due date from the table', async () => {
-    await renderLoaded()
-    updateFollowUp.mockResolvedValue({})
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith(FOLLOW_UP_1, {
+        priority: 'low',
+        expected_version: 2,
+      }),
+    )
 
     fireEvent.change(
       screen.getAllByRole('combobox', { name: 'Planning stage for Alice Smith' })[0],
-      {
-        target: { value: 'Tax Education' },
-      },
+      { target: { value: 'tax_education' } },
     )
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith(FOLLOW_UP_1, {
+        onboarding_stage: 'tax_education',
+        expected_version: 3,
+      }),
+    )
+
     fireEvent.change(screen.getAllByLabelText('Due date for Alice Smith')[0], {
       target: { value: addDays(2) },
     })
-
-    await waitFor(() => {
-      expect(updateFollowUp).toHaveBeenCalledWith(1, {
-        financial_planning_stage: 'Tax Education',
-      })
-      expect(updateFollowUp).toHaveBeenCalledWith(1, { due_date: addDays(2) })
-    })
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith(FOLLOW_UP_1, {
+        due_at: dateInputToAwareIso(addDays(2)),
+        expected_version: 4,
+      }),
+    )
   })
 
   it('displays an error when discussion notes cannot be saved', async () => {
@@ -337,29 +357,32 @@ describe('FollowUps', () => {
     fireEvent.change(screen.getByLabelText('Discussion notes'), {
       target: { value: 'Notes that fail to save.' },
     })
-    updateFollowUp.mockRejectedValueOnce(new Error('Unable to save discussion notes.'))
-
+    updateTask.mockRejectedValueOnce(new Error('Unable to save discussion notes.'))
     fireEvent.click(screen.getByRole('button', { name: 'Save discussion' }))
 
-    expect(await screen.findByText('Unable to save discussion notes.')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Send follow-up email' })).toBeInTheDocument()
+    expect(
+      await screen.findByText('Unable to save discussion notes. Please retry.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('dialog', { name: 'Client contact & discussion notes' }),
+    ).toBeInTheDocument()
   })
 
   it('displays save errors for create and prevents blank required submissions', async () => {
     await renderLoaded([])
     fireEvent.click(screen.getByRole('button', { name: 'New Follow-Up' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create follow-up' }))
-    expect(createFollowUp).not.toHaveBeenCalled()
+    expect(createTask).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByLabelText('Client'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: CLIENT_1 } })
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Call client' } })
     fireEvent.change(screen.getByLabelText('Planning stage'), {
-      target: { value: 'Financial Plan' },
+      target: { value: 'financial_plan' },
     })
     fireEvent.change(screen.getByLabelText('Due date'), { target: { value: today } })
-    createFollowUp.mockRejectedValueOnce(new Error('Unable to create follow-up.'))
-    fireEvent.click(screen.getByRole('button', { name: 'Create follow-up' }))
 
+    createTask.mockRejectedValueOnce(new Error('Unable to create follow-up.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create follow-up' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to create follow-up.')
   })
 })

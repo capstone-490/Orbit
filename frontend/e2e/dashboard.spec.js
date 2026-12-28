@@ -119,8 +119,7 @@ test.describe('Advisor dashboard', () => {
     await expect(pending.getByText('2', { exact: true })).toBeVisible()
     const saved = page.waitForResponse(
       (r) =>
-        r.request().method() === 'PATCH' &&
-        new URL(r.url()).pathname.startsWith('/advisors/tasks/'),
+        r.request().method() === 'PATCH' && new URL(r.url()).pathname.includes('/advisors/tasks/'),
     )
     await checkbox.click()
     const res = await saved

@@ -2,10 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logoutAdvisor } from '../api/auth'
 import Navbar from '../components/dashboard/Navbar'
-import { logoutAdvisor } from '../services/AuthApi'
 
-vi.mock('../services/AuthApi', () => ({
+vi.mock('../api/auth', () => ({
   logoutAdvisor: vi.fn(),
 }))
 
@@ -52,6 +52,7 @@ describe('Navbar', () => {
       ['Dashboard', '/dashboard'],
       ['Clients', '/clients'],
       ['Calendar', '/calendar'],
+      ['Availability', '/availability'],
       ['Follow-Ups', '/follow-ups'],
       ['Tasks', '/tasks'],
       ['Documents', '/documents'],
@@ -131,9 +132,7 @@ describe('Navbar', () => {
 
     await waitFor(() => {
       expect(logoutAdvisor).toHaveBeenCalledOnce()
-
       expect(document.getElementById('navbar-navigation')).not.toHaveClass('navbar-content-open')
-
       expect(screen.getByTestId('current-path')).toHaveTextContent('/login')
     })
   })

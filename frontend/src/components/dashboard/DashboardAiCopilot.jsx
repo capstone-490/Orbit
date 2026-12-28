@@ -1,10 +1,11 @@
 // Substantial AI assistance used; verified with frontend tests.
-import '../../styles/DashboardPriorityActions.css'
 import { useState } from 'react'
+import '../../styles/DashboardPriorityActions.css'
 
 // AI next-step suggestions for urgent follow-ups. Purely optional: when AI is
 // off or failing this card shows a short note and nothing else is affected.
 // The advisor stays in control: a suggestion is only saved when approved.
+
 function DashboardAiCopilot({
   actions,
   actionsLoading,
@@ -18,20 +19,20 @@ function DashboardAiCopilot({
 }) {
   const [approvingIds, setApprovingIds] = useState(() => new Set())
   const [actionError, setActionError] = useState('')
-  const actionsById = Object.fromEntries(actions.map((action) => [action.follow_up_id, action]))
+  const actionsById = Object.fromEntries(actions.map((action) => [action.task_id, action]))
 
   const handleApprove = async (suggestion) => {
-    setApprovingIds((current) => new Set(current).add(suggestion.follow_up_id))
+    setApprovingIds((current) => new Set(current).add(suggestion.task_id))
     setActionError('')
     try {
-      await onApprove(suggestion.follow_up_id, suggestion.text)
+      await onApprove(suggestion.task_id, suggestion.text)
     } catch (err) {
       console.error('Failed to approve AI suggestion:', err)
       setActionError('Could not save the suggestion. Please try again.')
     } finally {
       setApprovingIds((current) => {
         const next = new Set(current)
-        next.delete(suggestion.follow_up_id)
+        next.delete(suggestion.task_id)
         return next
       })
     }
@@ -73,13 +74,13 @@ function DashboardAiCopilot({
     return (
       <ul className="ai-copilot-list">
         {suggestions.map((suggestion) => {
-          const action = actionsById[suggestion.follow_up_id]
-          const approving = approvingIds.has(suggestion.follow_up_id)
+          const action = actionsById[suggestion.task_id]
+          const approving = approvingIds.has(suggestion.task_id)
 
           return (
-            <li key={suggestion.follow_up_id} className="ai-copilot-item">
+            <li key={suggestion.task_id} className="ai-copilot-item">
               <span className="ai-copilot-label">Suggested next step</span>
-              {action && <span className="ai-copilot-title">{action.reason}</span>}
+              {action && <span className="ai-copilot-title">{action.title}</span>}
               <p className="ai-copilot-text">{suggestion.text}</p>
               {action && <span className="ai-copilot-meta">{action.client_name}</span>}
 
@@ -93,7 +94,7 @@ function DashboardAiCopilot({
                     type="button"
                     className="ai-copilot-button secondary"
                     disabled={approving}
-                    onClick={() => onDismiss(suggestion.follow_up_id)}
+                    onClick={() => onDismiss(suggestion.task_id)}
                   >
                     Dismiss
                   </button>
@@ -101,7 +102,7 @@ function DashboardAiCopilot({
                     type="button"
                     className="ai-copilot-button primary"
                     disabled={approving}
-                    onClick={() => handleApprove(suggestion)}
+                    onClick={() => void handleApprove(suggestion)}
                   >
                     {approving ? 'Saving…' : '✓ Approve'}
                   </button>

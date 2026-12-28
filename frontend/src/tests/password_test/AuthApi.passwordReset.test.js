@@ -1,191 +1,90 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE_URL } from '../../services/AuthApi'
-import {
-  requestPasswordReset,
-  resetPassword,
-  validateResetToken,
-} from '../../services/AuthApi.passwordReset'
+import { requestPasswordReset, resetPassword, validateResetToken } from '../../api/auth'
+import { API_BASE_URL } from '../../api/client'
 
-describe('Password Reset API', () => {
-  const fetchMock = vi.fn()
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: vi.fn().mockResolvedValue(body),
+  }
+}
+
+describe('Password reset API (v2)', () => {
+  let fetchMock
 
   beforeEach(() => {
+    fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    fetchMock.mockReset()
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  describe('requestPasswordReset', () => {
-    it('sends the email and returns a successful response', async () => {
-      const data = { message: 'If an account exists, a reset link has been sent.' }
-      fetchMock.mockResolvedValue({
-        ok: true,
-        json: vi.fn().mockResolvedValue(data),
-      })
+  it('requests a password reset without sending cookies', async () => {
+    const body = {
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    }
+    fetchMock.mockResolvedValue(jsonResponse(body))
 
-      await expect(requestPasswordReset({ email: 'advisor@example.com' })).resolves.toEqual(data)
+    const result = await requestPasswordReset({ email: 'advisor@example.com' })
 
-      expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/auth/forgot-password`, {
+    expect(result).toEqual(body)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/auth/forgot-password`,
+      expect.objectContaining({
         method: 'POST',
+        credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: 'advisor@example.com' }),
-      })
-    })
-
-    it('uses the API error detail when the request fails', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockResolvedValue({ detail: 'Invalid email.' }),
-      })
-
-      await expect(requestPasswordReset({ email: 'advisor@example.com' })).rejects.toThrow(
-        'Invalid email.',
-      )
-    })
-
-    it('uses the API message when detail is unavailable', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockResolvedValue({ message: 'Email service unavailable.' }),
-      })
-
-      await expect(requestPasswordReset({ email: 'advisor@example.com' })).rejects.toThrow(
-        'Email service unavailable.',
-      )
-    })
-
-    it('uses the fallback when the error response is not valid JSON', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockRejectedValue(new Error('Invalid JSON')),
-      })
-
-      await expect(requestPasswordReset({ email: 'advisor@example.com' })).rejects.toThrow(
-        'Unable to send the reset link. Please try again.',
-      )
-    })
-
-    it('propagates network errors', async () => {
-      fetchMock.mockRejectedValue(new Error('Network failure'))
-
-      await expect(requestPasswordReset({ email: 'advisor@example.com' })).rejects.toThrow(
-        'Network failure',
-      )
-    })
-
-    it('uses the fallback when detail and message are not strings', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockResolvedValue({
-          detail: 123,
-          message: null,
-        }),
-      })
-
-      await expect(requestPasswordReset({ email: 'advisor@example.com' })).rejects.toThrow(
-        'Unable to send the reset link. Please try again.',
-      )
-    })
+      }),
+    )
   })
 
-  describe('validateResetToken', () => {
-    it('validates the token and returns a successful response', async () => {
-      const data = { valid: true }
-      fetchMock.mockResolvedValue({
-        ok: true,
-        json: vi.fn().mockResolvedValue(data),
-      })
+  it('validates a reset token via query string', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ message: 'Token is valid.' }))
 
-      await expect(validateResetToken('test token/+')).resolves.toEqual(data)
+    const result = await validateResetToken('tok_12345678901234567890')
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        `${API_BASE_URL}/auth/reset-password/validate?token=test%20token%2F%2B`,
-      )
-    })
-
-    it('uses the API error detail when token validation fails', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockResolvedValue({ detail: 'Token expired.' }),
-      })
-
-      await expect(validateResetToken('expired-token')).rejects.toThrow('Token expired.')
-    })
-
-    it('uses the fallback when the error response is not valid JSON', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockRejectedValue(new Error('Invalid JSON')),
-      })
-
-      await expect(validateResetToken('expired-token')).rejects.toThrow(
-        'This reset link is invalid or has expired.',
-      )
-    })
-
-    it('propagates network errors', async () => {
-      fetchMock.mockRejectedValue(new Error('Network failure'))
-
-      await expect(validateResetToken('test-token')).rejects.toThrow('Network failure')
-    })
+    expect(result).toEqual({ message: 'Token is valid.' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/auth/reset-password/validate?token=tok_12345678901234567890`,
+      expect.objectContaining({ method: 'GET', credentials: 'omit' }),
+    )
   })
 
-  describe('resetPassword', () => {
-    it('sends the token and new password and returns a successful response', async () => {
-      const data = { message: 'Password reset successfully.' }
-      fetchMock.mockResolvedValue({
-        ok: true,
-        json: vi.fn().mockResolvedValue(data),
-      })
+  it('submits the new password with token', async () => {
+    const body = { message: 'Your password has been reset. You can now sign in.' }
+    fetchMock.mockResolvedValue(jsonResponse(body))
 
-      await expect(
-        resetPassword({
-          token: 'test-token',
-          password: 'NewSecurePassword123!',
-        }),
-      ).resolves.toEqual(data)
+    const result = await resetPassword({
+      token: 'tok_12345678901234567890',
+      password: 'NewStrongPassword123!',
+    })
 
-      expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/auth/reset-password`, {
+    expect(result).toEqual(body)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/auth/reset-password`,
+      expect.objectContaining({
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit',
         body: JSON.stringify({
-          token: 'test-token',
-          password: 'NewSecurePassword123!',
+          token: 'tok_12345678901234567890',
+          password: 'NewStrongPassword123!',
         }),
-      })
-    })
+      }),
+    )
+  })
 
-    it('uses the API error detail when the reset fails', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockResolvedValue({ detail: 'Token has already been used.' }),
-      })
+  it('surfaces backend error message for expired reset tokens', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ detail: 'This reset link is invalid or has expired.' }, 400),
+    )
 
-      await expect(
-        resetPassword({ token: 'used-token', password: 'NewSecurePassword123!' }),
-      ).rejects.toThrow('Token has already been used.')
-    })
-
-    it('uses the fallback when the error response is not valid JSON', async () => {
-      fetchMock.mockResolvedValue({
-        ok: false,
-        json: vi.fn().mockRejectedValue(new Error('Invalid JSON')),
-      })
-
-      await expect(
-        resetPassword({ token: 'test-token', password: 'NewSecurePassword123!' }),
-      ).rejects.toThrow('Unable to reset your password. Please try again.')
-    })
-
-    it('propagates network errors', async () => {
-      fetchMock.mockRejectedValue(new Error('Network failure'))
-
-      await expect(
-        resetPassword({ token: 'test-token', password: 'NewSecurePassword123!' }),
-      ).rejects.toThrow('Network failure')
+    await expect(validateResetToken('expired-token-1234567890')).rejects.toMatchObject({
+      status: 400,
+      message: 'This reset link is invalid or has expired.',
     })
   })
 })

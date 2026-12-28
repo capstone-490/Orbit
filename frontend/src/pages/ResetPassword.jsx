@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react'
 import { FiArrowRight, FiEye, FiEyeOff, FiLock } from 'react-icons/fi'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { resetPassword, validateResetToken } from '../api/auth'
 import orbitLogo from '../assets/orbit-logo.png'
-import { resetPassword, validateResetToken } from '../services/AuthApi.passwordReset'
+import AnimatedOrbitBackground from '../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
 import '../styles/Login.css'
 import '../styles/CreateAccount.css'
-import AnimatedOrbitBackground from '../components/AnimatedOrbitBackground/AnimatedOrbitBackground'
 
 function ResetPassword() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') ?? ''
 
-  // 'checking' | 'valid' | 'invalid'
   const [tokenStatus, setTokenStatus] = useState(token ? 'checking' : 'invalid')
   const [tokenError, setTokenError] = useState(
     token ? '' : 'This reset link is invalid or has expired.',
@@ -78,7 +77,6 @@ function ResetPassword() {
           ? resetError.message
           : 'Unable to reset your password. Please try again.'
 
-      // A consumed or expired token cannot be retried; show the dedicated state.
       if (/invalid or has expired/i.test(message)) {
         setTokenStatus('invalid')
         setTokenError(message)

@@ -4,7 +4,7 @@ FROM node:26-alpine AS base
 ENV PNPM_HOME="/pnpm" \
     PATH="/pnpm:$PATH"
 
-RUN npm install --ignore-scripts --global pnpm@12.16.1
+RUN npm install --ignore-scripts --global pnpm@12.18.0
 
 WORKDIR /workspace
 
@@ -34,8 +34,7 @@ CMD ["pnpm", "dev", "--host", "0.0.0.0"]
 # production build & runtime (nginx)
 # -------------------------------------------------------------------
 FROM deps AS builder
-
-ARG VITE_API_URL=/api/v1
+ARG VITE_API_URL=/api/v2
 ENV VITE_API_URL=${VITE_API_URL}
 
 COPY . .

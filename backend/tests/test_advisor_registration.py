@@ -1,10 +1,13 @@
+from __future__ import annotations
+
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import UniqueViolation
 
+from app.core.security.passwords import hash_password, verify_password
 from app.main import app
-from app.security.passwords import hash_password, verify_password
 
 client = TestClient(app)
 
@@ -15,29 +18,35 @@ VALID_ADVISOR = {
 }
 
 
-def test_password_hashing():
+def _mock_db_cursor(
+    *, fetchone_value=None, side_effect=None
+) -> tuple[MagicMock, MagicMock]:
+    cursor = MagicMock()
+    cursor.fetchone.return_value = fetchone_value
+    if side_effect is not None:
+        cursor.execute.side_effect = side_effect
+    conn = MagicMock()
+    conn.__enter__.return_value = conn
+    conn.cursor.return_value.__enter__.return_value = cursor
+    return conn, cursor
+
+
+def test_password_hashing_roundtrip():
     password = "SecurePassword123!"
     hashed = hash_password(password)
 
     assert hashed != password
-    assert hashed.startswith("$argon2id$")
+    assert hashed.startswith("pbkdf2_sha256$")
     assert verify_password(password, hashed)
     assert not verify_password("WrongPassword123!", hashed)
 
 
 @patch("app.api.v1.routers.advisor_registrations.get_connection")
-def test_successful_registration(mock_get_connection):
-    cursor = MagicMock()
-    cursor.fetchone.return_value = (
-        1,
-        "Test Advisor",
-        "advisor@example.com",
+def test_register_advisor_success(mock_get_connection):
+    conn, cursor = _mock_db_cursor(
+        fetchone_value=(1, "Test Advisor", "advisor@example.com")
     )
-
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    connection.cursor.return_value.__enter__.return_value = cursor
-    mock_get_connection.return_value = connection
+    mock_get_connection.return_value = conn
 
     response = client.post("/api/v1/auth/register", json=VALID_ADVISOR)
 
@@ -47,63 +56,40 @@ def test_successful_registration(mock_get_connection):
         "username": "Test Advisor",
         "email": "advisor@example.com",
     }
-
-    inserted_values = cursor.execute.call_args.args[1]
-    assert inserted_values[0] == "Test Advisor"
-    assert inserted_values[1] == "advisor@example.com"
-    assert inserted_values[2] != VALID_ADVISOR["password"]
-    assert verify_password(VALID_ADVISOR["password"], inserted_values[2])
-
-
-def test_invalid_email():
-    response = client.post(
-        "/api/v1/auth/register",
-        json={**VALID_ADVISOR, "email": "not-an-email"},
+    inserted_username, inserted_email, inserted_hash = cursor.execute.call_args.args[1]
+    assert (inserted_username, inserted_email) == (
+        "Test Advisor",
+        "advisor@example.com",
     )
-
-    assert response.status_code == 422
-
-
-def test_short_password():
-    response = client.post(
-        "/api/v1/auth/register",
-        json={**VALID_ADVISOR, "password": "short"},
-    )
-
-    assert response.status_code == 422
+    assert verify_password(VALID_ADVISOR["password"], inserted_hash)
 
 
-def test_missing_required_field():
-    data = VALID_ADVISOR.copy()
-    del data["username"]
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"email": "not-an-email"},
+        {"password": "short"},
+        {"username": "   "},
+        {"username": None},
+    ],
+    ids=["invalid_email", "short_password", "blank_username", "missing_username"],
+)
+def test_register_advisor_validation_errors(override: dict):
+    payload = {**VALID_ADVISOR, **override}
+    if override.get("username") is None:
+        payload.pop("username", None)
 
-    response = client.post("/api/v1/auth/register", json=data)
-
-    assert response.status_code == 422
-
-
-def test_blank_username():
-    response = client.post(
-        "/api/v1/auth/register",
-        json={**VALID_ADVISOR, "username": "   "},
-    )
+    response = client.post("/api/v1/auth/register", json=payload)
 
     assert response.status_code == 422
 
 
 @patch("app.api.v1.routers.advisor_registrations.get_connection")
-def test_duplicate_email(mock_get_connection):
-    cursor = MagicMock()
-    cursor.execute.side_effect = UniqueViolation(
-        "duplicate key value violates unique constraint"
-    )
-
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    connection.cursor.return_value.__enter__.return_value = cursor
-    mock_get_connection.return_value = connection
+def test_register_advisor_duplicate_email_returns_409(mock_get_connection):
+    conn, _ = _mock_db_cursor(side_effect=UniqueViolation("duplicate key"))
+    mock_get_connection.return_value = conn
 
     response = client.post("/api/v1/auth/register", json=VALID_ADVISOR)
 
     assert response.status_code == 409
-    assert response.json()["detail"] == ("An account with this email already exists.")
+    assert response.json()["detail"] == "An account with this email already exists."

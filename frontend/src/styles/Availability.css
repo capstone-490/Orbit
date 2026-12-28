@@ -1,0 +1,320 @@
+.availability-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 34px 32px 64px;
+  color: #17243d;
+}
+
+.availability-header h1,
+.availability-card h2 {
+  margin: 0;
+}
+
+.availability-header p:not(.eyebrow),
+.card-hint {
+  color: #65728a;
+  margin: 8px 0 0;
+}
+
+.availability-card {
+  background: white;
+  border: 1px solid #e2e8f1;
+  border-radius: 10px;
+  margin-top: 24px;
+  padding: 24px;
+}
+
+.availability-banner {
+  border-radius: 8px;
+  margin: 20px 0 0;
+  padding: 12px 16px;
+}
+
+.availability-error {
+  background: #fdecec;
+  color: #a32020;
+}
+
+.availability-success {
+  background: #e7f6ee;
+  color: #1c6b40;
+}
+
+.availability-page .primary-button,
+.availability-page .secondary-button,
+.icon-button,
+.text-link-button,
+.day-chip {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.availability-page .primary-button {
+  background: #1468d9;
+  border-radius: 6px;
+  color: white;
+  padding: 10px 16px;
+}
+
+.availability-page .secondary-button {
+  background: #edf1f7;
+  border-radius: 6px;
+  color: #34425b;
+  padding: 10px 16px;
+}
+
+.icon-button {
+  align-items: center;
+  background: transparent;
+  border-radius: 6px;
+  color: #34425b;
+  display: inline-flex;
+  padding: 8px;
+}
+
+.icon-button:hover {
+  background: #edf1f7;
+}
+
+.text-link-button {
+  align-items: center;
+  background: transparent;
+  color: #1468d9;
+  display: inline-flex;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.scheme-editor,
+.windows-editor,
+.day-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 260px;
+}
+
+.field select,
+.time-row input {
+  border: 1px solid #cdd6e3;
+  border-radius: 6px;
+  font: inherit;
+  padding: 8px 10px;
+}
+
+.scheme-block {
+  border: 1px solid #e2e8f1;
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+}
+
+.visually-hidden {
+  clip: rect(0 0 0 0);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  width: 1px;
+}
+
+.day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.day-chip {
+  background: #edf1f7;
+  border-radius: 999px;
+  color: #34425b;
+  padding: 6px 10px;
+}
+
+.day-chip-on {
+  background: #1468d9;
+  color: white;
+}
+
+.time-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.form-error {
+  color: #a32020;
+  margin: 0;
+}
+
+.calendar-toolbar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.calendar-toolbar h2 {
+  min-width: 170px;
+  text-align: center;
+}
+
+.calendar-month-actions {
+  margin-left: auto;
+}
+
+.availability-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  list-style: none;
+  margin: 18px 0;
+  padding: 0;
+}
+
+.availability-legend li {
+  align-items: center;
+  color: #65728a;
+  display: flex;
+  gap: 8px;
+}
+
+.legend-swatch {
+  border-radius: 4px;
+  display: inline-block;
+  height: 14px;
+  width: 14px;
+}
+
+.availability-layout {
+  align-items: flex-start;
+  display: flex;
+  gap: 20px;
+}
+
+.availability-grid {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.grid-heading {
+  color: #65728a;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.grid-day {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #17243d;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font: inherit;
+  gap: 2px;
+  min-height: 86px;
+  padding: 8px;
+  text-align: left;
+}
+
+.grid-day:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.grid-day-selected {
+  border-color: #1468d9;
+  box-shadow: 0 0 0 2px #1468d933;
+}
+
+.grid-day-number {
+  font-weight: 700;
+}
+
+.grid-day-hours {
+  font-size: 12px;
+}
+
+.day-default,
+.day-none {
+  background: #eef3fb;
+}
+
+.day-normal {
+  background: #e2f5f2;
+}
+
+.day-vacation {
+  background: #fdf1dc;
+}
+
+.day-panel {
+  border: 1px solid #e2e8f1;
+  border-radius: 10px;
+  padding: 16px;
+  width: 340px;
+}
+
+.day-panel-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.day-panel h3,
+.day-panel h4 {
+  margin: 0;
+}
+
+.day-panel-type {
+  color: #65728a;
+  margin: 4px 0 0;
+}
+
+@media (max-width: 820px) {
+  .availability-page {
+    padding: 24px 16px 48px;
+  }
+
+  .availability-layout {
+    flex-direction: column;
+  }
+
+  .day-panel {
+    width: 100%;
+  }
+
+  .grid-day {
+    min-height: 64px;
+    padding: 6px;
+  }
+
+  .grid-day-hours {
+    display: none;
+  }
+
+  .calendar-month-actions {
+    margin-left: 0;
+  }
+}

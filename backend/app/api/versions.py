@@ -1,3 +1,4 @@
+# No AI-generated code
 from enum import StrEnum
 
 

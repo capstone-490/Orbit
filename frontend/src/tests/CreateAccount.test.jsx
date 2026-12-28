@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerAdvisor } from '../api/auth'
 import CreateAccount from '../pages/CreateAccount'
-import { registerAdvisor } from '../services/AuthApi'
 
-vi.mock('../services/AuthApi', () => ({
+vi.mock('../api/auth', () => ({
   registerAdvisor: vi.fn(),
 }))
 
@@ -17,14 +17,20 @@ function renderRegistration() {
 }
 
 function fillForm({
-  username = 'Test Advisor',
+  displayName = 'Test Advisor',
+  organizationName = '',
   email = 'advisor@example.com',
   password = 'SecurePassword123',
   confirmPassword = password,
 } = {}) {
-  fireEvent.change(screen.getByLabelText(/^username$/i), {
-    target: { value: username },
+  fireEvent.change(screen.getByLabelText(/^full name$/i), {
+    target: { value: displayName },
   })
+  if (organizationName) {
+    fireEvent.change(screen.getByLabelText(/practice \/ organization/i), {
+      target: { value: organizationName },
+    })
+  }
   fireEvent.change(screen.getByLabelText(/^email$/i), {
     target: { value: email },
   })
@@ -45,11 +51,16 @@ describe('CreateAccount', () => {
     vi.clearAllMocks()
   })
 
+  afterEach(() => {
+    cleanup()
+  })
+
   it('renders the registration form', () => {
     renderRegistration()
 
     expect(screen.getByRole('heading', { name: /create your account/i })).toBeInTheDocument()
-    expect(screen.getByLabelText(/^username$/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^full name$/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/practice \/ organization/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/^email$/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/^confirm password$/i)).toBeInTheDocument()
@@ -57,20 +68,22 @@ describe('CreateAccount', () => {
 
   it('registers an advisor with valid details', async () => {
     registerAdvisor.mockResolvedValue({
-      id: 1,
-      username: 'Test Advisor',
+      identity_id: '0195a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+      display_name: 'Test Advisor',
       email: 'advisor@example.com',
     })
 
     renderRegistration()
-    fillForm()
+    fillForm({ organizationName: 'Maple Leaf Advisory' })
     submitForm()
 
     await waitFor(() => {
       expect(registerAdvisor).toHaveBeenCalledWith({
-        username: 'Test Advisor',
+        display_name: 'Test Advisor',
         email: 'advisor@example.com',
         password: 'SecurePassword123',
+        organization_name: 'Maple Leaf Advisory',
+        timezone: expect.any(String),
       })
     })
 

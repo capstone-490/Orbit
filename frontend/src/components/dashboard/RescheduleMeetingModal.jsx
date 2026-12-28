@@ -1,7 +1,7 @@
 import { DayPicker } from '@daypicker/react'
 import { useState } from 'react'
 import '@daypicker/react/style.css'
-import { rescheduleMeeting } from '../../services/MeetingApi'
+import { rescheduleMeeting } from '../../api/meetings'
 import '../../styles/RescheduleMeetingModal.css'
 
 function RescheduleMeetingModal({ meeting, onClose, onSuccess }) {
@@ -35,11 +35,17 @@ function RescheduleMeetingModal({ meeting, onClose, onSuccess }) {
       return
     }
 
+    const durationMinutes = meeting.durationMinutes || 30
+    const newEnd = new Date(newStart.getTime() + durationMinutes * 60_000)
+
     setSaving(true)
 
     try {
-      await rescheduleMeeting(meeting.id, newStart.toISOString())
-      await onSuccess()
+      await rescheduleMeeting(meeting.id, {
+        start_at: newStart.toISOString(),
+        end_at: newEnd.toISOString(),
+      })
+      await onSuccess?.()
       onClose()
     } catch (err) {
       if (err.status === 409) {
@@ -80,7 +86,7 @@ function RescheduleMeetingModal({ meeting, onClose, onSuccess }) {
           {meeting.clientName ? ` with ${meeting.clientName}` : ''}.
         </p>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <DayPicker
             mode="single"
             selected={selectedDate}

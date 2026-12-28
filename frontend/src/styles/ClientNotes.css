@@ -1,0 +1,368 @@
+/*
+ * Substantial AI assistance used.
+ * AI was used to assist with component styling, responsive layouts,
+ * note history cards, action buttons, and confirmation dialogs.
+ * The styling was reviewed, adapted, and visually tested by me.
+ */
+.client-notes {
+  padding: 24px;
+}
+
+.client-notes-header,
+.client-note-header,
+.client-notes-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.client-notes-header {
+  margin-bottom: 24px;
+}
+
+.client-notes-header h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  color: #142238;
+}
+
+.client-notes-header p {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.client-notes-add-button {
+  background: #0758db;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.client-notes-add-button:hover {
+  background: #0648b5;
+}
+
+.client-notes-add-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.client-notes-empty {
+  padding: 48px 24px;
+  text-align: center;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.client-notes-empty h3 {
+  color: #142238;
+  margin-bottom: 8px;
+}
+
+.client-notes-empty p {
+  color: #64748b;
+  margin-bottom: 24px;
+  font-size: 14px;
+}
+
+.client-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.client-notes-count {
+  color: #64748b;
+  font-size: 13px;
+  margin: 0;
+}
+
+.client-note-card {
+  background: #f0f4ff;
+  border: 1px solid #dce5f5;
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.client-note-header h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #142238;
+}
+
+.client-note-header time {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.client-note-content {
+  color: #334155;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.client-note-author {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.client-notes-modal {
+  width: min(500px, calc(100% - 32px));
+  max-height: 90vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: white;
+  color: #142238;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 15%);
+}
+
+.client-notes-modal::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.client-notes-modal h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.client-notes-modal p {
+  font-size: 14px;
+  color: #64748b;
+  margin-bottom: 24px;
+}
+
+.client-notes-close {
+  background: transparent;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  color: #64748b;
+}
+
+.client-notes-modal label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+}
+
+.client-notes-modal input,
+.client-notes-modal textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.client-notes-modal textarea {
+  resize: vertical;
+}
+
+.client-notes-modal input:focus,
+.client-notes-modal textarea:focus {
+  outline: 2px solid #0758db;
+  outline-offset: 1px;
+}
+
+.client-notes-character-count {
+  display: block;
+  text-align: right;
+  color: #64748b;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.client-notes-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.client-notes-cancel-button {
+  padding: 10px 16px;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .client-notes {
+    padding: 16px;
+  }
+
+  .client-notes-header,
+  .client-note-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}
+
+/* US 40 - Note editing and version history */
+
+.client-note-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.client-note-edited {
+  background: #e2e8f0;
+  color: #475569;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.client-note-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.client-note-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.client-note-action-button {
+  background: transparent;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0758db;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.client-note-action-button:hover {
+  background: #e0eaff;
+  border-color: #0758db;
+}
+
+.client-note-action-button:focus-visible {
+  outline: 2px solid #0758db;
+  outline-offset: 2px;
+}
+
+.client-note-history-modal {
+  width: min(650px, calc(100% - 32px));
+}
+
+.client-note-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.client-note-history-card {
+  background: #f8fafc;
+  border: 1px solid #dce5f5;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.client-note-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.client-note-history-header h3 {
+  margin: 0;
+  color: #0758db;
+  font-size: 14px;
+}
+
+.client-note-history-header time {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.client-note-history-card h4 {
+  margin: 12px 0 8px;
+  color: #142238;
+  font-size: 14px;
+}
+
+.client-note-history-card .client-note-content {
+  margin: 8px 0 12px;
+  color: #334155;
+}
+
+/* Note deletion */
+
+.client-note-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.client-note-header {
+  align-items: flex-start;
+}
+
+.client-note-delete-button {
+  color: #dc2626;
+  border-color: #fca5a5;
+}
+
+.client-note-delete-button:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.client-note-delete-button:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+
+.client-notes-confirm-delete {
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.client-notes-confirm-delete:hover {
+  background: #b91c1c;
+}
+
+.client-notes-confirm-delete:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

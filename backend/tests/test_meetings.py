@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.api.v1.routers import meetings
@@ -302,8 +303,8 @@ def test_list_completed_meetings(mock_db):
 
 def test_list_meetings_for_client(mock_db):
     mock_db.fetchall.return_value = [
-        (1, 1, 1, "2024-06-01T10:00:00Z", "Scheduled"),
-        (2, 1, 2, "2024-06-02T11:00:00Z", "Completed"),
+        (1, 1, 1, "2024-06-01T10:00:00Z", "Scheduled", 45),
+        (2, 1, 2, "2024-06-02T11:00:00Z", "Completed", 60),
     ]
     mock_db.description = [
         SimpleNamespace(name="id"),
@@ -311,6 +312,7 @@ def test_list_meetings_for_client(mock_db):
         SimpleNamespace(name="advisor_id"),
         SimpleNamespace(name="meeting_date"),
         SimpleNamespace(name="completion_status"),
+        SimpleNamespace(name="duration_minutes"),
     ]
 
     response = client.get("/api/v1/meetings/1/1")
@@ -323,6 +325,7 @@ def test_list_meetings_for_client(mock_db):
             "advisor_id": 1,
             "meeting_date": "2024-06-01T10:00:00Z",
             "completion_status": "Scheduled",
+            "duration_minutes": 45,
         },
         {
             "id": 2,
@@ -330,6 +333,7 @@ def test_list_meetings_for_client(mock_db):
             "advisor_id": 2,
             "meeting_date": "2024-06-02T11:00:00Z",
             "completion_status": "Completed",
+            "duration_minutes": 60,
         },
     ]
 
@@ -337,6 +341,7 @@ def test_list_meetings_for_client(mock_db):
     query, params = mock_db.execute.call_args.args
 
     assert "SELECT id, client_id, advisor_id, meeting_date, completion_status" in query
+    assert "duration_minutes" in query
     assert params["advisor_id"] == 1
     assert params["client_id"] == 1
 
@@ -371,6 +376,7 @@ def test_reschedule_meeting_success(mock_db):
         datetime(2030, 5, 30, 10, tzinfo=UTC),
         30,  # duration
         "Scheduled",
+        None,  # no Google Calendar event
     )
     mock_reschedule_queries(mock_db, meeting)
 
@@ -385,11 +391,43 @@ def test_reschedule_meeting_success(mock_db):
     assert data["client_id"] == 2
     assert data["advisor_id"] == 1
     assert data["duration_minutes"] == 30
-    assert data["notification_status"] == "not_implemented"
+    assert data["notification_status"] == "no_calendar_event"
 
     assert mock_db.execute.call_count == 4
     update_query = mock_db.execute.call_args_list[-1].args[0]
     assert "UPDATE t_meetings" in update_query
+
+
+def test_reschedule_patches_google_before_updating_orbit(mock_db, monkeypatch):
+    meeting = (1, 2, 1, datetime(2030, 5, 30, 10, tzinfo=UTC), 30, "Scheduled", "evt-1")
+    mock_reschedule_queries(mock_db, meeting)
+    patch_event = MagicMock(return_value=True)
+    monkeypatch.setattr(meetings, "update_calendar_event_time", patch_event)
+
+    response = client.patch(RESCHEDULE_URL, json={"new_start": FUTURE_START})
+
+    assert response.status_code == 200
+    assert response.json()["notification_status"] == "calendar_updated"
+    patch_event.assert_called_once_with(
+        1, "evt-1", datetime.fromisoformat(FUTURE_START), 30
+    )
+    assert mock_db.execute.call_args_list[-1].args[0].lstrip().startswith("UPDATE")
+
+
+def test_google_failure_does_not_update_meeting(mock_db, monkeypatch):
+    meeting = (1, 2, 1, datetime(2030, 5, 30, 10, tzinfo=UTC), 30, "Scheduled", "evt-1")
+    mock_reschedule_queries(mock_db, meeting)
+
+    def fail_update(*_args):
+        raise HTTPException(status_code=502, detail="Calendar failed")
+
+    monkeypatch.setattr(meetings, "update_calendar_event_time", fail_update)
+    response = client.patch(RESCHEDULE_URL, json={"new_start": FUTURE_START})
+
+    assert response.status_code == 502
+    assert not any(
+        "UPDATE t_meetings" in call.args[0] for call in mock_db.execute.call_args_list
+    )
 
 
 def test_reschedule_meeting_conflict(mock_db):
@@ -400,6 +438,7 @@ def test_reschedule_meeting_conflict(mock_db):
         datetime(2030, 5, 30, 10, tzinfo=UTC),
         30,
         "Scheduled",
+        None,
     )
     mock_db.fetchone.side_effect = [
         meeting,
@@ -424,6 +463,7 @@ def test_reschedule_completed_meeting(mock_db):
         datetime(2030, 5, 30, 10, tzinfo=UTC),
         30,
         "Completed",
+        None,
     )
 
     response = client.patch(
@@ -619,3 +659,20 @@ def test_briefing_notes_read_only(mock_db):
         assert "INSERT INTO" not in query
         assert "UPDATE " not in query
         assert "DELETE FROM" not in query
+
+
+@pytest.fixture(autouse=True)
+def notify_client(monkeypatch):
+    mock = MagicMock()
+    monkeypatch.setattr(meetings, "notify_client_rescheduled", mock)
+    return mock
+
+
+def test_advisor_reschedule_notifies_client(mock_db, notify_client):
+    meeting = (1, 2, 1, datetime(2030, 5, 30, 10, tzinfo=UTC), 30, "Scheduled", None)
+    mock_reschedule_queries(mock_db, meeting)
+
+    response = client.patch(RESCHEDULE_URL, json={"new_start": FUTURE_START})
+
+    assert response.status_code == 200
+    notify_client.assert_called_once_with(1, datetime.fromisoformat(FUTURE_START), None)

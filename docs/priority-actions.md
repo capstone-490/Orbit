@@ -23,6 +23,7 @@ Sorted by: category (overdue, due soon, high priority), then priority (High, Med
 
 ## AI suggestions
 
-- Off by default. Enable with `AI_SUGGESTIONS_ENABLED=true`, `AI_BASE_URL` and `AI_MODEL`.
+- Off by default. Enable with `AI_SUGGESTIONS_ENABLED=true` and an AI provider (`AI_OLLAMA_BASE_URL` and `AI_OLLAMA_MODEL`, and/or the `AI_FALLBACK_*` variables). Requests go through the AI gateway; see the "AI Gateway" section of `backend/README.md`.
+
 - Only the follow-up reason, stage, priority and urgency are sent; never client names or contact details.
 - If AI fails, the dashboard still works and shows "unavailable".
