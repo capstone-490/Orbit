@@ -45,9 +45,12 @@ services:
         python -m scripts.provision_db_credentials &&
         python -m scripts.load_feature_flags
     env_file:
-      - .env
-      - /opt/orbit/staging.env
-      - /run/orbit/app.env
+      - path: .env
+        required: false
+      - path: /opt/orbit/staging.env
+        required: false
+      - path: /run/orbit/app.env
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: 5432
