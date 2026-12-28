@@ -4,7 +4,7 @@ name: Build staging images
 
 on:
   push:
-    branches: [main, testing-stag-deploy]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

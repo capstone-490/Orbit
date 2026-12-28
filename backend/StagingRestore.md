@@ -105,8 +105,6 @@ time docker exec -i orbit-db-1 sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGR
 grep -i "error" restore.log
 ```
 
-Then continue with step 6. Database-level settings that are not in the dump are lost, so check the app afterwards.
-
 ---
 
 ## 4. Bring the app back
