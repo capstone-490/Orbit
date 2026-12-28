@@ -46,6 +46,8 @@ services:
         python -m scripts.load_feature_flags
     env_file:
       - .env
+      - /opt/orbit/staging.env
+      - /run/orbit/app.env
     environment:
       DB_HOST: db
       DB_PORT: 5432
@@ -63,6 +65,8 @@ services:
     pull_policy: always
     env_file:
       - .env
+      - /opt/orbit/staging.env
+      - /run/orbit/app.env
     environment:
       DB_HOST: db
       ENVIRONMENT: staging
