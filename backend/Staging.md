@@ -114,7 +114,7 @@ Create `/opt/orbit/.env` with mode `600`.
 | `LOG_FULL_STACK` | `fakse` |
 | `FRONTEND_URL`, `BACKEND_URL` | `https://staging.orbit-project.online` |
 | `CORS_ORIGINS` | `["https://staging.orbit-project.online"]` |
-| `VITE_API_URL` | `https://staging.orbit-project.online/api/v1` |
+| `VITE_API_URL` | `https://staging.orbit-project.online/api/v2` |
 | `SECRET_KEY`, `ORBIT_AUTH_SECRET`, `ORBIT_ANONYMIZATION_SECRET` | `openssl rand -hex 64` |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | <openssl rand -base64 32 | tr '+/' '-_'> |
 | `DB_HOST`, `DB_PORT`, `DB_DRIVER` | `db`, `5432`, `postgresql+psycopg` |

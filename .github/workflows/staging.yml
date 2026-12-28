@@ -53,7 +53,7 @@ jobs:
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: ${{ matrix.name == 'frontend' && 'VITE_API_URL=/api/v1' || '' }}
+          build-args: ${{ matrix.name == 'frontend' && 'VITE_API_URL=/api/v2' || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
   
