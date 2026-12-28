@@ -90,7 +90,7 @@ echo "select version_num from alembic_version;" | docker exec -i orbit-db-1 sh -
 Differences in counts are expected, because the data comes from an earlier time. Check that the tables you care about match what the dump's date implies. Compare the revision with the head of the image you will run:
 
 ```bash
-IMAGE_TAG=<sha> docker compose -f compose.staging.yml run --rm --no-deps -T migration alembic -c /app/alembic.ini heads </dev/null
+IMAGE_TAG=<sha> docker compose -f compose.server-staging.yml run --rm --no-deps -T migration alembic -c /app/alembic.ini heads </dev/null
 ```
 
 ---

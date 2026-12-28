@@ -7,7 +7,7 @@ A DigitalOcean Droplet in Toronto (TOR1) running the docker images from main. Ev
 - **URL:** https://staging.orbit-project.online
 - **Host:** DigitalOcean Droplet , region TOR1, Docker on Ubuntu
 - **Images:** `ghcr.io/capstone-490/orbit-backend` and `ghcr.io/capstone-490/orbit-frontend`, tagged with the full commit SHA
-- **Compose file on the server:** `/opt/orbit/compose.staging.yml`
+- **Compose file on the server:** `/opt/orbit/compose.server-staging.yml`
 
 
 ## 1. How it works
@@ -174,8 +174,8 @@ Manual alternative on the server:
 ```bash
 cd /opt/orbit
 TAG=<full sha>
-IMAGE_TAG=$TAG docker compose -f compose.staging.yml pull backend frontend
-IMAGE_TAG=$TAG docker compose -f compose.staging.yml up -d --no-deps backend frontend
+IMAGE_TAG=$TAG docker compose -f compose.server-staging.yml pull backend frontend
+IMAGE_TAG=$TAG docker compose -f compose.server-staging.yml up -d --no-deps backend frontend
 cp .current_tag .previous_tag && echo "$TAG" > .current_tag
 ```
 
@@ -194,8 +194,8 @@ Use this when a migration was destructive or incompatible with the older code. *
 3. Run **Roll back staging** with the SHA that matches the dump.
 4. Verify that `alembic current` matches `alembic heads` for that image:
    ```bash
-   IMAGE_TAG=<sha> docker compose -f compose.staging.yml run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
-   IMAGE_TAG=<sha> docker compose -f compose.staging.yml run --rm --no-deps -T migration alembic -c /app/alembic.ini heads </dev/null
+   IMAGE_TAG=<sha> docker compose -f compose.server-staging.yml run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
+   IMAGE_TAG=<sha> docker compose -f compose.server-staging.yml run --rm --no-deps -T migration alembic -c /app/alembic.ini heads </dev/null
    ```
 
 A server rebuilt from scratch needs the migration and `provision_db_credentials` to run first.

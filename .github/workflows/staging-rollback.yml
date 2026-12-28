@@ -46,7 +46,7 @@ jobs:
           cd /opt/orbit
           tag="${TARGET:-$(cat .previous_tag)}"
           [ -n "$tag" ] || { echo "No target tag and no .previous_tag"; exit 1; }
-          dc="docker compose -f compose.staging.yml"
+          dc="docker compose -f compose.server-staging.yml"
           echo "Rolling back to $tag"
           IMAGE_TAG="$tag" $dc pull backend frontend
           IMAGE_TAG="$tag" $dc up -d --no-deps backend frontend </dev/null

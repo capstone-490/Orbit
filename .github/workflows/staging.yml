@@ -80,7 +80,7 @@ jobs:
         env:
           HOST: ${{ secrets.STAGING_HOST }}
           USER: ${{ secrets.STAGING_USER }}
-        run: scp compose.staging.yml "$USER@$HOST:/opt/orbit/compose.staging.yml"
+        run: scp compose.server-staging.yml "$USER@$HOST:/opt/orbit/compose.server-staging.yml"
 
       - name: Deploy
         env:
@@ -91,7 +91,7 @@ jobs:
           ssh "$USER@$HOST" "IMAGE_TAG=$IMAGE_TAG bash -s" <<'EOF'
           set -euo pipefail
           cd /opt/orbit
-          dc="docker compose -f compose.staging.yml"
+          dc="docker compose -f compose.server-staging.yml"
 
           $dc pull
 
