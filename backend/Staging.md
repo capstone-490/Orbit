@@ -1,3 +1,5 @@
+Above 50% AI-generated
+
 # Staging environment
 
 A DigitalOcean Droplet in Toronto (TOR1) running the docker images from main. Every merge to `main` builds the backend and frontend images, deploys them, runs database migrations, and smoke-tests

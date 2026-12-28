@@ -1,3 +1,5 @@
+Above 50% AI-generated
+
 # Staging database restore
 
 Full procedure for restoring the staging database from a backup. It expands section 5.2 of [`Staging.md`](staging.md).
