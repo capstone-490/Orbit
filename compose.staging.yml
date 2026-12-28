@@ -69,9 +69,12 @@ services:
     image: ghcr.io/capstone-490/orbit-backend:${IMAGE_TAG:?Set IMAGE_TAG}
     pull_policy: always
     env_file:
-      - .env
-      - /opt/orbit/staging.env
-      - /run/orbit/app.env
+      - path: .env
+        required: false
+      - path: /opt/orbit/staging.env
+        required: false
+      - path: /run/orbit/app.env
+        required: false
     environment:
       DB_HOST: db
       ENVIRONMENT: staging
