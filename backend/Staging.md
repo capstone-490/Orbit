@@ -111,8 +111,9 @@ Create `/opt/orbit/.env` with mode `600`.
 | `DEBUG`, `ENABLE_DEBUG_ROUTES` | `false` |
 | `METRICS_ENABLED`| `true` |
 | `LOG_LEVEL` | `INFO` |
-| `LOG_FULL_STACK` | `fakse` |
+| `LOG_FULL_STACK` | `false` |
 | `FRONTEND_URL`, `BACKEND_URL` | `https://staging.orbit-project.online` |
+| `PUBLIC_HOST` | `staging.orbit-project.online` |
 | `CORS_ORIGINS` | `["https://staging.orbit-project.online"]` |
 | `VITE_API_URL` | `https://staging.orbit-project.online/api/v2` |
 | `SECRET_KEY`, `ORBIT_AUTH_SECRET`, `ORBIT_ANONYMIZATION_SECRET` | `openssl rand -hex 64` |

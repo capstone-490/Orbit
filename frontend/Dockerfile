@@ -42,7 +42,8 @@ RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 
-COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=nginx:nginx nginx.conf /etc/nginx/templates/default.conf.template
+COPY security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=builder --chown=nginx:nginx /workspace/dist /usr/share/nginx/html
 
 USER nginx
