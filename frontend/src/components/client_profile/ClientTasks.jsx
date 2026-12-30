@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { listMeetings } from '../../api/meetings'
 import { createTask, deleteTask, listTasks, updateTask } from '../../api/tasks'
 import {
   awareIsoToDateInput,
@@ -20,6 +21,7 @@ const TASK_FILTERS = [
 
 export default function ClientTasks({ client, clientId }) {
   const [tasks, setTasks] = useState([])
+  const [meetings, setMeetings] = useState([])
   const [selectedFilter, setSelectedFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -31,6 +33,7 @@ export default function ClientTasks({ client, clientId }) {
   const [priority, setPriority] = useState('medium')
   const [onboardingStage, setOnboardingStage] = useState(() => client.onboarding_stage ?? '')
   const [dueDate, setDueDate] = useState('')
+  const [meetingId, setMeetingId] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
 
@@ -47,6 +50,12 @@ export default function ClientTasks({ client, clientId }) {
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
+      })
+
+    listMeetings({ client_id: clientId, limit: 100, signal: controller.signal })
+      .then((data) => setMeetings(Array.isArray(data) ? data : []))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setError(err.message || 'Unable to load meetings.')
       })
     return () => controller.abort()
   }, [clientId, reloadTick])
@@ -86,11 +95,13 @@ export default function ClientTasks({ client, clientId }) {
         priority,
         onboarding_stage: resolvedStage,
         due_at: dueAt,
+        meeting_id: meetingId || null,
         task_status: 'todo',
       })
       setTasks((prev) => [created, ...prev])
       setTitle('')
       setDueDate('')
+      setMeetingId('')
     } catch (err) {
       setCreateError(err.message || 'Unable to create task.')
     } finally {
@@ -113,6 +124,31 @@ export default function ClientTasks({ client, clientId }) {
         triggerReload()
       } else {
         setError(err.message || 'Unable to update task.')
+      }
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev)
+        next.delete(task.id)
+        return next
+      })
+    }
+  }
+
+  const handleMeetingChange = async (task, nextMeetingId) => {
+    setBusyIds((prev) => new Set(prev).add(task.id))
+    setError('')
+    try {
+      const updated = await updateTask(task.id, {
+        meeting_id: nextMeetingId || null,
+        expected_version: task.version,
+      })
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t)))
+    } catch (err) {
+      if (err.status === 409) {
+        setError('Task was modified elsewhere. Refreshed to latest version.')
+        triggerReload()
+      } else {
+        setError(err.message || 'Unable to update task meeting.')
       }
     } finally {
       setBusyIds((prev) => {
@@ -149,6 +185,12 @@ export default function ClientTasks({ client, clientId }) {
     return true
   })
   const clientEmail = typeof client.email === 'string' ? client.email.trim() : ''
+  const meetingTitleById = new Map(meetings.map((meeting) => [meeting.id, meeting.title]))
+  const upcomingMeetings = meetings.filter(
+    (meeting) =>
+      ['scheduled', 'rescheduled'].includes(meeting.completion_status) &&
+      new Date(meeting.scheduled_at) > new Date(),
+  )
 
   return (
     <section aria-labelledby="client-tasks-heading">
@@ -218,6 +260,17 @@ export default function ClientTasks({ client, clientId }) {
               onChange={(e) => setDueDate(e.target.value)}
             />
           </label>
+          <label>
+            Meeting (Optional)
+            <select value={meetingId} onChange={(e) => setMeetingId(e.target.value)}>
+              <option value="">No meeting</option>
+              {upcomingMeetings.map((meeting) => (
+                <option key={meeting.id} value={meeting.id}>
+                  {meeting.title}
+                </option>
+              ))}
+            </select>
+          </label>
           {taskType === 'follow_up' && (
             <label>
               Planning Stage *
@@ -267,6 +320,7 @@ export default function ClientTasks({ client, clientId }) {
               task.task_type === 'follow_up' ? FOLLOW_UP_STATUSES : TASK_STATUSES
             const dueLabel = awareIsoToDateInput(task.due_at) || 'No due date'
             const isBusy = busyIds.has(task.id)
+            const meetingTitle = task.meeting_id ? meetingTitleById.get(task.meeting_id) : null
 
             return (
               <li key={task.id} className="client-sublist-item">
@@ -276,8 +330,22 @@ export default function ClientTasks({ client, clientId }) {
                     {task.task_type === 'follow_up' ? 'Follow-Up' : 'Task'} ·{' '}
                     {TASK_PRIORITY_LABEL[task.priority] ?? task.priority} · Due {dueLabel}
                   </small>
+                  {meetingTitle && <small>Meeting: {meetingTitle}</small>}
                 </div>
                 <div className="client-sublist-actions">
+                  <select
+                    aria-label={`Meeting for ${task.title}`}
+                    value={task.meeting_id ?? ''}
+                    disabled={isBusy}
+                    onChange={(e) => void handleMeetingChange(task, e.target.value)}
+                  >
+                    <option value="">No meeting</option>
+                    {upcomingMeetings.map((meeting) => (
+                      <option key={meeting.id} value={meeting.id}>
+                        {meeting.title}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     aria-label={`Status for ${task.title}`}
                     value={task.task_status}

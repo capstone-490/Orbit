@@ -27,6 +27,7 @@ function mapMeetingsToSchedule(meetings) {
     completionStatus: meeting.completion_status,
     locationOrPlatform: meeting.location_or_platform,
     meetUrl: meeting.meeting_url,
+    linkedTasks: meeting.linked_tasks ?? [],
   }))
 }
 

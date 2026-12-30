@@ -608,6 +608,7 @@ class AbstractMeetingRepository(ABC):
         end_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[MeetingListItem]:
         raise NotImplementedError
 
@@ -649,7 +650,28 @@ class AbstractTaskRepository(ABC):
         priority: TaskPriority | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[TaskListItem]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_for_meeting(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        meeting_id: UUID,
+    ) -> list[Task]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def clear_meeting_link(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        meeting_id: UUID,
+    ) -> None:
         raise NotImplementedError
 
     @abstractmethod

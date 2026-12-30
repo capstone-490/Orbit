@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import RowMapping, insert, select, update
+from sqlalchemy import RowMapping, func, insert, select, update
 
 from app.domain.entities import Task
 from app.domain.enums import (
@@ -61,6 +61,7 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
         priority: TaskPriority | None = None,
         limit: int = 50,
         offset: int = 0,
+        newest_first: bool = False,
     ) -> list[TaskListItem]:
         stmt = (
             select(
@@ -75,10 +76,15 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
                 t.c.advisor_membership_id == advisor_membership_id,
                 t.c.deleted_at.is_(None),
             )
-            .order_by(t.c.due_at.asc().nullslast(), t.c.id.asc())
             .limit(limit)
             .offset(offset)
         )
+        if newest_first:
+            # same date the timeline shows for a task
+            occurred = func.coalesce(t.c.completed_at, t.c.created_at)
+            stmt = stmt.order_by(occurred.desc().nullslast(), t.c.id.desc())
+        else:
+            stmt = stmt.order_by(t.c.due_at.asc().nullslast(), t.c.id.asc())
         if client_id is not None:
             stmt = stmt.where(t.c.client_id == client_id)
         if task_type is not None:
@@ -98,6 +104,44 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
             )
             for row in await self._all(stmt)
         ]
+
+    async def list_for_meeting(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        meeting_id: UUID,
+    ) -> list[Task]:
+        stmt = (
+            active_subscription_select(t, organization_id, subscription_id)
+            .where(
+                t.c.advisor_membership_id == advisor_membership_id,
+                t.c.meeting_id == meeting_id,
+                t.c.deleted_at.is_(None),
+            )
+            .order_by(t.c.due_at.asc().nullslast(), t.c.id.asc())
+        )
+        return [self._row_to_entity(row) for row in await self._all(stmt)]
+
+    async def clear_meeting_link(
+        self,
+        organization_id: UUID,
+        subscription_id: UUID,
+        advisor_membership_id: UUID,
+        meeting_id: UUID,
+    ) -> None:
+        stmt = (
+            update(t)
+            .where(
+                t.c.organization_id == organization_id,
+                t.c.subscription_id == subscription_id,
+                t.c.advisor_membership_id == advisor_membership_id,
+                t.c.meeting_id == meeting_id,
+                t.c.deleted_at.is_(None),
+            )
+            .values(meeting_id=None)
+        )
+        await self._session.execute(stmt)
 
     async def list_priority_action_candidates(
         self,
@@ -170,7 +214,6 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
                 advisor_membership_id=task.advisor_membership_id,
                 folder_id=task.folder_id,
                 client_id=task.client_id,
-                meeting_id=task.meeting_id,
                 assignee_membership_id=task.assignee_membership_id,
                 assignee_agent_id=task.assignee_agent_id,
                 assigned_at=task.assigned_at,
@@ -208,6 +251,7 @@ class SqlAlchemyTaskRepository(BaseSqlAlchemyRepository, AbstractTaskRepository)
     @staticmethod
     def _mutable_values(task: Task) -> dict[str, object]:
         return {
+            "meeting_id": task.meeting_id,
             "task_type": task.task_type.value,
             "category": task.category.value,
             "title": task.title,

@@ -1,0 +1,57 @@
+.meeting-tasks {
+  margin-top: 10px;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.meeting-tasks summary {
+  cursor: pointer;
+  color: #1747bd;
+  font-weight: 600;
+}
+
+.meeting-tasks summary:focus-visible,
+.meeting-tasks input:focus-visible {
+  outline: 2px solid #1747bd;
+  outline-offset: 3px;
+}
+
+.meeting-tasks ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting-task-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.meeting-task-label input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #1747bd;
+  cursor: pointer;
+}
+
+.meeting-task-label input:disabled {
+  cursor: default;
+}
+
+.meeting-tasks .is-completed {
+  color: #64748b;
+  text-decoration: line-through;
+}
+
+.meeting-tasks .meeting-tasks-error {
+  margin: 8px 0 0;
+  color: #b42318;
+}

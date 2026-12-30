@@ -24,6 +24,7 @@ from app.services.notes import NoteService
 from app.services.protection_needs import ProtectionNeedService
 from app.services.public_booking import PublicBookingService
 from app.services.tasks import TaskService
+from app.services.timeline import TimelineService
 
 
 def get_clock() -> datetime:
@@ -134,3 +135,10 @@ def get_client_chat_service(
     gateway: AIGateway | None = Depends(get_client_chat_gateway),
 ) -> ClientChatService:
     return ClientChatService(clients, notes, gateway)
+
+
+def get_timeline_service(
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    authorizer: AbstractAuthorizer = Depends(get_authorizer),
+) -> TimelineService:
+    return TimelineService(uow, authorizer)

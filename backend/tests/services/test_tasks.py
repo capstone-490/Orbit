@@ -15,6 +15,7 @@ from app.dependencies.authentication import AuthPrincipal
 from app.domain.entities import AdvisorProfile, Client, Meeting, Task
 from app.domain.enums import (
     ClientStatus,
+    MeetingCompletionStatus,
     OnboardingStage,
     TaskCategory,
     TaskPriority,
@@ -373,6 +374,134 @@ async def test_create_task_rejects_inaccessible_client_or_meeting(
 
     mock_uow.tasks.add.assert_not_awaited()
     mock_uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_task_meeting_link_clears_and_enqueues_revocation(
+    service: TaskService,
+    mock_uow: MagicMock,
+) -> None:
+    task = _make_mask(meeting_id=MEETING_ID)
+    mock_uow.tasks.get_by_id.return_value = task
+
+    updated = await service.update_task(
+        PRINCIPAL,
+        task_id=TASK_ID,
+        meeting_id=None,
+        now=NOW,
+    )
+
+    assert updated.meeting_id is None
+    mock_uow.outbox.enqueue_tuple_revocations.assert_awaited_once()
+    mock_uow.outbox.enqueue_tuple_upserts.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_task_meeting_link_adds_and_enqueues_upsert(
+    service: TaskService,
+    mock_uow: MagicMock,
+) -> None:
+    task = _make_mask(meeting_id=None)
+    mock_uow.tasks.get_by_id.return_value = task
+    mock_uow.meetings.get_by_id.return_value = _make_meeting()
+
+    updated = await service.update_task(
+        PRINCIPAL,
+        task_id=TASK_ID,
+        meeting_id=MEETING_ID,
+        now=NOW,
+    )
+
+    assert updated.meeting_id == MEETING_ID
+    mock_uow.outbox.enqueue_tuple_upserts.assert_awaited_once()
+    mock_uow.outbox.enqueue_tuple_revocations.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_task_rejects_invalid_meeting_link_value(
+    service: TaskService,
+    mock_uow: MagicMock,
+) -> None:
+    mock_uow.tasks.get_by_id.return_value = _make_mask(meeting_id=None)
+
+    with pytest.raises(ValidationDomainError, match="UUID or null"):
+        await service.update_task(
+            PRINCIPAL,
+            task_id=TASK_ID,
+            meeting_id="not-a-uuid",
+            now=NOW,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("meeting", "match"),
+    [
+        (
+            _make_meeting(
+                completion_status=MeetingCompletionStatus.CANCELLED,
+                is_busy=False,
+            ),
+            "upcoming meeting",
+        ),
+        (
+            _make_meeting(
+                scheduled_window=TimeWindow(
+                    NOW - timedelta(days=2),
+                    NOW - timedelta(days=1),
+                )
+            ),
+            "upcoming meeting",
+        ),
+    ],
+)
+async def test_update_task_rejects_not_upcoming_meeting(
+    service: TaskService,
+    mock_uow: MagicMock,
+    meeting: Meeting,
+    match: str,
+) -> None:
+    mock_uow.tasks.get_by_id.return_value = _make_mask(meeting_id=None)
+    mock_uow.meetings.get_by_id.return_value = meeting
+
+    with pytest.raises(ValidationDomainError, match=match):
+        await service.update_task(
+            PRINCIPAL,
+            task_id=TASK_ID,
+            meeting_id=MEETING_ID,
+            now=NOW,
+        )
+
+
+@pytest.mark.asyncio
+async def test_task_meeting_link_requires_the_tasks_client(
+    service: TaskService,
+    mock_uow: MagicMock,
+):
+    mock_uow.meetings.get_by_id.return_value = _make_meeting(
+        client_id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    )
+
+    with pytest.raises(ValidationDomainError, match="only be linked"):
+        await service.create_task(
+            PRINCIPAL,
+            title="Wrong client meeting",
+            client_id=CLIENT_ID,
+            meeting_id=MEETING_ID,
+            now=NOW,
+        )
+
+    task = _make_mask(meeting_id=MEETING_ID)
+    mock_uow.tasks.get_by_id.return_value = task
+    mock_uow.meetings.get_by_id.return_value = _make_meeting()
+    updated = await service.update_task(
+        PRINCIPAL,
+        task_id=TASK_ID,
+        meeting_id=MEETING_ID,
+        now=NOW,
+    )
+    assert updated.meeting_id == MEETING_ID
+    mock_uow.tasks.save.assert_awaited_once()
 
 
 @pytest.mark.asyncio

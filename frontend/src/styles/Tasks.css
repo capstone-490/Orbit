@@ -288,6 +288,14 @@
   color: #536078;
 }
 
+.tasks-card-meeting {
+  margin: 6px 0 0;
+  color: #536078;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .tasks-status-field {
   display: block;
   margin-top: 12px;
