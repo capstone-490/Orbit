@@ -1,9 +1,9 @@
-// Substantial AI assistance used;
+// 50% or more AI-generated code
 
 import { defineConfig, devices } from '@playwright/test'
 
 const FRONTEND_URL = 'http://127.0.0.1:5173'
-const API_URL = 'http://127.0.0.1:8001/api/v1'
+const API_URL = 'http://127.0.0.1:8001/api/v2'
 
 export default defineConfig({
   testDir: './e2e',

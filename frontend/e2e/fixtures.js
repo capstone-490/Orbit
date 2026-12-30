@@ -1,10 +1,10 @@
-// Substantial AI assistance used;
+// 50% or more AI-generated code
 
 import { randomUUID } from 'node:crypto'
 import { test as base, expect } from '@playwright/test'
 
 // Application endpoints and test configuration
-export const API_URL = 'http://127.0.0.1:8001/api/v1'
+export const API_URL = 'http://127.0.0.1:8001/api/v2'
 const FRONTEND_URL = 'http://127.0.0.1:5173'
 
 const REGISTER_ENDPOINT = '/auth/register'
@@ -29,7 +29,11 @@ export function makeAdvisor(label = 'advisor') {
 export async function registerAdvisor(request, advisor) {
   const res = await request.post(`${API_URL}${REGISTER_ENDPOINT}`, {
     headers,
-    data: advisor,
+    data: {
+      display_name: advisor.username,
+      email: advisor.email,
+      password: advisor.password,
+    },
   })
   await expect(res, `register ${advisor.email}`).toBeOK()
   return res
@@ -50,7 +54,7 @@ export async function getCurrentAdvisor(request) {
   const res = await request.get(`${API_URL}${CURRENT_USER_ENDPOINT}`, { headers })
   await expect(res, 'GET /auth/me').toBeOK()
   const me = await res.json()
-  expect(me.id, '/auth/me should return an id').toBeTruthy()
+  expect(me.membership_id, '/auth/me should return a membership_id').toBeTruthy()
   return me
 }
 
@@ -69,7 +73,7 @@ export const test = base.extend({
     await registerAdvisor(context.request, advisorDetails)
     await loginAdvisor(context.request, advisorDetails)
     const account = await getCurrentAdvisor(context.request)
-    await use({ ...advisorDetails, id: account.id })
+    await use({ ...advisorDetails, id: account.membership_id })
   },
 
   /**
@@ -91,7 +95,7 @@ export const test = base.extend({
 
     await use({
       ...secondAdvisorDetails,
-      id: secondAccount.id,
+      id: secondAccount.membership_id,
       context: secondContext,
       page: secondPage,
     })

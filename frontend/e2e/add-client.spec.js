@@ -1,4 +1,4 @@
-// Substantial AI assistance used;
+// 50% or more AI-generated code
 
 import { randomUUID } from 'node:crypto'
 import { expect, test } from './fixtures.js'
@@ -22,7 +22,7 @@ const CLIENT_FORM_LABELS = {
 }
 
 const CLIENT_MESSAGES = {
-  saved: /Client saved successfully \(ID: \d+\)/,
+  saved: /^Client ".+" saved successfully\.$/,
   invalidPhone: 'Please enter a valid Canadian or US phone number.',
   duplicate: 'A client with this email or phone number already exists.',
 }
@@ -146,16 +146,24 @@ test.describe('Add Client', () => {
       await getClientDialog(page)
         .getByRole('combobox', { name: /^Timeline/ })
         .selectOption({ label: 'Financial Plan' })
+      const createdResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v2/clients' &&
+          response.ok(),
+      )
       await saveClient(page)
+      const createdClient = await (await createdResponse).json()
+      expect(createdClient.age).toBe(30)
       await expect(getClientDialog(page)).toBeHidden()
 
       // Verify that the submitted optional information was saved correctly.
       const savedClient = await findClientByEmail(newClient.email)
       expect(savedClient).toBeTruthy()
-      expect(savedClient.age).toBe(30)
+      expect(savedClient.date_of_birth).toBe(createDateOfBirthForAge(30))
       expect(savedClient.address).toBe('123 Main St, Montreal, QC')
       expect(savedClient.occupation).toBe('Engineer')
-      expect(savedClient.timeline).toBe('Financial Plan')
+      expect(savedClient.onboarding_stage).toBe('financial_plan')
     })
 
     test('stores empty optional fields as NULL instead of empty strings', async ({ page }) => {
@@ -167,9 +175,9 @@ test.describe('Add Client', () => {
 
       const savedClient = await findClientByEmail(newClient.email)
       expect(savedClient.address).toBeNull()
-      expect(savedClient.age).toBeNull()
+      expect(savedClient.date_of_birth).toBeNull()
       expect(savedClient.occupation).toBeNull()
-      expect(savedClient.timeline).toBeNull()
+      expect(savedClient.onboarding_stage).toBeNull()
     })
 
     test('keeps the newly created client in the list after reloading', async ({ page }) => {

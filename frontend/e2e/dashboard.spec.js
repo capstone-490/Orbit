@@ -1,4 +1,4 @@
-// Substantial AI assistance used;
+// 50% or more AI-generated code
 
 import { expect, test } from './fixtures.js'
 import {
@@ -118,8 +118,7 @@ test.describe('Advisor dashboard', () => {
 
     await expect(pending.getByText('2', { exact: true })).toBeVisible()
     const saved = page.waitForResponse(
-      (r) =>
-        r.request().method() === 'PATCH' && new URL(r.url()).pathname.includes('/advisors/tasks/'),
+      (r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.includes('/tasks/'),
     )
     await checkbox.click()
     const res = await saved

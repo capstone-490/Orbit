@@ -1,4 +1,4 @@
-// Substantial AI assistance used;
+// 50% or more AI-generated code
 
 import { API_URL, expect, test } from './fixtures.js'
 import { createClient, createFollowUp, dateOnlyFromNow, FOLLOW_UP, NOW } from './helpers/db.js'
@@ -7,7 +7,7 @@ const MESSAGES = {
   empty: 'No follow-ups match your filters.',
   emailCopied: 'Email copied to clipboard.',
   notesSaved: 'Discussion notes saved.',
-  unauthorizedClient: 'Client not found or not assigned to this advisor.',
+  unauthorizedClient: 'Client not found.',
 }
 
 //  page helpers
@@ -54,7 +54,7 @@ const waitForFollowUpUpdate = (page, id) =>
   page.waitForResponse(
     (r) =>
       r.request().method() === 'PATCH' &&
-      new URL(r.url()).pathname.includes(`/follow-ups/${id}`) &&
+      new URL(r.url()).pathname.includes(`/tasks/${id}`) &&
       r.ok(),
   )
 
@@ -85,7 +85,7 @@ test.describe('Follow-Up Tracker', () => {
       await fillNewFollowUp(page, {
         client,
         reason: 'Review FNA results',
-        stage: 'Financial Needs Analysis',
+        stage: 'financial_needs_analysis',
         dueDate,
       })
       await getFollowUpForm(page).getByRole('button', { name: 'Create follow-up' }).click()
@@ -96,15 +96,15 @@ test.describe('Follow-Up Tracker', () => {
       await expect(r).toContainText('Review FNA results')
 
       const stageSelect = r.getByRole('combobox', { name: `Planning stage for ${client.name}` })
-      await expect(stageSelect).toHaveValue('Financial Needs Analysis')
+      await expect(stageSelect).toHaveValue('financial_needs_analysis')
       expect(await stageSelect.evaluate((el) => el.selectedOptions[0].textContent)).toBe('FNA')
 
       await expect(r.getByLabel(`Due date for ${client.name}`)).toHaveValue(dueDate)
       await expect(r.getByRole('combobox', { name: `Priority for ${client.name}` })).toHaveValue(
-        'Medium',
+        'medium',
       )
       await expect(r.getByRole('combobox', { name: `Status for ${client.name}` })).toHaveValue(
-        'Pending',
+        'todo',
       )
 
       await page.reload()
@@ -146,7 +146,7 @@ test.describe('Follow-Up Tracker', () => {
       await fillNewFollowUp(page, {
         client,
         reason: '   ',
-        stage: 'Tax Education',
+        stage: 'tax_education',
         dueDate: dateOnlyFromNow(3),
       })
       await getFollowUpForm(page).getByRole('button', { name: 'Create follow-up' }).click()
@@ -165,7 +165,7 @@ test.describe('Follow-Up Tracker', () => {
         const values = {
           client,
           reason: 'Check in',
-          stage: 'Tax Education',
+          stage: 'tax_education',
           dueDate: dateOnlyFromNow(3),
         }
         delete values[missing]
@@ -191,7 +191,7 @@ test.describe('Follow-Up Tracker', () => {
       const followUp = await createFollowUp(advisor.id, client.id, {
         ...FOLLOW_UP.upcoming,
         reason: 'Old reason',
-        stage: 'Tax Education',
+        stage: 'tax_education',
       })
       await openFollowUpTracker(page)
 
@@ -200,7 +200,7 @@ test.describe('Follow-Up Tracker', () => {
       await expect(editForm).toBeVisible()
       await expect(editForm.getByRole('textbox', { name: 'Reason' })).toHaveValue('Old reason')
       await expect(editForm.getByRole('combobox', { name: /^Planning stage/ })).toHaveValue(
-        'Tax Education',
+        'tax_education',
       )
       await expect(editForm.getByLabel('Due date', { exact: true })).toHaveValue(
         FOLLOW_UP.upcoming.dueDate,
@@ -228,11 +228,11 @@ test.describe('Follow-Up Tracker', () => {
           name: `Planning stage for ${client.name}`,
         })
       const saved = waitForFollowUpUpdate(page, followUp.id)
-      await select().selectOption('Tax Education')
+      await select().selectOption('tax_education')
       await saved
 
       await page.reload()
-      await expect(select()).toHaveValue('Tax Education')
+      await expect(select()).toHaveValue('tax_education')
     })
 
     test('due date change moves the row to the right filter and updates counts', async ({
@@ -267,11 +267,11 @@ test.describe('Follow-Up Tracker', () => {
       const select = () =>
         getClientRow(page, client).getByRole('combobox', { name: `Priority for ${client.name}` })
       const saved = waitForFollowUpUpdate(page, followUp.id)
-      await select().selectOption('High')
+      await select().selectOption('high')
       await saved
 
       await page.reload()
-      await expect(select()).toHaveValue('High')
+      await expect(select()).toHaveValue('high')
     })
 
     test('completing an overdue follow-up decreases the Overdue count', async ({
@@ -286,12 +286,12 @@ test.describe('Follow-Up Tracker', () => {
       const select = () =>
         getClientRow(page, client).getByRole('combobox', { name: `Status for ${client.name}` })
       const saved = waitForFollowUpUpdate(page, followUp.id)
-      await select().selectOption('Completed')
+      await select().selectOption('completed')
       await saved
       await expectSummaryCounts(page, { overdue: 0, today: 0, upcoming: 0 })
 
       await page.reload()
-      await expect(select()).toHaveValue('Completed')
+      await expect(select()).toHaveValue('completed')
       await expectSummaryCounts(page, { overdue: 0, today: 0, upcoming: 0 })
     })
   })
@@ -355,12 +355,12 @@ test.describe('Follow-Up Tracker', () => {
       await createFollowUp(advisor.id, firstClient.id, {
         ...FOLLOW_UP.overdue,
         reason: 'Discuss RRSP top-up',
-        stage: 'Tax Education',
+        stage: 'tax_education',
       })
       await createFollowUp(advisor.id, secondClient.id, {
         ...FOLLOW_UP.upcoming,
         reason: 'Insurance renewal',
-        stage: 'Insurance Education',
+        stage: 'insurance_education',
       })
     })
 
@@ -399,7 +399,7 @@ test.describe('Follow-Up Tracker', () => {
       await getClientRow(page, client)
         .getByRole('button', { name: `Contact info for ${client.name}` })
         .click()
-      const emailDialog = page.getByRole('dialog', { name: 'Send follow-up email' })
+      const emailDialog = page.getByRole('dialog', { name: 'Client contact & discussion notes' })
       await expect(emailDialog).toBeVisible()
       await expect(emailDialog.getByRole('textbox', { name: 'Subject' })).toHaveValue(
         'Follow-up: Annual review',
@@ -416,9 +416,9 @@ test.describe('Follow-Up Tracker', () => {
       await expect(emailDialog.getByText(MESSAGES.notesSaved)).toBeVisible()
       await expect(emailDialog).toBeHidden()
 
-      const res = await page.request.get(`${API_URL}/follow-ups/${followUp.id}`)
+      const res = await page.request.get(`${API_URL}/tasks/${followUp.id}`)
       await expect(res).toBeOK()
-      expect((await res.json()).discussion_notes).toBe('Client agreed to meet next week.')
+      expect((await res.json()).description).toBe('Client agreed to meet next week.')
 
       await page.reload()
       await getClientRow(page, client)
@@ -426,7 +426,7 @@ test.describe('Follow-Up Tracker', () => {
         .click()
       await expect(
         page
-          .getByRole('dialog', { name: 'Send follow-up email' })
+          .getByRole('dialog', { name: 'Client contact & discussion notes' })
           .getByRole('textbox', { name: 'Discussion notes' }),
       ).toHaveValue('Client agreed to meet next week.')
     })
@@ -453,13 +453,17 @@ test.describe('Follow-Up Tracker', () => {
       secondAdvisor,
     }) => {
       const client = await createClient(advisor.id)
-      const res = await secondAdvisor.context.request.post(`${API_URL}/follow-ups`, {
+      const res = await secondAdvisor.context.request.post(`${API_URL}/tasks`, {
         headers: { Origin: 'http://127.0.0.1:5173' },
         data: {
-          client_id: Number(client.id),
-          reason: 'Should not work',
-          financial_planning_stage: 'Tax Education',
-          due_date: dateOnlyFromNow(3),
+          client_id: client.id,
+          task_type: 'follow_up',
+          category: 'follow_ups',
+          title: 'Should not work',
+          onboarding_stage: 'tax_education',
+          due_at: `${dateOnlyFromNow(3)}T12:00:00.000Z`,
+          priority: 'medium',
+          task_status: 'todo',
         },
       })
       expect(res.status()).toBe(404)

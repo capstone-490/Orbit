@@ -1,224 +1,286 @@
-from unittest.mock import MagicMock
+# 50% or more AI-generated code
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-
-from app.api.v1.routers import follow_ups
-from app.auth import get_current_advisor
-from app.main import app
+from httpx import AsyncClient
 
 
-@pytest.fixture
-def mock_db(monkeypatch):
-    conn = MagicMock()
-    cursor = MagicMock()
-    conn.__enter__.return_value = conn
-    conn.cursor.return_value.__enter__.return_value = cursor
-    monkeypatch.setattr(follow_ups, "get_connection", lambda: conn)
-    app.dependency_overrides[get_current_advisor] = lambda: {"id": 7}
-    yield cursor
-    app.dependency_overrides.pop(get_current_advisor, None)
-
-
-@pytest.fixture
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
-
-
-def test_create_follow_up_requires_assigned_client(mock_db, client):
-    mock_db.fetchone.return_value = None
-
-    response = client.post(
-        "/api/v1/follow-ups",
-        json={
-            "client_id": 12,
-            "reason": "Review investment proposal",
-            "financial_planning_stage": "Financial Plan",
-            "due_date": "2026-12-01",
-        },
+async def _register_advisor(
+    client: AsyncClient, *, name: str = "Follow-Up Advisor"
+) -> dict[str, str]:
+    unique = uuid4().hex
+    email = f"follow-up-{unique}@example.com"
+    password = "FollowUp-Test-Password-2026!"
+    registered = await client.post(
+        "/auth/register",
+        json={"display_name": name, "email": email, "password": password},
     )
+    assert registered.status_code == 201, registered.text
 
-    assert response.status_code == 404
-    assert "not assigned" in response.json()["detail"]
-    mock_db.execute.assert_called_once()
-
-
-def test_create_follow_up_returns_record(mock_db, client):
-    mock_db.fetchone.side_effect = [
-        {
-            "id": 3,
-            "advisor_id": 7,
-            "client_id": 12,
-            "reason": "Review investment proposal",
-            "financial_planning_stage": "Financial Plan",
-            "due_date": "2026-12-01",
-            "priority": "High",
-            "status": "Pending",
-        },
-    ]
-
-    response = client.post(
-        "/api/v1/follow-ups",
-        json={
-            "client_id": 12,
-            "reason": "Review investment proposal",
-            "financial_planning_stage": "Financial Plan",
-            "due_date": "2026-12-01",
-            "priority": "High",
-        },
+    login = await client.post(
+        "/auth/login", json={"email": email, "password": password}
     )
-
-    assert response.status_code == 201
-    assert response.json()["id"] == 3
-    assert response.json()["priority"] == "High"
-    assert mock_db.execute.call_count == 1
-
-
-def test_list_follow_ups_is_scoped_to_current_advisor(mock_db, client):
-    mock_db.fetchall.return_value = [
-        {"id": 3, "advisor_id": 7, "client_id": 12, "status": "Pending"}
-    ]
-
-    response = client.get("/api/v1/follow-ups")
-
-    assert response.status_code == 200
-    assert response.json()[0]["advisor_id"] == 7
-    query, params = mock_db.execute.call_args.args
-    assert "WHERE advisor_id = %s" in query
-    assert params == (7,)
+    assert login.status_code == 200, login.text
+    token = login.cookies.get("orbit_v2_session")
+    assert token
+    return {"Authorization": f"Bearer {token}"}
 
 
-def test_get_follow_up_hides_other_advisors(mock_db, client):
-    mock_db.fetchone.return_value = None
+async def _create_client(
+    client: AsyncClient, headers: dict[str, str], *, name: str = "E2E Client"
+) -> UUID:
+    response = await client.post(
+        "/clients",
+        headers=headers,
+        json={"display_name": f"{name} {uuid4().hex[:8]}", "email": None},
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["id"])
 
-    response = client.get("/api/v1/follow-ups/99")
 
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Follow-up not found."
-
-
-def test_update_status_is_scoped_and_persisted(mock_db, client):
-    mock_db.fetchone.return_value = {
-        "id": 3,
-        "advisor_id": 7,
-        "client_id": 12,
-        "status": "Completed",
+def _follow_up_payload(
+    client_id: UUID,
+    *,
+    title: str = "Review investment proposal",
+    due_at: datetime | None = None,
+) -> dict:
+    return {
+        "title": title,
+        "task_type": "follow_up",
+        "category": "follow_ups",
+        "client_id": str(client_id),
+        "onboarding_stage": "financial_plan",
+        "due_at": (due_at or datetime.now(UTC) + timedelta(days=5)).isoformat(),
+        "priority": "high",
+        "task_status": "todo",
     }
 
-    response = client.patch("/api/v1/follow-ups/3/status", json={"status": "Completed"})
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "Completed"
-    query, params = mock_db.execute.call_args.args
-    assert "WHERE id = %(follow_up_id)s AND advisor_id = %(advisor_id)s" in query
-    assert params["follow_up_id"] == 3
-    assert params["advisor_id"] == 7
+@pytest.mark.asyncio
+async def test_create_follow_up_returns_v2_task(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+    client_id = await _create_client(async_client_v2, headers)
 
-
-def test_update_discussion_notes_returns_saved_value(mock_db, client):
-    mock_db.fetchone.return_value = {
-        "id": 3,
-        "advisor_id": 7,
-        "client_id": 12,
-        "discussion_notes": "Discussed next steps.",
-    }
-
-    response = client.patch(
-        "/api/v1/follow-ups/3",
-        json={"discussion_notes": " Discussed next steps. "},
+    response = await async_client_v2.post(
+        "/tasks", headers=headers, json=_follow_up_payload(client_id)
     )
 
-    assert response.status_code == 200
-    assert response.json()["discussion_notes"] == "Discussed next steps."
-    query, params = mock_db.execute.call_args.args
-    assert "discussion_notes = %(discussion_notes)s" in query
-    assert params["discussion_notes"] == "Discussed next steps."
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assert UUID(task["id"])
+    assert task["client_id"] == str(client_id)
+    assert task["task_type"] == "follow_up"
+    assert task["category"] == "follow_ups"
+    assert task["title"] == "Review investment proposal"
+    assert task["onboarding_stage"] == "financial_plan"
+    assert task["priority"] == "high"
+    assert task["task_status"] == "todo"
+    assert task["version"] == 1
+
+    listed = await async_client_v2.get(
+        "/tasks", headers=headers, params={"task_type": "follow_up"}
+    )
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()] == [task["id"]]
 
 
-def test_update_discussion_notes_accepts_empty_note(mock_db, client):
-    mock_db.fetchone.return_value = {"id": 3, "discussion_notes": ""}
+@pytest.mark.asyncio
+async def test_create_follow_up_requires_advisor_client_access(
+    async_client_v2: AsyncClient,
+) -> None:
+    advisor_headers = await _register_advisor(async_client_v2, name="Owner")
+    other_headers = await _register_advisor(async_client_v2, name="Other")
+    client_id = await _create_client(async_client_v2, advisor_headers)
 
-    response = client.patch("/api/v1/follow-ups/3", json={"discussion_notes": "   "})
-
-    assert response.status_code == 200
-    assert response.json()["discussion_notes"] == ""
-
-
-def test_update_reason_strips_whitespace(mock_db, client):
-    mock_db.fetchone.return_value = {"id": 3, "reason": "Updated reason"}
-
-    response = client.patch("/api/v1/follow-ups/3", json={"reason": " Updated reason "})
-
-    assert response.status_code == 200
-    assert response.json()["reason"] == "Updated reason"
-    assert mock_db.execute.call_args.args[1]["reason"] == "Updated reason"
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [{}],
-)
-def test_update_follow_up_rejects_empty_update_payload(mock_db, client, payload):
-    response = client.patch("/api/v1/follow-ups/3", json=payload)
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == "At least one field must be provided."
-    mock_db.execute.assert_not_called()
-
-
-def test_update_follow_up_rejects_client_id_change(mock_db, client):
-    response = client.patch("/api/v1/follow-ups/3", json={"client_id": 12})
-
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["type"] == "extra_forbidden"
-    mock_db.execute.assert_not_called()
-
-
-def test_update_follow_up_returns_not_found(mock_db, client):
-    mock_db.fetchone.return_value = None
-
-    response = client.patch(
-        "/api/v1/follow-ups/3", json={"discussion_notes": "No record"}
+    response = await async_client_v2.post(
+        "/tasks", headers=other_headers, json=_follow_up_payload(client_id)
     )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Follow-up not found."
+    assert response.json()["detail"] == "Client not found."
 
 
-@pytest.mark.parametrize("field", ["due_date", "priority", "status"])
-def test_update_follow_up_rejects_null_non_nullable_fields(mock_db, client, field):
-    response = client.patch("/api/v1/follow-ups/3", json={field: None})
+@pytest.mark.asyncio
+async def test_task_list_and_get_are_scoped_to_advisor(
+    async_client_v2: AsyncClient,
+) -> None:
+    owner_headers = await _register_advisor(async_client_v2, name="Owner")
+    other_headers = await _register_advisor(async_client_v2, name="Other")
+    client_id = await _create_client(async_client_v2, owner_headers)
+    created = await async_client_v2.post(
+        "/tasks", headers=owner_headers, json=_follow_up_payload(client_id)
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["id"]
 
-    assert response.status_code == 422
-    mock_db.execute.assert_not_called()
+    other_list = await async_client_v2.get("/tasks", headers=other_headers)
+    assert other_list.status_code == 200, other_list.text
+    assert other_list.json() == []
+
+    hidden = await async_client_v2.get(f"/tasks/{task_id}", headers=other_headers)
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"] == "Task not found."
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
+@pytest.mark.asyncio
+async def test_update_follow_up_status_and_discussion_description(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+    client_id = await _create_client(async_client_v2, headers)
+    created = await async_client_v2.post(
+        "/tasks", headers=headers, json=_follow_up_payload(client_id)
+    )
+    assert created.status_code == 201, created.text
+    task = created.json()
+
+    response = await async_client_v2.patch(
+        f"/tasks/{task['id']}",
+        headers=headers,
+        json={
+            "task_status": "completed",
+            "description": " Discussed next steps. ",
+            "expected_version": task["version"],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["task_status"] == "completed"
+    assert updated["description"] == "Discussed next steps."
+    assert updated["completed_at"]
+    assert updated["version"] == task["version"] + 1
+
+    fetched = await async_client_v2.get(f"/tasks/{task['id']}", headers=headers)
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["description"] == "Discussed next steps."
+
+
+@pytest.mark.asyncio
+async def test_update_follow_up_accepts_empty_discussion_description(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+    client_id = await _create_client(async_client_v2, headers)
+    created = await async_client_v2.post(
+        "/tasks", headers=headers, json=_follow_up_payload(client_id)
+    )
+    assert created.status_code == 201, created.text
+
+    response = await async_client_v2.patch(
+        f"/tasks/{created.json()['id']}",
+        headers=headers,
+        json={"description": "   "},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["description"] == ""
+
+
+@pytest.mark.asyncio
+async def test_update_follow_up_rejects_empty_or_immutable_fields(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+    client_id = await _create_client(async_client_v2, headers)
+    created = await async_client_v2.post(
+        "/tasks", headers=headers, json=_follow_up_payload(client_id)
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["id"]
+
+    empty = await async_client_v2.patch(f"/tasks/{task_id}", headers=headers, json={})
+    assert empty.status_code == 422
+
+    changed_client = await async_client_v2.patch(
+        f"/tasks/{task_id}",
+        headers=headers,
+        json={"client_id": str(client_id)},
+    )
+    assert changed_client.status_code == 422
+    assert changed_client.json()["detail"][0]["type"] == "extra_forbidden"
+
+    for field in ("priority", "task_status", "title"):
+        response = await async_client_v2.patch(
+            f"/tasks/{task_id}", headers=headers, json={field: None}
+        )
+        assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_follow_up_returns_not_found_for_missing_task(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+
+    response = await async_client_v2.patch(
+        f"/tasks/{uuid4()}",
+        headers=headers,
+        json={"description": "No record"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Task not found."
+
+
+@pytest.mark.asyncio
+async def test_create_follow_up_validates_required_and_enum_fields(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+    client_id = await _create_client(async_client_v2, headers)
+
+    for payload in (
+        {"title": "Incomplete follow-up", "task_type": "follow_up"},
         {
-            "client_id": 1,
-            "reason": " ",
-            "financial_planning_stage": "Financial Plan",
-            "due_date": "2026-12-01",
+            **_follow_up_payload(client_id),
+            "title": " ",
         },
         {
-            "client_id": 1,
-            "reason": "Valid",
-            "financial_planning_stage": "Unknown",
-            "due_date": "2026-12-01",
+            **_follow_up_payload(client_id),
+            "onboarding_stage": "unknown",
         },
         {
-            "client_id": 1,
-            "reason": "Valid",
-            "financial_planning_stage": "Financial Plan",
-            "due_date": "not-a-date",
+            **_follow_up_payload(client_id),
+            "due_at": "not-a-date",
         },
-    ],
-)
-def test_create_follow_up_validates_input(mock_db, client, payload):
-    response = client.post("/api/v1/follow-ups", json=payload)
+    ):
+        response = await async_client_v2.post(
+            "/tasks", headers=headers, json=payload
+        )
+        assert response.status_code == 422, response.text
 
-    assert response.status_code == 422
-    mock_db.execute.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_list_tasks_validates_timezone_and_serializes_urgency(
+    async_client_v2: AsyncClient,
+) -> None:
+    headers = await _register_advisor(async_client_v2)
+    client_id = await _create_client(async_client_v2, headers)
+    created = await async_client_v2.post(
+        "/tasks",
+        headers=headers,
+        json=_follow_up_payload(
+            client_id, due_at=datetime.now(UTC) + timedelta(hours=12)
+        ),
+    )
+    assert created.status_code == 201, created.text
+
+    listed = await async_client_v2.get(
+        "/tasks",
+        headers=headers,
+        params={"task_type": "follow_up", "user_timezone": "UTC"},
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()[0]["urgency_state"] == "DUE_NOW"
+    assert listed.json()[0]["urgency_color"] == "Red"
+
+    invalid_timezone = await async_client_v2.get(
+        "/tasks", headers=headers, params={"user_timezone": "Invalid/Timezone"}
+    )
+    assert invalid_timezone.status_code == 422
