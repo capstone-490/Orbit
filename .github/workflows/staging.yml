@@ -1,20 +1,19 @@
 # Above 50% AI-generated
-
 name: Build staging images
-
+ 
 on:
   push:
     branches: [main, testing-stag-deploy]
   workflow_dispatch:
-
+ 
 concurrency:
   group: staging-build-${{ github.ref }}
   cancel-in-progress: false
-
+ 
 permissions:
   contents: read
   packages: write
-
+ 
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,15 +27,15 @@ jobs:
             context: ./frontend
     steps:
       - uses: actions/checkout@v4
-
+ 
       - uses: docker/setup-buildx-action@v3
-
+ 
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
+ 
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -44,7 +43,7 @@ jobs:
           tags: |
             type=sha,format=long,prefix=
             type=raw,value=staging
-
+ 
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
@@ -56,7 +55,7 @@ jobs:
           build-args: ${{ matrix.name == 'frontend' && 'VITE_API_URL=/api/v2' || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-  
+ 
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -66,7 +65,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-
+ 
       - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -76,13 +75,16 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-
-      - name: Copy compose file
+ 
+      - name: Copy compose files and scripts
         env:
           HOST: ${{ secrets.STAGING_HOST }}
           USER: ${{ secrets.STAGING_USER }}
-        run: scp compose.server-staging.yml "$USER@$HOST:/opt/orbit/compose.server-staging.yml"
-
+        run: |
+          scp compose.yml compose.server-staging.yml \
+            ops/render-secrets.sh ops/ghcr-login.sh ops/backup.sh ops/orbit-secrets.service \
+            "$USER@$HOST:/opt/orbit/"
+ 
       - name: Deploy
         env:
           HOST: ${{ secrets.STAGING_HOST }}
@@ -91,36 +93,41 @@ jobs:
         run: |
           ssh "$USER@$HOST" "IMAGE_TAG=$IMAGE_TAG bash -s" <<'EOF'
           set -euo pipefail
+          umask 077
           cd /opt/orbit
-          dc="docker compose -f compose.server-staging.yml"
-
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+ 
+          # config + secrets for this deploy (memory-backed), then registry login
+          bash render-secrets.sh app </dev/null
+          bash ghcr-login.sh </dev/null
+          dc="docker compose --env-file /run/orbit/app.env -f compose.yml -f compose.server-staging.yml"
+ 
           $dc pull
-
+ 
           # 1. database up and healthy
           $dc up -d --wait db
-
-          # 2. backup before touching the schema
-          mkdir -p backups
-          f="backups/pre-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.dump"
-          $dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' </dev/null > "$f.tmp"
-          mv "$f.tmp" "$f"
-          ls -1t backups/*.dump | tail -n +6 | xargs -r rm --
-
+ 
+          # 2. backup before touching the schema (verified, umask 077, own folder)
+          bash backup.sh pre-deploy "$IMAGE_TAG" 5 </dev/null
+ 
           # 3. migrate
           echo "Schema before:"
           $dc run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
           $dc run --rm -T migration </dev/null
           echo "Schema after:"
           $dc run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
-
-          # 4. swap the app
-          $dc up -d --remove-orphans
-
+ 
+          # 4. swap the app. --no-deps: the db is already up and the migration
+          # already ran, so Compose must not start (and re-run) it again.
+          # --wait fails the deploy if a service never becomes healthy.
+          $dc up -d --no-deps --wait backend financial-deletion-worker meeting-reminder-worker
+          $dc up -d --no-deps --wait --remove-orphans frontend
+ 
           [ -f .current_tag ] && cp .current_tag .previous_tag
           echo "$IMAGE_TAG" > .current_tag
           echo "Deploy complete: $IMAGE_TAG"
           EOF
-          
+ 
   smoke-test:
     needs: deploy
     runs-on: ubuntu-latest
@@ -145,14 +152,31 @@ jobs:
           echo "Last response:"
           cat body.txt || true
           exit 1
-          
+ 
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      monitoring: ${{ steps.filter.outputs.monitoring }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            monitoring:
+              - 'ops/monitoring/**'
+              - 'ops/render-secrets.sh'
+ 
   monitoring:
-    needs: deploy
+    needs: [deploy, changes]
+    # Runs when monitoring files changed, or when started by hand
+    # (use Run workflow after rotating the Grafana password).
+    if: needs.changes.outputs.monitoring == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: staging
     steps:
       - uses: actions/checkout@v4
-
+ 
       - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -162,18 +186,22 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-
+ 
       - name: Deploy monitoring
         env:
           HOST: ${{ secrets.STAGING_HOST }}
           USER: ${{ secrets.STAGING_USER }}
         run: |
-          scp -r ops/monitoring/. "$USER@$HOST:/opt/orbit/monitoring/"
+          # mirror the folder: files deleted in git are deleted on the server too
+          rsync -rlt --delete --chmod=D755,F644 -e ssh \
+            ops/monitoring/ "$USER@$HOST:/opt/orbit/monitoring/"
           ssh "$USER@$HOST" bash -s <<'EOF'
           set -euo pipefail
+          bash /opt/orbit/render-secrets.sh monitoring </dev/null
           cd /opt/orbit/monitoring
-          docker compose pull </dev/null
-          docker compose up -d </dev/null
-          docker compose up -d --force-recreate prometheus </dev/null
-          docker compose ps </dev/null
+          dc="docker compose --env-file /run/orbit/monitoring.env"
+          $dc pull </dev/null
+          $dc up -d </dev/null
+          $dc up -d --force-recreate prometheus </dev/null
+          $dc ps </dev/null
           EOF

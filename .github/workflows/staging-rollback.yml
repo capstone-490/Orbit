@@ -1,7 +1,6 @@
 # Above 50% AI-generated
-
 name: Roll back staging
-
+ 
 on:
   workflow_dispatch:
     inputs:
@@ -9,14 +8,14 @@ on:
         description: "Full commit SHA to roll back to (blank = previous deploy)"
         required: false
         default: ""
-
+ 
 permissions:
   contents: read
-
+ 
 concurrency:
   group: staging-deploy
   cancel-in-progress: false
-
+ 
 jobs:
   rollback:
     runs-on: ubuntu-latest
@@ -31,7 +30,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-
+ 
       - name: Roll back
         env:
           HOST: ${{ secrets.STAGING_HOST }}
@@ -43,18 +42,27 @@ jobs:
           fi
           ssh "$USER@$HOST" "TARGET=$TARGET bash -s" <<'EOF'
           set -euo pipefail
+          umask 077
           cd /opt/orbit
-          tag="${TARGET:-$(cat .previous_tag)}"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+ 
+          tag="${TARGET:-$(cat .previous_tag 2>/dev/null || true)}"
           [ -n "$tag" ] || { echo "No target tag and no .previous_tag"; exit 1; }
-          dc="docker compose -f compose.server-staging.yml"
+ 
+          bash render-secrets.sh app </dev/null
+          bash ghcr-login.sh </dev/null
+          dc="docker compose --env-file /run/orbit/app.env -f compose.yml -f compose.server-staging.yml"
+ 
           echo "Rolling back to $tag"
-          IMAGE_TAG="$tag" $dc pull backend frontend
-          IMAGE_TAG="$tag" $dc up -d --no-deps backend frontend </dev/null
+          IMAGE_TAG="$tag" $dc pull backend frontend </dev/null
+          # the workers run the backend image, so they roll back with it
+          IMAGE_TAG="$tag" $dc up -d --no-deps backend financial-deletion-worker meeting-reminder-worker frontend </dev/null
+ 
           [ -f .current_tag ] && cp .current_tag .previous_tag
           echo "$tag" > .current_tag
           echo "Rollback complete: $tag"
           EOF
-
+ 
       - name: Smoke test
         env:
           HOST: ${{ secrets.STAGING_HOST }}
@@ -68,3 +76,4 @@ jobs:
             sleep 5
           done
           echo "Smoke test failed after rollback"; exit 1
+ 
