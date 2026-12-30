@@ -38,23 +38,27 @@ export default function MeetingTasks({ tasks = [] }) {
       </summary>
       <ul>
         {items.map((task) => (
-          <li key={task.id}>
-            <span className={task.task_status === 'completed' ? 'is-completed' : ''}>
-              {task.title}
-            </span>
-            {task.task_status !== 'completed' && (
-              <button
-                type="button"
-                disabled={busyIds.has(task.id)}
-                onClick={() => void markDone(task)}
-              >
-                {busyIds.has(task.id) ? 'Updating...' : 'Mark done'}
-              </button>
-            )}
+          <li key={task.id} aria-busy={busyIds.has(task.id)}>
+            <label className="meeting-task-label">
+              <input
+                type="checkbox"
+                aria-label={`Complete ${task.title}`}
+                checked={task.task_status === 'completed'}
+                disabled={task.task_status === 'completed' || busyIds.has(task.id)}
+                onChange={() => void markDone(task)}
+              />
+              <span className={task.task_status === 'completed' ? 'is-completed' : ''}>
+                {task.title}
+              </span>
+            </label>
           </li>
         ))}
       </ul>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="meeting-tasks-error" role="alert">
+          {error}
+        </p>
+      )}
     </details>
   )
 }

@@ -41,7 +41,9 @@ describe('MeetingTasks', () => {
 
     expect(screen.getByText('2 tasks for this meeting')).toBeInTheDocument()
     fireEvent.click(screen.getByText('2 tasks for this meeting'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Mark done' })[0])
+    const checkbox = screen.getByRole('checkbox', { name: 'Complete Account agreement signed' })
+    expect(checkbox).not.toBeChecked()
+    fireEvent.click(checkbox)
 
     await waitFor(() =>
       expect(updateTask).toHaveBeenCalledWith('task-1', {
@@ -50,6 +52,33 @@ describe('MeetingTasks', () => {
       }),
     )
     expect(await screen.findByText('Account agreement signed')).toHaveClass('is-completed')
+    expect(checkbox).toBeChecked()
+    expect(checkbox).toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: 'Complete Beneficiary form collected' }),
+    ).not.toBeChecked()
+  })
+
+  it('disables the checkbox while completing a task', async () => {
+    let resolveUpdate
+    updateTask.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUpdate = resolve
+      }),
+    )
+    render(
+      <MeetingTasks
+        tasks={[{ id: 'task-1', title: 'Prepare materials', task_status: 'todo', version: 1 }]}
+      />,
+    )
+
+    fireEvent.click(screen.getByText('1 task for this meeting'))
+    const checkbox = screen.getByRole('checkbox', { name: 'Complete Prepare materials' })
+    fireEvent.click(checkbox)
+    expect(checkbox).toBeDisabled()
+
+    resolveUpdate({ id: 'task-1', task_status: 'completed', version: 2 })
+    await waitFor(() => expect(checkbox).toBeChecked())
   })
 
   it('shows an error when a task cannot be marked done', async () => {
@@ -68,8 +97,11 @@ describe('MeetingTasks', () => {
     )
 
     fireEvent.click(screen.getByText('1 task for this meeting'))
-    fireEvent.click(screen.getByRole('button', { name: 'Mark done' }))
+    const checkbox = screen.getByRole('checkbox', { name: 'Complete Account agreement signed' })
+    fireEvent.click(checkbox)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to update task')
+    expect(checkbox).not.toBeChecked()
+    expect(checkbox).toBeEnabled()
   })
 })

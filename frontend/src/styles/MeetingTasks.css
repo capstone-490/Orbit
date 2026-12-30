@@ -1,37 +1,57 @@
 .meeting-tasks {
-  margin-top: 0.75rem;
-  font-size: 0.875rem;
+  margin-top: 10px;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .meeting-tasks summary {
   cursor: pointer;
+  color: #1747bd;
   font-weight: 600;
 }
 
+.meeting-tasks summary:focus-visible,
+.meeting-tasks input:focus-visible {
+  outline: 2px solid #1747bd;
+  outline-offset: 3px;
+}
+
 .meeting-tasks ul {
-  margin: 0.5rem 0 0;
-  padding-left: 1.25rem;
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.meeting-tasks li {
+.meeting-task-label {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 0.35rem;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
-.meeting-tasks button {
-  border: 0;
-  padding: 0.25rem 0.5rem;
+.meeting-task-label input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #1747bd;
   cursor: pointer;
 }
 
-.meeting-tasks .is-completed {
-  text-decoration: line-through;
-  opacity: 0.65;
+.meeting-task-label input:disabled {
+  cursor: default;
 }
 
-.meeting-tasks p {
-  color: #b91c1c;
+.meeting-tasks .is-completed {
+  color: #64748b;
+  text-decoration: line-through;
+}
+
+.meeting-tasks .meeting-tasks-error {
+  margin: 8px 0 0;
+  color: #b42318;
 }
