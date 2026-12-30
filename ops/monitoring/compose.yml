@@ -2,14 +2,14 @@
 # the app deploy runs `up -d --remove-orphans`, which would delete these
 # containers if they belonged to the "orbit" project.
 name: orbit-monitoring
-
+ 
 x-logging: &default-logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "3"
     compress: "true"
-
+ 
 services:
   prometheus:
     image: prom/prometheus:v3.16.0
@@ -24,22 +24,25 @@ services:
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
+    # node-exporter runs on the host network (below), so Prometheus reaches it
+    # through the host gateway instead of a compose service name
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - app_net
     logging: *default-logging
-
+ 
   node-exporter:
     image: prom/node-exporter:v1.9.1
     restart: unless-stopped
     command:
       - "--path.rootfs=/host"
+    network_mode: host
     pid: host
     volumes:
       - /:/host:ro,rslave
-    networks:
-      - app_net
     logging: *default-logging
-
+ 
   grafana:
     image: grafana/grafana:12.0.0
     restart: unless-stopped
@@ -61,12 +64,12 @@ services:
     networks:
       - app_net
     logging: *default-logging
-
+ 
 networks:
   app_net:
     external: true
     name: orbit_backend_net
-
+ 
 volumes:
   prometheus_data:
   grafana_data:

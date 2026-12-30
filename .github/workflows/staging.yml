@@ -55,7 +55,7 @@ jobs:
           build-args: ${{ matrix.name == 'frontend' && 'VITE_API_URL=/api/v2' || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
- 
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -65,7 +65,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
- 
+
       - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -75,16 +75,16 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
- 
+
       - name: Copy compose files and scripts
         env:
           HOST: ${{ secrets.STAGING_HOST }}
           USER: ${{ secrets.STAGING_USER }}
         run: |
           scp compose.yml compose.server-staging.yml \
-            ops/render-secrets.sh ops/ghcr-login.sh ops/backup.sh ops/orbit-secrets.service \
+            ops/render-secrets.sh ops/ghcr-login.sh ops/backup.sh ops/dc ops/orbit-secrets.service \
             "$USER@$HOST:/opt/orbit/"
- 
+
       - name: Deploy
         env:
           HOST: ${{ secrets.STAGING_HOST }}
@@ -96,20 +96,21 @@ jobs:
           umask 077
           cd /opt/orbit
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
- 
+          chmod 755 dc   # git on Windows does not keep the executable bit
+
           # config + secrets for this deploy (memory-backed), then registry login
           bash render-secrets.sh app </dev/null
           bash ghcr-login.sh </dev/null
-          dc="docker compose --env-file /run/orbit/app.env -f compose.yml -f compose.server-staging.yml"
- 
+          dc=./dc   # IMAGE_TAG is already in the environment
+
           $dc pull
- 
+
           # 1. database up and healthy
           $dc up -d --wait db
- 
+
           # 2. backup before touching the schema (verified, umask 077, own folder)
           bash backup.sh pre-deploy "$IMAGE_TAG" 5 </dev/null
- 
+
           # 3. migrate
           echo "Schema before:"
           $dc run --rm --no-deps -T migration alembic -c /app/alembic.ini current </dev/null
