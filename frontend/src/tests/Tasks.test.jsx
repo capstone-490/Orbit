@@ -263,6 +263,7 @@ describe('TasksPage', () => {
         }),
       ),
     )
+    expect(await screen.findByText('Meeting: FC1 Meeting')).toHaveClass('tasks-card-meeting')
   })
 
   it('keeps the task form open and shows an API error', async () => {
