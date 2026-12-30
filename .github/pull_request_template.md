@@ -18,13 +18,18 @@ Detail how you modified or customized the external information to fit your speci
 
 ## Traceability & Related Issue
 
-Closes / Fixes #
+Closes #283
 
-Contributors: @
+Contributors: @yas176
 
 ## Description & Changes
 
-- 
+- Reject v2 task PATCH requests that contain no mutable fields, including
+  requests containing only `expected_version`.
+- Add authenticated API regression coverage for both invalid payloads and
+  confirm rejected requests leave the task version unchanged.
+- Audited frontend `updateTask` callers; each supplies at least one mutable
+  field.
 
 ## Substantive Feature Classification
 
@@ -42,12 +47,12 @@ Contributors: @
 
 ### Test Files
 
-- `path/to/test_file`
+- `backend/tests/test_empty_task_patch.py`
 
 - [ ] **Happy Path:** >=1 test verifies expected behavior
 - [ ] **Edge / Error Cases:** Tests for invalid input, boundary conditions, failure cases, or alternative paths
 - [ ] **Integration (if applicable):** Tests component interaction (DB, API/Frontend, Auth flow, or mocked external service).
-- [ ] **Local Tests Pass:** Linter, formatter, and test suites pass.
+- [x] **Local Tests Pass:** Backend tests, Ruff, and mypy pass.
 
 ## 4. Responsible Use of AI Disclosure
 
@@ -55,15 +60,16 @@ Contributors: @
 
 - [ ] No substantial AI-generated code
 - [ ] Below 50% AI-generated
-- [ ] 50% or more AI-generated
+- [x] 50% or more AI-generated
 
 **AI-Assisted source files:**
 
-- `none`
+- `backend/app/api/v2/schemas/tasks.py`
+- `backend/tests/test_empty_task_patch.py`
 
 **AI Compliance Checklist:**
 
-- [ ] Every modified source file contains the required AI-contribution declaration header at the top of the file.
-- [ ] If substantial AI assistance was used, updated `AI_USAGE.md` with the feature, and includes evidence showing how the AI code was verified (test/substantive review comment), and any corrections made to AI output.
+- [x] Every modified source file contains the required AI-contribution declaration header at the top of the file.
+- [x] Updated `docs/AI_USAGE.md` with verification evidence, corrections, and limitations.
 
 ## Notes for Reviewers
