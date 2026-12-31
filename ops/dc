@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd /opt/orbit
+
+if [ ! -s /run/orbit/app.env ]; then
+  # </dev/null so this never consumes stdin meant for the compose command
+  bash /opt/orbit/render-secrets.sh app </dev/null
+fi
+
+if [ -z "${IMAGE_TAG:-}" ]; then
+  IMAGE_TAG="$(cat .current_tag 2>/dev/null || true)"
+fi
+# empty on purpose when unknown: compose then stops with "Set IMAGE_TAG"
+export IMAGE_TAG
+
+exec docker compose --env-file /run/orbit/app.env \
+  -f compose.yml -f compose.server-staging.yml "$@"
