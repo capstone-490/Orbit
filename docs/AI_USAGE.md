@@ -418,6 +418,7 @@ Corrections made to AI output:
     coverage. Ruff lint, Ruff format and MyPy passed.
   - Checked manually in the local dev stack by setting default hours, a
     vacation day and custom hours for a day, then reading them back.
+
 - Corrections made to AI output:
   - The first version only worked with v2 logins, so the v1 advisor login
     returned an error. `get_current_membership` was added to fix this.
@@ -522,4 +523,32 @@ Verification:
   - No conversation history is stored by this implementation.
   - Manual end-to-end endpoint demonstration and stakeholder signoff
     remain pending.
+
+## Reject Empty Task Updates
+
+- Task: reject v2 task PATCH payloads that contain no mutable update fields,
+  including payloads containing only `expected_version`.
+- Source files: `backend/app/api/v2/schemas/tasks.py`.
+- Test files: `backend/tests/test_empty_task_patch.py`.
+- AI assistance: GitHub Copilot generated the regression test and assisted with
+  the schema validator; the source file is below 50% AI-generated and the new
+  test file is 50% or more AI-generated.
+- Verification evidence:
+  - Before the fix, the focused API tests confirmed both `{}` and
+    `{"expected_version": 1}` returned 200 and incremented the task version.
+  - An initial full-suite run against the long-running shared test database
+    encountered pre-existing seeded-data conflicts (17 failures, 1 error);
+    the successful full-suite run used a separate fresh database.
+  - The full backend suite passed on a fresh isolated database: 1,133 passed.
+  - `ruff check --ignore EXE002 app tests scripts` passed; `EXE002` was
+    excluded for existing Windows executable-bit warnings.
+  - `ruff format --check` passed for both modified Python files.
+  - `mypy` passed with no issues in 258 source files.
+- Corrections made to AI output:
+  - Ruff's initial format check identified line wrapping in the new test; the
+    Ruff formatter applied the required formatting.
+- Limitations:
+  - All existing frontend `updateTask` call sites were audited and each
+    supplies at least one mutable field. This code audit is not a static
+    guarantee for future call sites.
 

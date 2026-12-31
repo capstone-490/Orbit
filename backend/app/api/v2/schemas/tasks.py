@@ -1,3 +1,4 @@
+# Below 50% AI-generated code
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -58,7 +59,9 @@ class TaskUpdateRequest(RequestSchema):
     expected_version: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
-    def reject_null_required_fields(self) -> TaskUpdateRequest:
+    def validate_update_fields(self) -> TaskUpdateRequest:
+        if not (self.model_fields_set - {"expected_version"}):
+            raise ValueError("At least one task field must be provided for update.")
         for field in ("title", "category", "priority", "task_status"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"'{field}' cannot be null.")
